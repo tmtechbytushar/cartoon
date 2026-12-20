@@ -50,6 +50,14 @@ const CHAR_UPLOADS_DIR = path.join(__dirname, 'uploads', 'characters');
 const DB_PATH = path.join(DATA_DIR, 'db.json');
 const SECRET_PATH = path.join(DATA_DIR, 'jwt.secret');
 
+// Storage abuse protection: per-user quota, global cap, size limits, rate limits.
+const MB = 1024 * 1024;
+const USER_QUOTA_BYTES = (Number(process.env.UPLOAD_QUOTA_MB) || 50) * MB;
+const TOTAL_UPLOAD_CAP_BYTES = (Number(process.env.UPLOAD_TOTAL_CAP_MB) || 1024) * MB;
+const MAX_VOICE_BYTES = 10 * MB;
+const MAX_PROJECT_BYTES = 5 * MB;
+const MAX_PROJECTS_PER_USER = Number(process.env.MAX_PROJECTS_PER_USER) || 50;
+
 fs.mkdirSync(DATA_DIR, { recursive: true });
 fs.mkdirSync(UPLOADS_DIR, { recursive: true });
 fs.mkdirSync(CHAR_UPLOADS_DIR, { recursive: true });
@@ -104,6 +112,101 @@ function loadDb() {
 
 function saveDb(db) {
   fs.writeFileSync(DB_PATH, JSON.stringify(db, null, 2), 'utf8');
+}
+
+// --- Storage quota helpers ---------------------------------------------------
+function getStorageUsage(db) {
+  if (!db.storageUsage || typeof db.storageUsage !== 'object') db.storageUsage = {};
+  return db.storageUsage;
+}
+
+function quotaError(db, userId, incomingBytes) {
+  const usage = getStorageUsage(db);
+  const used = Number(usage[userId]) || 0;
+  if (used + incomingBytes > USER_QUOTA_BYTES) {
+    return `Storage limit reached (${Math.round(USER_QUOTA_BYTES / MB)}MB per account). পুরনো ফাইল ডিলিট করে আবার চেষ্টা করুন।`;
+  }
+  const total = Object.values(usage).reduce((sum, v) => sum + (Number(v) || 0), 0);
+  if (total + incomingBytes > TOTAL_UPLOAD_CAP_BYTES) {
+    return 'Server storage is full right now. পরে আবার চেষ্টা করুন।';
+  }
+  return null;
+}
+
+function addStorageUsage(db, userId, deltaBytes) {
+  const usage = getStorageUsage(db);
+  usage[userId] = Math.max(0, (Number(usage[userId]) || 0) + deltaBytes);
+}
+
+function base64DecodedBytes(value) {
+  if (!value || typeof value !== 'string') return 0;
+  const b64 = value.includes(',') ? value.slice(value.indexOf(',') + 1) : value;
+  return Math.floor((b64.length * 3) / 4);
+}
+
+// --- Simple in-memory rate limiter ------------------------------------------
+function rateLimit({ windowMs, max, keyFn, message }) {
+  const hits = new Map();
+  setInterval(() => {
+    const now = Date.now();
+    for (const [key, entry] of hits) if (entry.reset <= now) hits.delete(key);
+  }, windowMs).unref();
+  return (req, res, next) => {
+    const key = keyFn(req);
+    const now = Date.now();
+    let entry = hits.get(key);
+    if (!entry || entry.reset <= now) {
+      entry = { count: 0, reset: now + windowMs };
+      hits.set(key, entry);
+    }
+    entry.count += 1;
+    if (entry.count > max) {
+      res.setHeader('Retry-After', Math.ceil((entry.reset - now) / 1000));
+      return res.status(429).json({ error: message });
+    }
+    next();
+  };
+}
+
+const apiRateLimit = rateLimit({
+  windowMs: 60 * 1000,
+  max: 300,
+  // Behind the hosting proxy req.ip may be shared, so prefer the session token as the key.
+  keyFn: (req) => {
+    const auth = req.headers.authorization || '';
+    return auth.startsWith('Bearer ')
+      ? `tok:${crypto.createHash('sha256').update(auth).digest('hex').slice(0, 16)}`
+      : `ip:${req.ip}`;
+  },
+  message: 'Too many requests. একটু পরে আবার চেষ্টা করুন।',
+});
+
+const uploadRateLimit = rateLimit({
+  windowMs: 10 * 60 * 1000,
+  max: 20,
+  keyFn: (req) => `user:${req.user?.id || req.ip}`,
+  message: 'Upload limit: ১০ মিনিটে সর্বোচ্চ ২০টি। একটু পরে আবার চেষ্টা করুন।',
+});
+
+const authRateLimit = rateLimit({
+  windowMs: 15 * 60 * 1000,
+  max: 30,
+  keyFn: (req) => `auth:${req.ip}`,
+  message: 'Too many login attempts. একটু পরে আবার চেষ্টা করুন।',
+});
+
+function projectGuard(req, res, next) {
+  const bodyBytes = Buffer.byteLength(JSON.stringify(req.body || {}), 'utf8');
+  if (bodyBytes > MAX_PROJECT_BYTES) {
+    return res.status(413).json({ error: `Project is too large (max ${MAX_PROJECT_BYTES / MB}MB).` });
+  }
+  const db = loadDb();
+  const own = db.projects.filter((p) => p.ownerId === req.user.id);
+  const isNew = req.method === 'POST' || !own.some((p) => p.id === req.params.id);
+  if (isNew && own.length >= MAX_PROJECTS_PER_USER) {
+    return res.status(403).json({ error: `Project limit reached (${MAX_PROJECTS_PER_USER}). পুরনো প্রজেক্ট ডিলিট করুন।` });
+  }
+  next();
 }
 
 function getConfiguredGoogleClientId() {
@@ -216,7 +319,9 @@ app.use(
     credentials: true,
   })
 );
-app.use(express.json({ limit: '50mb' }));
+app.set('trust proxy', 1);
+app.use('/api', apiRateLimit);
+app.use(express.json({ limit: '25mb' }));
 app.use(
   '/uploads',
   (req, res, next) => {
@@ -276,7 +381,7 @@ app.post('/api/v1/auth/setup-client-id', (req, res) => {
   res.json({ ok: true, googleClientId: clientId });
 });
 
-app.post('/api/v1/auth/google', async (req, res) => {
+app.post('/api/v1/auth/google', authRateLimit, async (req, res) => {
   const googleClientId = getConfiguredGoogleClientId();
   if (!googleClientId) {
     return res.status(503).json({
@@ -556,7 +661,7 @@ app.get('/api/v1/custom-characters', requireAuth, (req, res) => {
   res.json(list);
 });
 
-app.post('/api/v1/custom-characters', requireAuth, (req, res) => {
+app.post('/api/v1/custom-characters', requireAuth, uploadRateLimit, (req, res) => {
   try {
     const {
       name,
@@ -579,6 +684,12 @@ app.post('/api/v1/custom-characters', requireAuth, (req, res) => {
     }
     if (!imageDataUrl) {
       return res.status(400).json({ error: 'Character image সিলেক্ট করুন' });
+    }
+
+    const uploadBytes = base64DecodedBytes(imageDataUrl) + base64DecodedBytes(talkImageDataUrl);
+    const quotaMsg = quotaError(loadDb(), req.user.id, uploadBytes);
+    if (quotaMsg) {
+      return res.status(413).json({ error: quotaMsg });
     }
 
     const id = `custom-char-${crypto.randomUUID().slice(0, 8)}`;
@@ -618,11 +729,13 @@ app.post('/api/v1/custom-characters', requireAuth, (req, res) => {
       voicePreset: {
         pitchRate: normGender === 'female' ? 1.12 : 0.98,
       },
+      storageBytes: uploadBytes,
       createdAt: new Date().toISOString(),
     };
 
     const db = loadDb();
     db.customCharacters.unshift(record);
+    addStorageUsage(db, req.user.id, uploadBytes);
     saveDb(db);
     res.status(201).json(record);
   } catch (err) {
@@ -642,6 +755,7 @@ app.delete('/api/v1/custom-characters/:id', requireAuth, (req, res) => {
   removeUploadedCharFile(target.imageUrl);
   removeUploadedCharFile(target.talkImageUrl);
   db.customCharacters = db.customCharacters.filter((c) => c.id !== target.id);
+  addStorageUsage(db, req.user.id, -(Number(target.storageBytes) || 0));
   saveDb(db);
   res.json({ ok: true, deletedId: target.id });
 });
@@ -675,7 +789,7 @@ app.get('/api/v1/projects/:id', requireAuth, (req, res) => {
   res.json(project);
 });
 
-app.post('/api/v1/projects', requireAuth, (req, res) => {
+app.post('/api/v1/projects', requireAuth, projectGuard, (req, res) => {
   const db = loadDb();
   const { templateId, ...payload } = req.body || {};
 
@@ -715,7 +829,7 @@ app.post('/api/v1/projects', requireAuth, (req, res) => {
   res.status(201).json(newProject);
 });
 
-app.put('/api/v1/projects/:id', requireAuth, (req, res) => {
+app.put('/api/v1/projects/:id', requireAuth, projectGuard, (req, res) => {
   const db = loadDb();
   const idx = db.projects.findIndex(
     (p) => p.id === req.params.id && p.ownerId === req.user.id
@@ -765,7 +879,7 @@ app.delete('/api/v1/projects/:id', requireAuth, (req, res) => {
 // ---------------------------------------------------------------------------
 // Voice Recording & Lip-Sync Envelope API
 // ---------------------------------------------------------------------------
-app.post('/api/v1/voice/upload', requireAuth, (req, res) => {
+app.post('/api/v1/voice/upload', requireAuth, uploadRateLimit, (req, res) => {
   try {
     const {
       audioBase64,
@@ -795,10 +909,21 @@ app.post('/api/v1/voice/upload', requireAuth, (req, res) => {
     const filename = `${id}.${ext}`;
     const filePath = path.join(UPLOADS_DIR, filename);
 
-    fs.writeFileSync(filePath, Buffer.from(cleanBase64, 'base64'));
+    const audioBuf = Buffer.from(cleanBase64, 'base64');
+    if (audioBuf.length > MAX_VOICE_BYTES) {
+      return res.status(413).json({ error: `Voice clip must be under ${MAX_VOICE_BYTES / MB}MB.` });
+    }
+    const quotaMsg = quotaError(loadDb(), req.user.id, audioBuf.length);
+    if (quotaMsg) {
+      return res.status(413).json({ error: quotaMsg });
+    }
+
+    fs.writeFileSync(filePath, audioBuf);
 
     const record = {
       id,
+      ownerId: req.user.id,
+      storageBytes: audioBuf.length,
       filename,
       audioUrl: `/uploads/audio/${filename}`,
       mimeType,
@@ -812,6 +937,7 @@ app.post('/api/v1/voice/upload', requireAuth, (req, res) => {
 
     const db = loadDb();
     db.voices.unshift(record);
+    addStorageUsage(db, req.user.id, audioBuf.length);
     saveDb(db);
 
     res.status(201).json(record);
@@ -1076,7 +1202,17 @@ async function handleOpenRouterModels(req, res) {
 app.post('/api/v1/openrouter/models', handleOpenRouterModels);
 app.get('/api/v1/openrouter/models', handleOpenRouterModels);
 
-app.post('/api/v1/openrouter/tts', async (req, res) => {
+function saveTtsAudioWithQuota(userId, filename, buf) {
+  const db = loadDb();
+  const quotaMsg = quotaError(db, userId, buf.length);
+  if (quotaMsg) return quotaMsg;
+  fs.writeFileSync(path.join(UPLOADS_DIR, filename), buf);
+  addStorageUsage(db, userId, buf.length);
+  saveDb(db);
+  return null;
+}
+
+app.post('/api/v1/openrouter/tts', requireAuth, uploadRateLimit, async (req, res) => {
   const {
     apiKey: bodyKey,
     modelId,
@@ -1226,7 +1362,8 @@ app.post('/api/v1/openrouter/tts', async (req, res) => {
 
       const id = `or-${crypto.randomUUID().slice(0, 8)}`;
       const filename = `${id}.${normalized.ext}`;
-      fs.writeFileSync(path.join(UPLOADS_DIR, filename), normalized.buf);
+      const ttsQuotaMsg = saveTtsAudioWithQuota(req.user.id, filename, normalized.buf);
+      if (ttsQuotaMsg) return res.status(413).json({ error: ttsQuotaMsg });
 
       return res.json({
         ok: true,
@@ -1304,7 +1441,8 @@ app.post('/api/v1/openrouter/tts', async (req, res) => {
     const wavBuf = wrapPcm16ToWavBuffer(pcmBuf, 24000, 1);
     const id = `or-${crypto.randomUUID().slice(0, 8)}`;
     const filename = `${id}.wav`;
-    fs.writeFileSync(path.join(UPLOADS_DIR, filename), wavBuf);
+    const wavQuotaMsg = saveTtsAudioWithQuota(req.user.id, filename, wavBuf);
+    if (wavQuotaMsg) return res.status(413).json({ error: wavQuotaMsg });
 
     return res.json({
       ok: true,

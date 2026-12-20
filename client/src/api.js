@@ -589,7 +589,7 @@ export async function generateOpenRouterTTS(payload) {
   try {
     const res = await fetch(`${API_BASE}/openrouter/tts`, {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
+      headers: authHeaders({ 'Content-Type': 'application/json' }),
       body: JSON.stringify({ ...payload, apiKey }),
     });
 
