@@ -2,11 +2,13 @@
   "name": "bangla-toon-2d-studio",
   "version": "1.0.0",
   "private": true,
+  "main": "server/index.js",
   "description": "2D Animation Web Studio & Portable JSON REST Web API for Web and Mobile Apps",
   "scripts": {
     "dev:server": "node server/index.js",
     "dev:client": "npm --prefix client run dev",
-    "build": "npm --prefix client run build",
+    "build": "npm --prefix client install --include=dev && npm --prefix client run build",
+    "postinstall": "node -e \"const fs=require('fs'),cp=require('child_process');if(fs.existsSync('client/package.json')&&!fs.existsSync('client/dist/index.html')){cp.execSync('npm run build',{stdio:'inherit'});}\"",
     "start": "node server/index.js"
   },
   "dependencies": {
