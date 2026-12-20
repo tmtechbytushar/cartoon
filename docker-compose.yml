@@ -1,0 +1,17 @@
+services:
+  toongram:
+    build: .
+    container_name: toongram-cartoon-mehmedit
+    restart: unless-stopped
+    ports:
+      - "4000:4000"
+    env_file:
+      - .env
+    environment:
+      - NODE_ENV=production
+      - PORT=4000
+      - PUBLIC_DOMAIN=cartoon.mehmedit.com
+      - PUBLIC_URL=https://cartoon.mehmedit.com
+    volumes:
+      - ./server/data:/app/server/data
+      - ./server/uploads:/app/server/uploads

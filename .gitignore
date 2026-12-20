@@ -1,0 +1,11 @@
+node_modules/
+client/node_modules/
+client/dist/
+.env
+server/data/jwt.secret
+server/data/db.json
+server/uploads/audio/*
+server/uploads/characters/*
+!server/uploads/audio/.gitkeep
+!server/uploads/characters/.gitkeep
+*.log

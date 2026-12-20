@@ -1,0 +1,1338 @@
+const express = require('express');
+const cors = require('cors');
+const fs = require('fs');
+const path = require('path');
+const crypto = require('crypto');
+
+// Built-in zero-dependency .env loader for production & local setup
+(function loadDotEnv() {
+  const envPath = path.join(__dirname, '..', '.env');
+  if (!fs.existsSync(envPath)) return;
+  const lines = fs.readFileSync(envPath, 'utf8').split(/\r?\n/);
+  for (const line of lines) {
+    const trimmed = line.trim();
+    if (!trimmed || trimmed.startsWith('#')) continue;
+    const eqIdx = trimmed.indexOf('=');
+    if (eqIdx === -1) continue;
+    const key = trimmed.slice(0, eqIdx).trim();
+    let val = trimmed.slice(eqIdx + 1).trim();
+    if (
+      (val.startsWith('"') && val.endsWith('"')) ||
+      (val.startsWith("'") && val.endsWith("'"))
+    ) {
+      val = val.slice(1, -1);
+    }
+    if (key && process.env[key] === undefined) {
+      process.env[key] = val;
+    }
+  }
+})();
+
+const {
+  SCENES,
+  CHARACTERS,
+  ACTIONS,
+  EXPRESSIONS,
+  PROPS_CATALOG,
+  DEFAULT_TEMPLATES,
+} = require('./seedData');
+
+const app = express();
+app.set('trust proxy', 1);
+
+const PORT = process.env.PORT || 4000;
+const PUBLIC_URL = (process.env.PUBLIC_URL || 'https://cartoon.mehmedit.com').replace(/\/+$/, '');
+const PUBLIC_DOMAIN = process.env.PUBLIC_DOMAIN || 'cartoon.mehmedit.com';
+
+const DATA_DIR = path.join(__dirname, 'data');
+const UPLOADS_DIR = path.join(__dirname, 'uploads', 'audio');
+const CHAR_UPLOADS_DIR = path.join(__dirname, 'uploads', 'characters');
+const DB_PATH = path.join(DATA_DIR, 'db.json');
+const SECRET_PATH = path.join(DATA_DIR, 'jwt.secret');
+
+fs.mkdirSync(DATA_DIR, { recursive: true });
+fs.mkdirSync(UPLOADS_DIR, { recursive: true });
+fs.mkdirSync(CHAR_UPLOADS_DIR, { recursive: true });
+
+function getJwtSecret() {
+  if (process.env.JWT_SECRET && process.env.JWT_SECRET.trim().length >= 16) {
+    return process.env.JWT_SECRET.trim();
+  }
+  if (fs.existsSync(SECRET_PATH)) {
+    const saved = fs.readFileSync(SECRET_PATH, 'utf8').trim();
+    if (saved.length >= 16) return saved;
+  }
+  const generated = crypto.randomBytes(48).toString('hex');
+  fs.writeFileSync(SECRET_PATH, generated, { encoding: 'utf8', mode: 0o600 });
+  return generated;
+}
+
+const JWT_SECRET = getJwtSecret();
+
+function loadDb() {
+  let db = null;
+  if (!fs.existsSync(DB_PATH)) {
+    db = {
+      users: [],
+      customCharacters: [],
+      settings: {},
+      projects: DEFAULT_TEMPLATES.slice(0, 2).map((tpl, idx) => ({
+        ...JSON.parse(JSON.stringify(tpl)),
+        id: `proj-demo-${idx + 1}`,
+        isTemplate: false,
+        title: `${tpl.title} (My Copy)`,
+        createdAt: new Date().toISOString(),
+        updatedAt: new Date().toISOString(),
+      })),
+      voices: [],
+    };
+    fs.writeFileSync(DB_PATH, JSON.stringify(db, null, 2), 'utf8');
+    return db;
+  }
+  try {
+    db = JSON.parse(fs.readFileSync(DB_PATH, 'utf8'));
+  } catch (err) {
+    db = { users: [], customCharacters: [], settings: {}, projects: [], voices: [] };
+  }
+  if (!Array.isArray(db.users)) db.users = [];
+  if (!Array.isArray(db.customCharacters)) db.customCharacters = [];
+  if (!Array.isArray(db.projects)) db.projects = [];
+  if (!Array.isArray(db.voices)) db.voices = [];
+  if (!db.settings || typeof db.settings !== 'object') db.settings = {};
+  return db;
+}
+
+function saveDb(db) {
+  fs.writeFileSync(DB_PATH, JSON.stringify(db, null, 2), 'utf8');
+}
+
+function getConfiguredGoogleClientId() {
+  if (process.env.GOOGLE_CLIENT_ID && process.env.GOOGLE_CLIENT_ID.trim()) {
+    return process.env.GOOGLE_CLIENT_ID.trim();
+  }
+  const db = loadDb();
+  return (db.settings?.googleClientId || '').trim();
+}
+
+// HMAC-SHA256 Signed Session Token (JWT compatible)
+function signSessionToken(user) {
+  const header = Buffer.from(JSON.stringify({ alg: 'HS256', typ: 'JWT' })).toString('base64url');
+  const nowSec = Math.floor(Date.now() / 1000);
+  const payload = Buffer.from(
+    JSON.stringify({
+      sub: user.id,
+      email: user.email,
+      name: user.name,
+      iat: nowSec,
+      exp: nowSec + 60 * 60 * 24 * 30, // 30 days
+    })
+  ).toString('base64url');
+  const sig = crypto
+    .createHmac('sha256', JWT_SECRET)
+    .update(`${header}.${payload}`)
+    .digest('base64url');
+  return `${header}.${payload}.${sig}`;
+}
+
+function verifySessionToken(token) {
+  if (!token || typeof token !== 'string') return null;
+  const parts = token.split('.');
+  if (parts.length !== 3) return null;
+  const [header, payload, sig] = parts;
+  const expected = crypto
+    .createHmac('sha256', JWT_SECRET)
+    .update(`${header}.${payload}`)
+    .digest('base64url');
+  const sigBuf = Buffer.from(sig);
+  const expBuf = Buffer.from(expected);
+  if (sigBuf.length !== expBuf.length || !crypto.timingSafeEqual(sigBuf, expBuf)) {
+    return null;
+  }
+  try {
+    const decoded = JSON.parse(Buffer.from(payload, 'base64url').toString('utf8'));
+    if (!decoded.exp || decoded.exp < Math.floor(Date.now() / 1000)) return null;
+    return decoded;
+  } catch {
+    return null;
+  }
+}
+
+function extractUserFromReq(req) {
+  const authHeader = req.headers.authorization || '';
+  const token = authHeader.startsWith('Bearer ') ? authHeader.slice(7).trim() : '';
+  const decoded = verifySessionToken(token);
+  if (!decoded?.sub) return null;
+  const db = loadDb();
+  return db.users.find((u) => u.id === decoded.sub) || null;
+}
+
+function optionalAuth(req, res, next) {
+  req.user = extractUserFromReq(req);
+  next();
+}
+
+function requireAuth(req, res, next) {
+  const user = extractUserFromReq(req);
+  if (!user) {
+    return res.status(401).json({
+      error: 'Authentication required. অনুগ্রহ করে Continue with Google দিয়ে লগইন করুন।',
+    });
+  }
+  req.user = user;
+  next();
+}
+
+// Allow Google OAuth Popup postMessage & production CORS for cartoon.mehmedit.com
+const DEFAULT_ALLOWED_ORIGINS = new Set([
+  'https://cartoon.mehmedit.com',
+  'http://cartoon.mehmedit.com',
+  PUBLIC_URL,
+  'http://localhost:4000',
+  'http://localhost:5173',
+  'http://127.0.0.1:4000',
+  'http://127.0.0.1:5173',
+]);
+if (process.env.ALLOWED_ORIGINS) {
+  process.env.ALLOWED_ORIGINS.split(',')
+    .map((s) => s.trim())
+    .filter(Boolean)
+    .forEach((o) => DEFAULT_ALLOWED_ORIGINS.add(o));
+}
+
+app.use((req, res, next) => {
+  // Essential for Google Identity Services OAuth popup on HTTPS domains
+  res.setHeader('Cross-Origin-Opener-Policy', 'same-origin-allow-popups');
+  next();
+});
+
+app.use(
+  cors({
+    origin: (origin, cb) => {
+      if (!origin || DEFAULT_ALLOWED_ORIGINS.has(origin) || /^http:\/\/192\.168\.\d+\.\d+(:\d+)?$/.test(origin)) {
+        return cb(null, true);
+      }
+      return cb(null, false);
+    },
+    credentials: true,
+  })
+);
+app.use(express.json({ limit: '50mb' }));
+app.use(
+  '/uploads',
+  (req, res, next) => {
+    res.setHeader('Access-Control-Allow-Origin', '*');
+    res.setHeader('Cross-Origin-Resource-Policy', 'cross-origin');
+    next();
+  },
+  express.static(path.join(__dirname, 'uploads'))
+);
+
+// ---------------------------------------------------------------------------
+// Google OAuth 2.0 Authentication Endpoints
+// ---------------------------------------------------------------------------
+app.get('/api/v1/auth/config', (req, res) => {
+  const googleClientId = getConfiguredGoogleClientId();
+  const host = String(req.hostname || '').toLowerCase();
+  const isLocalhost = host === 'localhost' || host === '127.0.0.1' || host === '::1';
+  res.json({
+    ok: true,
+    configured: Boolean(googleClientId),
+    googleClientId: googleClientId || '',
+    publicDomain: PUBLIC_DOMAIN,
+    publicUrl: PUBLIC_URL,
+    canConfigureFromUi: !googleClientId && isLocalhost,
+  });
+});
+
+app.post('/api/v1/auth/setup-client-id', (req, res) => {
+  const existing = getConfiguredGoogleClientId();
+  const host = String(req.hostname || '').toLowerCase();
+  const isLocalhost = host === 'localhost' || host === '127.0.0.1' || host === '::1';
+  const setupKey = (req.body?.setupKey || '').trim();
+  const allowedByAdminKey =
+    Boolean(process.env.ADMIN_SETUP_KEY) && setupKey === process.env.ADMIN_SETUP_KEY;
+
+  if (existing && !allowedByAdminKey && !isLocalhost) {
+    return res.status(403).json({
+      error: 'Google Client ID is already configured. Update GOOGLE_CLIENT_ID in .env on the server.',
+    });
+  }
+  if (!isLocalhost && !allowedByAdminKey) {
+    return res.status(403).json({
+      error: 'On production (cartoon.mehmedit.com), set GOOGLE_CLIENT_ID in your server .env file.',
+    });
+  }
+
+  const clientId = String(req.body?.googleClientId || '').trim();
+  if (!clientId.endsWith('.apps.googleusercontent.com')) {
+    return res.status(400).json({
+      error: 'Invalid Google Client ID! এটি অবশ্যই .apps.googleusercontent.com দিয়ে শেষ হতে হবে।',
+    });
+  }
+
+  const db = loadDb();
+  db.settings.googleClientId = clientId;
+  saveDb(db);
+  res.json({ ok: true, googleClientId: clientId });
+});
+
+app.post('/api/v1/auth/google', async (req, res) => {
+  const googleClientId = getConfiguredGoogleClientId();
+  if (!googleClientId) {
+    return res.status(503).json({
+      error: 'Server GOOGLE_CLIENT_ID is not configured yet.',
+    });
+  }
+
+  const { credential, accessToken } = req.body || {};
+  if (!credential && !accessToken) {
+    return res.status(400).json({ error: 'Missing Google credential or accessToken' });
+  }
+
+  try {
+    let googleSub = '';
+    let email = '';
+    let name = '';
+    let picture = '';
+
+    if (credential) {
+      // Verify Google ID Token JWT directly with Google OAuth tokeninfo
+      const verifyRes = await fetch(
+        `https://oauth2.googleapis.com/tokeninfo?id_token=${encodeURIComponent(credential)}`
+      );
+      const tokenData = await verifyRes.json().catch(() => ({}));
+      if (!verifyRes.ok || tokenData.error) {
+        return res.status(401).json({
+          error: 'Google token verification failed',
+          details: tokenData.error_description || tokenData.error || 'Invalid ID token',
+        });
+      }
+      if (tokenData.aud !== googleClientId) {
+        return res.status(401).json({ error: 'Google token audience mismatch' });
+      }
+      const validIss =
+        tokenData.iss === 'accounts.google.com' ||
+        tokenData.iss === 'https://accounts.google.com';
+      if (!validIss) {
+        return res.status(401).json({ error: 'Invalid Google token issuer' });
+      }
+      if (String(tokenData.email_verified) !== 'true') {
+        return res.status(401).json({ error: 'Google email is not verified' });
+      }
+
+      googleSub = tokenData.sub;
+      email = tokenData.email;
+      name = tokenData.name || email.split('@')[0];
+      picture = tokenData.picture || '';
+    } else if (accessToken) {
+      // Verify OAuth2 access_token audience + fetch Google user profile
+      const [tokenInfoRes, profileRes] = await Promise.all([
+        fetch(
+          `https://oauth2.googleapis.com/tokeninfo?access_token=${encodeURIComponent(accessToken)}`
+        ),
+        fetch('https://www.googleapis.com/oauth2/v3/userinfo', {
+          headers: { Authorization: `Bearer ${accessToken}` },
+        }),
+      ]);
+
+      const tokenInfo = await tokenInfoRes.json().catch(() => ({}));
+      const profile = await profileRes.json().catch(() => ({}));
+
+      if (!tokenInfoRes.ok || !profileRes.ok || !profile.sub) {
+        return res.status(401).json({ error: 'Invalid Google OAuth access token' });
+      }
+      if (tokenInfo.aud !== googleClientId && tokenInfo.azp !== googleClientId) {
+        return res.status(401).json({ error: 'Google access token client mismatch' });
+      }
+      if (!profile.email_verified) {
+        return res.status(401).json({ error: 'Google email is not verified' });
+      }
+
+      googleSub = profile.sub;
+      email = profile.email;
+      name = profile.name || email.split('@')[0];
+      picture = profile.picture || '';
+    }
+
+    const db = loadDb();
+    const now = new Date().toISOString();
+    let user = db.users.find((u) => u.googleSub === googleSub || u.email === email);
+
+    if (!user) {
+      user = {
+        id: `usr-${crypto.randomUUID().slice(0, 10)}`,
+        googleSub,
+        email,
+        name,
+        picture,
+        createdAt: now,
+        lastLoginAt: now,
+      };
+      db.users.push(user);
+    } else {
+      user.googleSub = googleSub;
+      user.name = name || user.name;
+      user.picture = picture || user.picture;
+      user.lastLoginAt = now;
+    }
+
+    saveDb(db);
+    const sessionToken = signSessionToken(user);
+
+    res.json({
+      ok: true,
+      token: sessionToken,
+      user: {
+        id: user.id,
+        email: user.email,
+        name: user.name,
+        picture: user.picture,
+      },
+    });
+  } catch (err) {
+    res.status(500).json({
+      error: 'Google sign-in verification error',
+      details: err.message,
+    });
+  }
+});
+
+app.get('/api/v1/auth/me', requireAuth, (req, res) => {
+  res.json({
+    ok: true,
+    user: {
+      id: req.user.id,
+      email: req.user.email,
+      name: req.user.name,
+      picture: req.user.picture,
+    },
+  });
+});
+
+app.post('/api/v1/auth/logout', (req, res) => {
+  res.json({ ok: true });
+});
+
+// ---------------------------------------------------------------------------
+// Health & API Documentation (For Web & Mobile App Integration)
+// ---------------------------------------------------------------------------
+app.get('/api/v1/health', (req, res) => {
+  res.json({
+    ok: true,
+    service: 'ToonGram 2D Animation Studio REST API',
+    version: '1.0.0',
+    sceneCount: SCENES.length,
+    characterCount: CHARACTERS.length,
+    templateCount: DEFAULT_TEMPLATES.length,
+    timestamp: new Date().toISOString(),
+  });
+});
+
+app.get('/api/v1/docs', (req, res) => {
+  res.json({
+    name: 'ToonGram 2D Portable Animation Web API',
+    version: '1.0.0',
+    baseUrl: '/api/v1',
+    description:
+      'Shared JSON Scene Engine API powering both the 2D Web Studio and external Mobile/Desktop Apps (Flutter, React Native, Android, iOS).',
+    lipSyncVisemes: ['closed', 'mm', 'slight', 'ee', 'oh', 'ah'],
+    endpoints: [
+      { method: 'GET', path: '/api/v1/health', summary: 'Check server status and catalog counts' },
+      { method: 'GET', path: '/api/v1/auth/config', summary: 'Fetch Google OAuth client configuration for cartoon.mehmedit.com' },
+      { method: 'POST', path: '/api/v1/auth/google', summary: 'Verify Google ID/Access Token and issue signed 30-day session JWT' },
+      { method: 'GET', path: '/api/v1/auth/me', summary: 'Validate current Google user session' },
+      { method: 'GET', path: '/api/v1/catalog', summary: `Bootstrap all ${SCENES.length} scenes, ${CHARACTERS.length} characters, user custom characters, actions, props, and default templates` },
+      { method: 'GET', path: '/api/v1/custom-characters', summary: 'List imported custom characters owned by the logged-in user' },
+      { method: 'POST', path: '/api/v1/custom-characters', summary: 'Import a custom character (Full PNG/SVG/WebP sprite, Rigged Head-on-Body, or JSON preset) with lip-sync config' },
+      { method: 'DELETE', path: '/api/v1/custom-characters/:id', summary: 'Delete an imported custom character' },
+      { method: 'GET', path: '/api/v1/scenes', summary: `List all ${SCENES.length} animated 2D background scenes` },
+      { method: 'GET', path: '/api/v1/characters', summary: 'List all 10 customizable male & female characters' },
+      { method: 'GET', path: '/api/v1/templates', summary: 'List pre-built default animations ready for instant customization' },
+      { method: 'GET', path: '/api/v1/projects', summary: 'List user saved animation projects' },
+      { method: 'GET', path: '/api/v1/projects/:id', summary: 'Fetch full portable JSON timeline & stage state for a project' },
+      { method: 'POST', path: '/api/v1/projects', summary: 'Create a new project or clone from templateId' },
+      { method: 'PUT', path: '/api/v1/projects/:id', summary: 'Update project scene, character outfits, positions, timeline blocks, and lip-sync clips' },
+      { method: 'DELETE', path: '/api/v1/projects/:id', summary: 'Delete a saved project' },
+      { method: 'POST', path: '/api/v1/voice/upload', summary: 'Upload recorded voice audio (base64) + 25fps lip-sync viseme envelope' },
+      { method: 'GET', path: '/api/v1/voice', summary: 'List uploaded voice dialogue clips' },
+      { method: 'POST', path: '/api/v1/openrouter/models', summary: 'Validate OpenRouter API key and list Voice/TTS models with FREE models sorted to top' },
+      { method: 'POST', path: '/api/v1/openrouter/tts', summary: 'Generate character voice audio or AI dialogue using selected OpenRouter model' },
+    ],
+  });
+});
+
+// ---------------------------------------------------------------------------
+// Catalog Endpoints (Scenes, Characters, Actions, Props, Default Animations)
+// ---------------------------------------------------------------------------
+app.get('/api/v1/catalog', optionalAuth, (req, res) => {
+  const db = loadDb();
+  const userCustomChars = req.user
+    ? (db.customCharacters || []).filter((c) => c.ownerId === req.user.id)
+    : [];
+  res.json({
+    scenes: SCENES,
+    characters: CHARACTERS,
+    customCharacters: userCustomChars,
+    actions: ACTIONS,
+    expressions: EXPRESSIONS,
+    props: PROPS_CATALOG,
+    templates: DEFAULT_TEMPLATES,
+  });
+});
+
+app.get('/api/v1/scenes', (req, res) => {
+  res.json(SCENES);
+});
+
+app.get('/api/v1/scenes/:id', (req, res) => {
+  const scene = SCENES.find((s) => s.id === req.params.id);
+  if (!scene) return res.status(404).json({ error: 'Scene not found' });
+  res.json(scene);
+});
+
+app.get('/api/v1/characters', (req, res) => {
+  const { gender } = req.query;
+  if (gender) {
+    return res.json(CHARACTERS.filter((c) => c.gender.toLowerCase() === gender.toLowerCase()));
+  }
+  res.json(CHARACTERS);
+});
+
+app.get('/api/v1/characters/:id', (req, res) => {
+  const char = CHARACTERS.find((c) => c.id === req.params.id);
+  if (!char) return res.status(404).json({ error: 'Character not found' });
+  res.json(char);
+});
+
+app.get('/api/v1/templates', (req, res) => {
+  res.json(DEFAULT_TEMPLATES);
+});
+
+app.get('/api/v1/templates/:id', (req, res) => {
+  const tpl = DEFAULT_TEMPLATES.find((t) => t.id === req.params.id);
+  if (!tpl) return res.status(404).json({ error: 'Template not found' });
+  res.json(tpl);
+});
+
+// ---------------------------------------------------------------------------
+// Custom Character Import CRUD (Per Logged-In Google User)
+// ---------------------------------------------------------------------------
+function saveCharacterImageDataUrl(dataUrl, prefix = 'char') {
+  if (!dataUrl || typeof dataUrl !== 'string') return null;
+  if (dataUrl.startsWith('/uploads/characters/')) return dataUrl;
+
+  const match = dataUrl.match(/^data:image\/(png|webp|jpeg|jpg|svg\+xml);base64,(.+)$/i);
+  if (!match) {
+    throw new Error('Invalid image format. Use PNG, WebP, JPG, or SVG.');
+  }
+  const rawType = match[1].toLowerCase();
+  const ext = rawType === 'svg+xml' ? 'svg' : rawType === 'jpeg' ? 'jpg' : rawType;
+  const buf = Buffer.from(match[2], 'base64');
+  if (buf.length > 8 * 1024 * 1024) {
+    throw new Error('Character image must be under 8MB.');
+  }
+
+  const filename = `${prefix}-${crypto.randomUUID().slice(0, 10)}.${ext}`;
+  fs.writeFileSync(path.join(CHAR_UPLOADS_DIR, filename), buf);
+  return `/uploads/characters/${filename}`;
+}
+
+function removeUploadedCharFile(urlPath) {
+  if (!urlPath || typeof urlPath !== 'string' || !urlPath.startsWith('/uploads/characters/')) {
+    return;
+  }
+  const base = path.basename(urlPath);
+  const target = path.join(CHAR_UPLOADS_DIR, base);
+  if (fs.existsSync(target)) {
+    try {
+      fs.unlinkSync(target);
+    } catch {}
+  }
+}
+
+app.get('/api/v1/custom-characters', requireAuth, (req, res) => {
+  const db = loadDb();
+  const list = (db.customCharacters || []).filter((c) => c.ownerId === req.user.id);
+  res.json(list);
+});
+
+app.post('/api/v1/custom-characters', requireAuth, (req, res) => {
+  try {
+    const {
+      name,
+      role = 'Imported Character',
+      gender = 'male',
+      importType = 'full-sprite', // 'full-sprite' | 'head-rig'
+      outfitStyle = 'casual',
+      imageDataUrl,
+      talkImageDataUrl = null,
+      mouthOverlay = { enabled: true, x: 0, y: -18, scale: 1.0 },
+      spriteHeight = 148,
+      headScale = 1.0,
+      defaultScale = 1.0,
+      defaultColors = null,
+    } = req.body || {};
+
+    const cleanName = String(name || '').trim();
+    if (!cleanName) {
+      return res.status(400).json({ error: 'Character name দিন' });
+    }
+    if (!imageDataUrl) {
+      return res.status(400).json({ error: 'Character image সিলেক্ট করুন' });
+    }
+
+    const id = `custom-char-${crypto.randomUUID().slice(0, 8)}`;
+    const primaryUrl = saveCharacterImageDataUrl(imageDataUrl, id);
+    const talkUrl = talkImageDataUrl
+      ? saveCharacterImageDataUrl(talkImageDataUrl, `${id}-talk`)
+      : null;
+
+    const normGender = gender === 'female' ? 'female' : 'male';
+    const record = {
+      id,
+      ownerId: req.user.id,
+      isCustom: true,
+      importType: importType === 'head-rig' ? 'head-rig' : 'full-sprite',
+      name: cleanName.slice(0, 40),
+      role: String(role || 'Custom Character').trim().slice(0, 48),
+      gender: normGender,
+      outfitStyle: outfitStyle || (normGender === 'female' ? 'kameez' : 'casual'),
+      imageUrl: primaryUrl,
+      talkImageUrl: talkUrl,
+      mouthOverlay: {
+        enabled: mouthOverlay?.enabled !== false,
+        x: Number(mouthOverlay?.x) || 0,
+        y: Number.isFinite(Number(mouthOverlay?.y)) ? Number(mouthOverlay.y) : -18,
+        scale: Math.min(2.2, Math.max(0.4, Number(mouthOverlay?.scale) || 1.0)),
+      },
+      spriteHeight: Math.min(220, Math.max(90, Number(spriteHeight) || 148)),
+      headScale: Math.min(1.8, Math.max(0.6, Number(headScale) || 1.0)),
+      defaultScale: Math.min(1.5, Math.max(0.6, Number(defaultScale) || 1.0)),
+      defaultColors: defaultColors || {
+        skin: '#e0a370',
+        hair: '#1c1917',
+        top: normGender === 'female' ? '#ec4899' : '#0284c7',
+        bottom: normGender === 'female' ? '#7c3aed' : '#1e293b',
+        accent: '#facc15',
+      },
+      voicePreset: {
+        pitchRate: normGender === 'female' ? 1.12 : 0.98,
+      },
+      createdAt: new Date().toISOString(),
+    };
+
+    const db = loadDb();
+    db.customCharacters.unshift(record);
+    saveDb(db);
+    res.status(201).json(record);
+  } catch (err) {
+    res.status(400).json({ error: err.message || 'Failed to import character' });
+  }
+});
+
+app.delete('/api/v1/custom-characters/:id', requireAuth, (req, res) => {
+  const db = loadDb();
+  const target = (db.customCharacters || []).find(
+    (c) => c.id === req.params.id && c.ownerId === req.user.id
+  );
+  if (!target) {
+    return res.status(404).json({ error: 'Custom character not found' });
+  }
+
+  removeUploadedCharFile(target.imageUrl);
+  removeUploadedCharFile(target.talkImageUrl);
+  db.customCharacters = db.customCharacters.filter((c) => c.id !== target.id);
+  saveDb(db);
+  res.json({ ok: true, deletedId: target.id });
+});
+
+// ---------------------------------------------------------------------------
+// Projects CRUD (User-Scoped Portable JSON Scene Schema for Web + Mobile App)
+// ---------------------------------------------------------------------------
+app.get('/api/v1/projects', requireAuth, (req, res) => {
+  const db = loadDb();
+  const userProjects = db.projects.filter((p) => p.ownerId === req.user.id);
+  const summaries = userProjects.map((p) => ({
+    id: p.id,
+    title: p.title,
+    description: p.description || '',
+    sceneId: p.sceneId,
+    timeOfDay: p.timeOfDay || 'day',
+    duration: p.duration || 10,
+    characterCount: Array.isArray(p.actors) ? p.actors.length : 0,
+    createdAt: p.createdAt,
+    updatedAt: p.updatedAt,
+  }));
+  res.json(summaries);
+});
+
+app.get('/api/v1/projects/:id', requireAuth, (req, res) => {
+  const db = loadDb();
+  const project = db.projects.find(
+    (p) => p.id === req.params.id && p.ownerId === req.user.id
+  );
+  if (!project) return res.status(404).json({ error: 'Project not found' });
+  res.json(project);
+});
+
+app.post('/api/v1/projects', requireAuth, (req, res) => {
+  const db = loadDb();
+  const { templateId, ...payload } = req.body || {};
+
+  let baseProject = null;
+  if (templateId) {
+    const foundTpl = DEFAULT_TEMPLATES.find((t) => t.id === templateId);
+    if (foundTpl) {
+      baseProject = JSON.parse(JSON.stringify(foundTpl));
+    }
+  }
+
+  const now = new Date().toISOString();
+  const id = `proj-${crypto.randomUUID().slice(0, 8)}`;
+
+  const newProject = {
+    ...(baseProject || {
+      title: 'Untitled Animation',
+      description: '',
+      sceneId: 'village',
+      timeOfDay: 'day',
+      duration: 12,
+      showSubtitles: true,
+      props: [],
+      actors: [],
+    }),
+    ...payload,
+    id,
+    ownerId: req.user.id,
+    ownerEmail: req.user.email,
+    isTemplate: false,
+    createdAt: now,
+    updatedAt: now,
+  };
+
+  db.projects.unshift(newProject);
+  saveDb(db);
+  res.status(201).json(newProject);
+});
+
+app.put('/api/v1/projects/:id', requireAuth, (req, res) => {
+  const db = loadDb();
+  const idx = db.projects.findIndex(
+    (p) => p.id === req.params.id && p.ownerId === req.user.id
+  );
+  if (idx === -1) {
+    const created = {
+      ...req.body,
+      id: req.params.id,
+      ownerId: req.user.id,
+      ownerEmail: req.user.email,
+      isTemplate: false,
+      createdAt: new Date().toISOString(),
+      updatedAt: new Date().toISOString(),
+    };
+    db.projects.unshift(created);
+    saveDb(db);
+    return res.json(created);
+  }
+
+  const updated = {
+    ...db.projects[idx],
+    ...req.body,
+    id: req.params.id,
+    ownerId: req.user.id,
+    ownerEmail: req.user.email,
+    isTemplate: false,
+    updatedAt: new Date().toISOString(),
+  };
+  db.projects[idx] = updated;
+  saveDb(db);
+  res.json(updated);
+});
+
+app.delete('/api/v1/projects/:id', requireAuth, (req, res) => {
+  const db = loadDb();
+  const before = db.projects.length;
+  db.projects = db.projects.filter(
+    (p) => !(p.id === req.params.id && p.ownerId === req.user.id)
+  );
+  if (db.projects.length === before) {
+    return res.status(404).json({ error: 'Project not found' });
+  }
+  saveDb(db);
+  res.json({ ok: true, deletedId: req.params.id });
+});
+
+// ---------------------------------------------------------------------------
+// Voice Recording & Lip-Sync Envelope API
+// ---------------------------------------------------------------------------
+app.post('/api/v1/voice/upload', requireAuth, (req, res) => {
+  try {
+    const {
+      audioBase64,
+      mimeType = 'audio/webm',
+      duration = 3,
+      lipSyncEnvelope = [],
+      transcript = '',
+      actorName = '',
+      pitchRate = 1.0,
+    } = req.body || {};
+
+    if (!audioBase64) {
+      return res.status(400).json({ error: 'audioBase64 is required' });
+    }
+
+    const cleanBase64 = audioBase64.includes(',')
+      ? audioBase64.split(',')[1]
+      : audioBase64;
+
+    let ext = 'webm';
+    if (mimeType.includes('wav')) ext = 'wav';
+    else if (mimeType.includes('mp3') || mimeType.includes('mpeg')) ext = 'mp3';
+    else if (mimeType.includes('ogg')) ext = 'ogg';
+    else if (mimeType.includes('mp4') || mimeType.includes('m4a')) ext = 'm4a';
+
+    const id = `voice-${crypto.randomUUID().slice(0, 8)}`;
+    const filename = `${id}.${ext}`;
+    const filePath = path.join(UPLOADS_DIR, filename);
+
+    fs.writeFileSync(filePath, Buffer.from(cleanBase64, 'base64'));
+
+    const record = {
+      id,
+      filename,
+      audioUrl: `/uploads/audio/${filename}`,
+      mimeType,
+      duration: Number(duration) || 3,
+      pitchRate: Number(pitchRate) || 1.0,
+      transcript,
+      actorName,
+      lipSyncEnvelope,
+      createdAt: new Date().toISOString(),
+    };
+
+    const db = loadDb();
+    db.voices.unshift(record);
+    saveDb(db);
+
+    res.status(201).json(record);
+  } catch (err) {
+    res.status(500).json({ error: 'Failed to save voice clip', details: err.message });
+  }
+});
+
+app.get('/api/v1/voice', (req, res) => {
+  const db = loadDb();
+  res.json(db.voices || []);
+});
+
+// ---------------------------------------------------------------------------
+// OpenRouter API Key Integration: Free Voice Models Discovery & TTS Generation
+// ---------------------------------------------------------------------------
+function wrapPcm16ToWavBuffer(pcmBuffer, sampleRate = 24000, numChannels = 1) {
+  const header = Buffer.alloc(44);
+  const byteRate = sampleRate * numChannels * 2;
+  const blockAlign = numChannels * 2;
+  header.write('RIFF', 0);
+  header.writeUInt32LE(36 + pcmBuffer.length, 4);
+  header.write('WAVE', 8);
+  header.write('fmt ', 12);
+  header.writeUInt32LE(16, 16);
+  header.writeUInt16LE(1, 20); // PCM
+  header.writeUInt16LE(numChannels, 22);
+  header.writeUInt32LE(sampleRate, 24);
+  header.writeUInt32LE(byteRate, 28);
+  header.writeUInt16LE(blockAlign, 32);
+  header.writeUInt16LE(16, 34); // 16-bit
+  header.write('data', 36);
+  header.writeUInt32LE(pcmBuffer.length, 40);
+  return Buffer.concat([header, pcmBuffer]);
+}
+
+/**
+ * Detects the real audio container from raw bytes and converts anything the browser
+ * cannot decode (raw PCM, JSON-wrapped base64) into a playable WAV/MP3 buffer.
+ */
+function normalizeSpeechAudioBuffer(rawBuf, contentType = '') {
+  const ct = String(contentType || '').toLowerCase();
+  const head4 = rawBuf.slice(0, 4).toString('latin1');
+  const b0 = rawBuf[0];
+  const b1 = rawBuf[1];
+
+  // JSON wrapper (e.g. { audio: "<base64>" } or { data: "<base64>" })
+  if (ct.includes('json') || b0 === 0x7b /* '{' */) {
+    try {
+      const j = JSON.parse(rawBuf.toString('utf8'));
+      const b64 =
+        j.audio || j.data || j.audio_base64 || j.b64_json || j?.output?.audio || j?.result?.audio;
+      if (typeof b64 === 'string' && b64.length > 32) {
+        const clean = b64.includes(',') ? b64.split(',')[1] : b64;
+        return normalizeSpeechAudioBuffer(Buffer.from(clean, 'base64'), j.mime_type || j.format || '');
+      }
+      const errMsg = j?.error?.message || j?.message || 'Speech API returned JSON without audio';
+      throw new Error(errMsg);
+    } catch (e) {
+      if (e instanceof SyntaxError) {
+        // not JSON after all -> fall through
+      } else {
+        throw e;
+      }
+    }
+  }
+
+  if (head4 === 'RIFF') return { buf: rawBuf, mime: 'audio/wav', ext: 'wav' };
+  if (head4 === 'OggS') return { buf: rawBuf, mime: 'audio/ogg', ext: 'ogg' };
+  if (head4 === 'fLaC') return { buf: rawBuf, mime: 'audio/flac', ext: 'flac' };
+  if (head4.startsWith('ID3') || (b0 === 0xff && (b1 & 0xe0) === 0xe0)) {
+    return { buf: rawBuf, mime: 'audio/mpeg', ext: 'mp3' };
+  }
+  if (rawBuf.slice(4, 8).toString('latin1') === 'ftyp') {
+    return { buf: rawBuf, mime: 'audio/mp4', ext: 'm4a' };
+  }
+  if (b0 === 0x1a && b1 === 0x45) return { buf: rawBuf, mime: 'audio/webm', ext: 'webm' };
+
+  // Unknown header => treat as raw 16-bit little-endian PCM and wrap into WAV
+  let sampleRate = 24000;
+  const rateMatch = ct.match(/rate=(\d+)/);
+  if (rateMatch) sampleRate = Number(rateMatch[1]) || 24000;
+  const evenLen = rawBuf.length - (rawBuf.length % 2);
+  return {
+    buf: wrapPcm16ToWavBuffer(rawBuf.slice(0, evenLen), sampleRate, 1),
+    mime: 'audio/wav',
+    ext: 'wav',
+  };
+}
+
+function checkModelIsFree(m) {
+  if (!m) return false;
+  const id = String(m.id || '').toLowerCase();
+  if (id === 'openrouter/free' || id.endsWith(':free')) return true;
+  const p = m.pricing;
+  if (!p) return false;
+  const vals = [p.prompt, p.completion, p.request, p.audio, p.image]
+    .filter((v) => v !== undefined && v !== null && v !== '')
+    .map((v) => Number(v));
+  if (vals.length === 0) return false;
+  return vals.every((n) => !Number.isNaN(n) && n === 0);
+}
+
+function sanitizeOpenRouterKey(raw) {
+  if (!raw || typeof raw !== 'string') return '';
+  let k = raw.trim().replace(/^["']+|["']+$/g, '').trim();
+  if (k.toLowerCase().startsWith('bearer ')) {
+    k = k.slice(7).trim();
+  }
+  return k;
+}
+
+async function handleOpenRouterModels(req, res) {
+  const apiKey = sanitizeOpenRouterKey(
+    req.headers['x-openrouter-key'] || req.body?.apiKey || ''
+  );
+
+  if (!apiKey) {
+    return res.status(400).json({ error: 'OpenRouter API key দিন (sk-or-v1-...)' });
+  }
+
+  try {
+    const authHeaders = {
+      Authorization: `Bearer ${apiKey}`,
+      'HTTP-Referer': 'http://localhost:4000',
+      'X-Title': 'ToonGram 2D Animation Studio',
+    };
+
+    // 1. Validate API Key against OpenRouter's /api/v1/key endpoint
+    const keyCheck = await fetch('https://openrouter.ai/api/v1/key', {
+      headers: authHeaders,
+    });
+    if (keyCheck.status === 401 || keyCheck.status === 403) {
+      const errJson = await keyCheck.json().catch(() => ({}));
+      return res.status(401).json({
+        error:
+          errJson?.error?.message ||
+          'OpenRouter API Key সঠিক নয় বা মেয়াদ শেষ হয়েছে (Invalid API Key)।',
+      });
+    }
+    const keyInfoJson = keyCheck.ok ? await keyCheck.json().catch(() => ({})) : {};
+
+    // 2. Fetch speech catalog, speech modality, audio modality, and general free models
+    const [speechCatRes, speechRes, audioRes, generalRes] = await Promise.all([
+      fetch('https://openrouter.ai/api/v1/audio/speech/models', {
+        headers: authHeaders,
+      }).catch(() => null),
+      fetch('https://openrouter.ai/api/v1/models?output_modalities=speech', {
+        headers: authHeaders,
+      }).catch(() => null),
+      fetch('https://openrouter.ai/api/v1/models?output_modalities=audio', {
+        headers: authHeaders,
+      }).catch(() => null),
+      fetch('https://openrouter.ai/api/v1/models', {
+        headers: authHeaders,
+      }).catch(() => null),
+    ]);
+
+    const speechCatJson = speechCatRes?.ok ? await speechCatRes.json().catch(() => ({})) : {};
+    const speechCatList = Array.isArray(speechCatJson)
+      ? speechCatJson
+      : speechCatJson.data || speechCatJson.models || [];
+    const speechList = speechRes?.ok ? (await speechRes.json()).data || [] : [];
+    const audioList = audioRes?.ok ? (await audioRes.json()).data || [] : [];
+    const generalList = generalRes?.ok ? (await generalRes.json()).data || [] : [];
+
+    const modelMap = new Map();
+
+    const upsert = (m, explicitVoiceCap) => {
+      if (!m || !m.id) return;
+      const lowerId = String(m.id).toLowerCase();
+      // Exclude STT-only transcription models from TTS voice picker
+      if (lowerId.includes('transcribe') || lowerId.includes('whisper') || lowerId.includes('scribe')) {
+        return;
+      }
+
+      const outMods = (m.architecture?.output_modalities || []).map((x) =>
+        String(x).toLowerCase()
+      );
+      let voiceCapability = explicitVoiceCap || null;
+      if (!voiceCapability) {
+        if (outMods.includes('speech')) voiceCapability = 'speech';
+        else if (outMods.includes('audio')) voiceCapability = 'audio';
+        else voiceCapability = 'prompt-tts';
+      }
+
+      const isFree = checkModelIsFree(m);
+      if (voiceCapability === 'prompt-tts' && !isFree) return;
+
+      const supportedVoices = Array.isArray(m.voices)
+        ? m.voices.map((v) => (typeof v === 'string' ? { id: v, label: v } : { id: v.id || v.voice_id || v.name, label: v.name || v.id }))
+        : [];
+
+      const existing = modelMap.get(m.id);
+      if (existing) {
+        if (
+          existing.voiceCapability === 'prompt-tts' &&
+          (voiceCapability === 'speech' || voiceCapability === 'audio')
+        ) {
+          existing.voiceCapability = voiceCapability;
+        }
+        if (supportedVoices.length > 0 && (!existing.voices || existing.voices.length === 0)) {
+          existing.voices = supportedVoices;
+        }
+        return;
+      }
+
+      let tier = 4;
+      if (isFree && (voiceCapability === 'speech' || voiceCapability === 'audio')) {
+        tier = 1; // TOP: Free Native Voice/Audio Models!
+      } else if (isFree) {
+        tier = 2; // Free AI Models (Prompt + Browser TTS)
+      } else if (voiceCapability === 'speech') {
+        tier = 3; // Dedicated Speech TTS Models
+      } else {
+        tier = 4; // Multimodal Audio Models
+      }
+
+      modelMap.set(m.id, {
+        id: m.id,
+        name: m.name || m.id,
+        isFree,
+        voiceCapability,
+        tier,
+        voices: supportedVoices,
+        outputModalities: outMods,
+        pricing: m.pricing || {},
+      });
+    };
+
+    speechCatList.forEach((m) => upsert(m, 'speech'));
+    speechList.forEach((m) => upsert(m, 'speech'));
+    audioList.forEach((m) => upsert(m, 'audio'));
+    generalList.forEach((m) => upsert(m, null));
+
+    const sortedModels = Array.from(modelMap.values()).sort((a, b) => {
+      if (a.tier !== b.tier) return a.tier - b.tier;
+      if (a.id === 'openrouter/free') return -1;
+      if (b.id === 'openrouter/free') return 1;
+      return a.name.localeCompare(b.name);
+    });
+
+    res.json({
+      ok: true,
+      keyLabel: keyInfoJson?.data?.label || 'Connected',
+      isFreeTier: Boolean(keyInfoJson?.data?.is_free_tier),
+      totalCount: sortedModels.length,
+      freeCount: sortedModels.filter((m) => m.isFree).length,
+      voiceNativeCount: sortedModels.filter(
+        (m) => m.voiceCapability === 'speech' || m.voiceCapability === 'audio'
+      ).length,
+      models: sortedModels,
+    });
+  } catch (err) {
+    res.status(500).json({
+      error: 'Could not reach OpenRouter API',
+      details: err.message,
+    });
+  }
+}
+
+app.post('/api/v1/openrouter/models', handleOpenRouterModels);
+app.get('/api/v1/openrouter/models', handleOpenRouterModels);
+
+app.post('/api/v1/openrouter/tts', async (req, res) => {
+  const {
+    apiKey: bodyKey,
+    modelId,
+    voiceCapability = 'speech',
+    voice = 'alloy',
+    text = '',
+    prompt = '',
+    actorName = 'Character',
+    characterRole = '',
+    sceneName = 'Scene',
+    language = 'bn',
+  } = req.body || {};
+
+  const apiKey = sanitizeOpenRouterKey(req.headers['x-openrouter-key'] || bodyKey || '');
+  if (!apiKey) return res.status(400).json({ error: 'OpenRouter API key দিন (sk-or-v1-...)' });
+  if (!modelId) return res.status(400).json({ error: 'Please select an OpenRouter model' });
+
+  const headers = {
+    Authorization: `Bearer ${apiKey}`,
+    'Content-Type': 'application/json',
+    'HTTP-Referer': PUBLIC_URL,
+    'X-Title': 'ToonGram 2D Animation Studio (cartoon.mehmedit.com)',
+  };
+
+  try {
+    let targetDialogue = text.trim();
+
+    // Helper: Generate expressive dialogue from prompt if needed via OpenRouter chat
+    const generateDialogueViaLLM = async (llmModel) => {
+      const langLabel =
+        language === 'bn'
+          ? 'natural spoken Bengali (বাংলা script)'
+          : language === 'en'
+          ? 'natural spoken English'
+          : 'natural spoken Banglish (Bengali written in English letters)';
+      const topic = prompt.trim() || targetDialogue || `a friendly moment in ${sceneName}`;
+      const sysPrompt = `You write short, vivid 2D cartoon voiceover dialogue for one character. Reply ONLY with the exact spoken line (1-2 sentences, no quotation marks, no stage directions). Language: ${langLabel}.`;
+      const usrPrompt = `Character: ${actorName} (${characterRole || 'character'}). Scene: ${sceneName}. Topic/Prompt: ${topic}`;
+
+      const chatResp = await fetch('https://openrouter.ai/api/v1/chat/completions', {
+        method: 'POST',
+        headers,
+        body: JSON.stringify({
+          model: llmModel,
+          messages: [
+            { role: 'system', content: sysPrompt },
+            { role: 'user', content: usrPrompt },
+          ],
+          max_tokens: 160,
+        }),
+      });
+      if (!chatResp.ok) {
+        const errTxt = await chatResp.text();
+        throw new Error(`OpenRouter model error (${chatResp.status}): ${errTxt.slice(0, 140)}`);
+      }
+      const chatData = await chatResp.json();
+      const line = chatData?.choices?.[0]?.message?.content?.trim();
+      return line ? line.replace(/^["']|["']$/g, '') : topic;
+    };
+
+    // CASE 1: Free Prompt-to-Dialogue LLM Model (voices on client with Free Browser TTS)
+    if (voiceCapability === 'prompt-tts') {
+      const aiDialogue = await generateDialogueViaLLM(modelId);
+      return res.json({
+        ok: true,
+        mode: 'openrouter-script-tts',
+        modelId,
+        dialogue: aiDialogue,
+      });
+    }
+
+    // If user entered a topic prompt without script text yet, use free router to craft line
+    if (!targetDialogue && prompt.trim()) {
+      try {
+        targetDialogue = await generateDialogueViaLLM('openrouter/free');
+      } catch {
+        targetDialogue = prompt.trim();
+      }
+    }
+    if (!targetDialogue) {
+      return res.status(400).json({ error: 'Please enter a prompt or dialogue text' });
+    }
+
+    // CASE 2: Dedicated Speech TTS Endpoint (/api/v1/audio/speech)
+    if (voiceCapability === 'speech') {
+      const OPENAI_PRESET_VOICES = new Set([
+        'alloy', 'echo', 'fable', 'onyx', 'nova', 'shimmer', 'coral', 'sage', 'ash',
+      ]);
+      const isOpenAiModel = String(modelId).toLowerCase().startsWith('openai/');
+      const requestedVoice = (voice || '').trim();
+
+      // Only send OpenAI voice names to OpenAI models; omit for Fish Audio / other providers unless custom ID given
+      const shouldIncludeVoice =
+        requestedVoice &&
+        requestedVoice !== 'auto' &&
+        (isOpenAiModel || !OPENAI_PRESET_VOICES.has(requestedVoice.toLowerCase()));
+
+      const speechBody = {
+        model: modelId,
+        input: targetDialogue,
+        response_format: 'mp3',
+        ...(shouldIncludeVoice ? { voice: requestedVoice } : {}),
+      };
+
+      const callSpeech = (body) =>
+        fetch('https://openrouter.ai/api/v1/audio/speech', {
+          method: 'POST',
+          headers,
+          body: JSON.stringify(body),
+        });
+
+      let speechResp = await callSpeech(speechBody);
+
+      // Retry 1: drop custom voice (Reference not found)
+      if (!speechResp.ok && speechResp.status === 400 && speechBody.voice) {
+        const { voice: _v, ...noVoice } = speechBody;
+        speechResp = await callSpeech(noVoice);
+      }
+      // Retry 2: drop response_format if provider rejects mp3
+      if (!speechResp.ok && speechResp.status === 400) {
+        speechResp = await callSpeech({ model: modelId, input: targetDialogue });
+      }
+
+      if (!speechResp.ok) {
+        const errText = await speechResp.text();
+        return res.status(speechResp.status).json({
+          error: `OpenRouter Speech Error (${speechResp.status})`,
+          details: errText.slice(0, 220),
+        });
+      }
+
+      const contentType = speechResp.headers.get('content-type') || '';
+      const arrBuf = await speechResp.arrayBuffer();
+      const rawBuf = Buffer.from(arrBuf);
+      if (rawBuf.length < 64) {
+        return res.status(502).json({
+          error: 'OpenRouter speech returned empty audio. Onno model try korun.',
+        });
+      }
+
+      let normalized;
+      try {
+        normalized = normalizeSpeechAudioBuffer(rawBuf, contentType);
+      } catch (normErr) {
+        return res.status(502).json({ error: `OpenRouter speech: ${normErr.message}` });
+      }
+
+      const id = `or-${crypto.randomUUID().slice(0, 8)}`;
+      const filename = `${id}.${normalized.ext}`;
+      fs.writeFileSync(path.join(UPLOADS_DIR, filename), normalized.buf);
+
+      return res.json({
+        ok: true,
+        mode: 'openrouter-audio',
+        modelId,
+        dialogue: targetDialogue,
+        mimeType: normalized.mime,
+        audioUrl: `/uploads/audio/${filename}`,
+        audioBase64: `data:${normalized.mime};base64,${normalized.buf.toString('base64')}`,
+      });
+    }
+
+    // CASE 3: Multimodal Audio Output Model (/api/v1/chat/completions with modalities: ['text','audio'])
+    const streamResp = await fetch('https://openrouter.ai/api/v1/chat/completions', {
+      method: 'POST',
+      headers,
+      body: JSON.stringify({
+        model: modelId,
+        modalities: ['text', 'audio'],
+        audio: { voice: voice || 'alloy', format: 'pcm16' },
+        stream: true,
+        messages: [
+          {
+            role: 'system',
+            content:
+              'Read the exact line provided by the user aloud naturally and expressively as the character. Do not add extra commentary.',
+          },
+          {
+            role: 'user',
+            content: targetDialogue,
+          },
+        ],
+      }),
+    });
+
+    if (!streamResp.ok) {
+      const errBody = await streamResp.text();
+      return res.status(streamResp.status).json({
+        error: `OpenRouter TTS failed (${streamResp.status})`,
+        details: errBody.slice(0, 220),
+      });
+    }
+
+    const bodyText = await streamResp.text();
+    const audioChunks = [];
+    let transcriptAcc = '';
+
+    for (const line of bodyText.split('\n')) {
+      const trimmed = line.trim();
+      if (!trimmed.startsWith('data:')) continue;
+      const jsonStr = trimmed.slice(5).trim();
+      if (!jsonStr || jsonStr === '[DONE]') continue;
+      try {
+        const parsed = JSON.parse(jsonStr);
+        const delta = parsed?.choices?.[0]?.delta;
+        const msg = parsed?.choices?.[0]?.message;
+        const b64 = delta?.audio?.data || msg?.audio?.data;
+        if (b64) audioChunks.push(Buffer.from(b64, 'base64'));
+        const tr = delta?.audio?.transcript || delta?.content || msg?.audio?.transcript || '';
+        if (tr) transcriptAcc += tr;
+      } catch {}
+    }
+
+    if (audioChunks.length === 0) {
+      // Model returned text without audio chunks -> fallback gracefully to script + client TTS
+      return res.json({
+        ok: true,
+        mode: 'openrouter-script-tts',
+        modelId,
+        dialogue: transcriptAcc.trim() || targetDialogue,
+      });
+    }
+
+    const pcmBuf = Buffer.concat(audioChunks);
+    const wavBuf = wrapPcm16ToWavBuffer(pcmBuf, 24000, 1);
+    const id = `or-${crypto.randomUUID().slice(0, 8)}`;
+    const filename = `${id}.wav`;
+    fs.writeFileSync(path.join(UPLOADS_DIR, filename), wavBuf);
+
+    return res.json({
+      ok: true,
+      mode: 'openrouter-audio',
+      modelId,
+      dialogue: transcriptAcc.trim() || targetDialogue,
+      mimeType: 'audio/wav',
+      audioUrl: `/uploads/audio/${filename}`,
+      audioBase64: `data:audio/wav;base64,${wavBuf.toString('base64')}`,
+    });
+  } catch (err) {
+    res.status(500).json({
+      error: 'OpenRouter voice generation failed',
+      details: err.message,
+    });
+  }
+});
+
+// Serve production frontend if built
+const CLIENT_DIST = path.join(__dirname, '..', 'client', 'dist');
+if (fs.existsSync(CLIENT_DIST)) {
+  app.use(express.static(CLIENT_DIST));
+  app.get('*', (req, res, next) => {
+    if (req.path.startsWith('/api') || req.path.startsWith('/uploads')) return next();
+    res.sendFile(path.join(CLIENT_DIST, 'index.html'));
+  });
+}
+
+app.listen(PORT, () => {
+  console.log(`ToonGram 2D REST API server running at http://localhost:${PORT}`);
+});

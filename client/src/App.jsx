@@ -1,0 +1,3516 @@
+import React, { useEffect, useMemo, useRef, useState } from 'react';
+import {
+  Play,
+  Pause,
+  RotateCcw,
+  Save,
+  Download,
+  Code2,
+  Sparkles,
+  Image as ImageIcon,
+  Users,
+  Package,
+  Mic,
+  Square,
+  Upload,
+  Volume2,
+  Trash2,
+  FlipHorizontal,
+  Plus,
+  FolderOpen,
+  Sun,
+  Sunset,
+  Moon,
+  Subtitles,
+  Wand2,
+  RefreshCw,
+  Sliders,
+  KeyRound,
+  CheckCircle2,
+  CloudRain,
+  Eye,
+  EyeOff,
+  Clock,
+  Maximize2,
+  Minimize2,
+  UserPlus,
+  LogOut,
+} from 'lucide-react';
+import {
+  fetchCatalog,
+  fetchProjects,
+  fetchProjectById,
+  createProject,
+  updateProject,
+  deleteProject,
+  uploadVoiceClip,
+  fetchOpenRouterModels,
+  generateOpenRouterTTS,
+  normalizeAudioBlob,
+  fetchCurrentUser,
+  logoutUserSession,
+  deleteCustomCharacter,
+} from './api';
+import {
+  renderSceneBackground,
+  renderSceneForegroundAndAtmosphere,
+  renderProp,
+  DEFAULT_SCENE_SETTINGS,
+  STAGE_WIDTH,
+  STAGE_HEIGHT,
+} from './engine/sceneRenderer';
+import { evaluateActorAtTime, renderCharacter } from './engine/characterRenderer';
+import {
+  createLiveMicRecorder,
+  analyzeAudioBlob,
+  subscribeBrowserTTSVoices,
+  pickBestVoiceForCharacter,
+  generateDialogueFromPrompt,
+  buildPhoneticLipSyncEnvelope,
+  speakBrowserTTSClip,
+  stopBrowserTTS,
+} from './engine/voiceLipSync';
+import CharacterAvatarCanvas from './components/CharacterAvatarCanvas';
+import ScenePreviewCanvas from './components/ScenePreviewCanvas';
+import TimelinePanel, { formatTimeMMSS } from './components/TimelinePanel';
+import ApiExplorerModal from './components/ApiExplorerModal';
+import LoginScreen from './components/LoginScreen';
+import CharacterImportModal from './components/CharacterImportModal';
+
+const QUICK_COLOR_SWATCHES = [
+  '#ef4444',
+  '#f97316',
+  '#eab308',
+  '#16a34a',
+  '#0d9488',
+  '#0284c7',
+  '#4f46e5',
+  '#9333ea',
+  '#e11d48',
+  '#f8fafc',
+  '#1e293b',
+];
+
+const OPENROUTER_VOICES = [
+  { id: 'auto', label: '✨ Auto / Model Default Voice (Recommended)' },
+  { id: 'alloy', label: 'Alloy (OpenAI Balanced)' },
+  { id: 'nova', label: 'Nova (OpenAI Warm Female)' },
+  { id: 'shimmer', label: 'Shimmer (OpenAI Clear Female)' },
+  { id: 'echo', label: 'Echo (OpenAI Smooth Male)' },
+  { id: 'onyx', label: 'Onyx (OpenAI Deep Male)' },
+  { id: 'fable', label: 'Fable (OpenAI Storyteller)' },
+  { id: 'coral', label: 'Coral (OpenAI Expressive)' },
+  { id: 'sage', label: 'Sage (OpenAI Calm)' },
+];
+
+const WEATHER_OPTIONS = [
+  { id: 'clear', label: '☀️ Clear' },
+  { id: 'rain', label: '🌧️ Brishti (Rain)' },
+  { id: 'fog', label: '🌫️ Kuasha (Fog)' },
+  { id: 'fireflies', label: '✨ Jonaki / Lights' },
+  { id: 'petals', label: '🌸 Phul Brishti' },
+];
+
+const MOOD_TINTS = [
+  { id: 'none', label: 'Natural' },
+  { id: 'warm', label: 'Golden Warm' },
+  { id: 'cool', label: 'Cinema Cool' },
+  { id: 'vintage', label: 'Vintage Gram' },
+  { id: 'vibrant', label: 'Vibrant Pop' },
+];
+
+const MAX_VIDEO_DURATION = 180; // 3 Minutes
+
+export default function App() {
+  // Google Authentication Gate State
+  const [currentUser, setCurrentUser] = useState(null);
+  const [authChecking, setAuthChecking] = useState(true);
+
+  const [catalog, setCatalog] = useState({
+    scenes: [],
+    characters: [],
+    actions: [],
+    expressions: [],
+    props: [],
+    templates: [],
+  });
+  const [customCharacters, setCustomCharacters] = useState([]);
+  const [charImportOpen, setCharImportOpen] = useState(false);
+  const [savedProjects, setSavedProjects] = useState([]);
+  const [project, setProject] = useState(null);
+  const [loading, setLoading] = useState(false);
+
+  // Studio Navigation State
+  const [leftTab, setLeftTab] = useState('templates');
+  const [inspectorTab, setInspectorTab] = useState('character'); // 'character' | 'scene'
+  const [mobilePanel, setMobilePanel] = useState('character'); // 'assets' | 'timeline' | 'character' | 'scene' | 'preview'
+  const [mobileStageCompact, setMobileStageCompact] = useState(false);
+  const [voiceTab, setVoiceTab] = useState('browser-tts'); // 'browser-tts' | 'openrouter' | 'mic'
+  const [sceneCategory, setSceneCategory] = useState('All');
+  const [genderFilter, setGenderFilter] = useState('all');
+  const [selectedActorId, setSelectedActorId] = useState(null);
+  const [selectedBlockId, setSelectedBlockId] = useState(null);
+  const [selectedPropId, setSelectedPropId] = useState(null);
+
+  // Playback State
+  const [isPlaying, setIsPlaying] = useState(false);
+  const [loopPlayback, setLoopPlayback] = useState(true);
+  const [currentTime, setCurrentTime] = useState(0);
+  const [ambientClock, setAmbientClock] = useState(0);
+
+  // Modals, Notifications, Export
+  const [apiModalOpen, setApiModalOpen] = useState(false);
+  const [projectsMenuOpen, setProjectsMenuOpen] = useState(false);
+  const [toast, setToast] = useState(null);
+  const [isSaving, setIsSaving] = useState(false);
+  const [isExporting, setIsExporting] = useState(false);
+
+  // Voice & Browser Free TTS State
+  const [browserVoices, setBrowserVoices] = useState([]);
+  const [voicePrompt, setVoicePrompt] = useState('');
+  const [promptLang, setPromptLang] = useState('bn');
+  const [selectedVoiceURI, setSelectedVoiceURI] = useState('');
+  const [ttsPitch, setTtsPitch] = useState(1.0);
+  const [ttsRate, setTtsRate] = useState(1.0);
+
+  // OpenRouter API Key & Free-First Voice Models State
+  const [openRouterKey, setOpenRouterKey] = useState(
+    () => localStorage.getItem('toongram_openrouter_key') || ''
+  );
+  const [showApiKey, setShowApiKey] = useState(false);
+  const [orModels, setOrModels] = useState([]);
+  const [orLoadingModels, setOrLoadingModels] = useState(false);
+  const [orConnectedInfo, setOrConnectedInfo] = useState(null);
+  const [orErrorMsg, setOrErrorMsg] = useState('');
+  const [orKeyModalOpen, setOrKeyModalOpen] = useState(false);
+  const [orFreeOnlyFilter, setOrFreeOnlyFilter] = useState(false);
+  const [selectedOrModelId, setSelectedOrModelId] = useState('');
+  const [selectedOrVoice, setSelectedOrVoice] = useState('auto');
+  const [customOrVoiceId, setCustomOrVoiceId] = useState('');
+
+  // Mic Recording State
+  const [isRecordingMic, setIsRecordingMic] = useState(false);
+  const [isProcessingVoice, setIsProcessingVoice] = useState(false);
+  const [liveMicFrame, setLiveMicFrame] = useState({ viseme: 'closed', level: 0 });
+
+  const canvasRef = useRef(null);
+  const micRecorderRef = useRef(null);
+  const activeAudioMapRef = useRef(new Map());
+  const activeTTSKeyRef = useRef(null);
+  const dragStateRef = useRef(null);
+  const exportRecorderRef = useRef(null);
+
+  const showToast = (msg, type = 'info') => {
+    setToast({ msg, type });
+    setTimeout(() => {
+      setToast((prev) => (prev?.msg === msg ? null : prev));
+    }, 3500);
+  };
+
+  // Subscribe to Browser Native TTS Voices
+  useEffect(() => {
+    const unsub = subscribeBrowserTTSVoices((voices) => {
+      setBrowserVoices(voices);
+    });
+    return () => {
+      unsub();
+      stopBrowserTTS();
+    };
+  }, []);
+
+  // Auto-load OpenRouter models if user previously saved an API key
+  useEffect(() => {
+    const savedKey = localStorage.getItem('toongram_openrouter_key');
+    if (savedKey && savedKey.trim().length > 12) {
+      handleConnectOpenRouter(savedKey, true);
+    }
+  }, []);
+
+  // 1. Check Google Login Session on Initial Visit
+  useEffect(() => {
+    let active = true;
+    fetchCurrentUser()
+      .then((usr) => {
+        if (active) setCurrentUser(usr);
+      })
+      .catch(() => {
+        if (active) setCurrentUser(null);
+      })
+      .finally(() => {
+        if (active) setAuthChecking(false);
+      });
+    return () => {
+      active = false;
+    };
+  }, []);
+
+  // 2. Bootstrap Studio Catalog, User Custom Characters & Projects AFTER Google Login
+  useEffect(() => {
+    if (!currentUser) return;
+    let active = true;
+    async function initStudio() {
+      setLoading(true);
+      try {
+        const [cat, projs] = await Promise.all([fetchCatalog(), fetchProjects()]);
+        if (!active) return;
+        setCatalog(cat);
+        setCustomCharacters(cat.customCharacters || []);
+        setSavedProjects(projs);
+
+        if (cat.templates && cat.templates.length > 0) {
+          const starter = JSON.parse(JSON.stringify(cat.templates[0]));
+          starter.id = null;
+          starter.isTemplate = false;
+          starter.sceneSettings = {
+            ...DEFAULT_SCENE_SETTINGS,
+            ...(starter.sceneSettings || {}),
+          };
+          setProject(starter);
+          const firstActor = starter.actors?.[0];
+          setSelectedActorId(firstActor?.instanceId || null);
+          setSelectedBlockId(firstActor?.blocks?.[0]?.id || null);
+        }
+      } catch (err) {
+        if (active) showToast('Could not connect to REST API on port 4000', 'error');
+      } finally {
+        if (active) setLoading(false);
+      }
+    }
+    initStudio();
+    return () => {
+      active = false;
+    };
+  }, [currentUser?.id]);
+
+  // Lookup maps (Built-in + User Imported Custom Characters)
+  const sceneMap = useMemo(() => {
+    const m = {};
+    catalog.scenes.forEach((s) => (m[s.id] = s));
+    return m;
+  }, [catalog.scenes]);
+
+  const allCharacters = useMemo(
+    () => [...customCharacters, ...(catalog.characters || [])],
+    [customCharacters, catalog.characters]
+  );
+
+  const characterMap = useMemo(() => {
+    const m = {};
+    allCharacters.forEach((c) => (m[c.id] = c));
+    return m;
+  }, [allCharacters]);
+
+  const propsMap = useMemo(() => {
+    const m = {};
+    catalog.props.forEach((p) => (m[p.id] = p));
+    return m;
+  }, [catalog.props]);
+
+  const selectedActor = useMemo(
+    () => project?.actors?.find((a) => a.instanceId === selectedActorId) || null,
+    [project, selectedActorId]
+  );
+
+  const selectedBlock = useMemo(() => {
+    if (!selectedActor) return null;
+    return (
+      selectedActor.blocks?.find((b) => b.id === selectedBlockId) ||
+      selectedActor.blocks?.[0] ||
+      null
+    );
+  }, [selectedActor, selectedBlockId]);
+
+  const currentSceneSettings = useMemo(
+    () => ({
+      ...DEFAULT_SCENE_SETTINGS,
+      ...(project?.sceneSettings || {}),
+    }),
+    [project?.sceneSettings]
+  );
+
+  const updateSceneSettings = (patch) => {
+    setProject((prev) => ({
+      ...prev,
+      sceneSettings: {
+        ...DEFAULT_SCENE_SETTINGS,
+        ...(prev.sceneSettings || {}),
+        ...patch,
+      },
+    }));
+  };
+
+  // Auto-select sensible Browser TTS voice & OpenRouter voice persona per character
+  useEffect(() => {
+    if (!selectedActor) return;
+    const charMeta = characterMap[selectedActor.characterId];
+    if (String(selectedOrModelId).toLowerCase().startsWith('openai/')) {
+      setSelectedOrVoice(charMeta?.gender === 'female' ? 'nova' : 'echo');
+    } else {
+      setSelectedOrVoice('auto');
+    }
+
+    if (browserVoices.length === 0) return;
+    if (selectedBlock?.voiceClip?.mode === 'browser-tts') {
+      if (selectedBlock.voiceClip.voiceURI) setSelectedVoiceURI(selectedBlock.voiceClip.voiceURI);
+      setTtsPitch(selectedBlock.voiceClip.ttsPitch ?? 1.0);
+      setTtsRate(selectedBlock.voiceClip.ttsRate ?? 1.0);
+      return;
+    }
+    const best = pickBestVoiceForCharacter(
+      browserVoices,
+      charMeta,
+      'auto',
+      selectedBlock?.dialogue || ''
+    );
+    if (best) setSelectedVoiceURI(best.voiceURI);
+    setTtsPitch(charMeta?.voicePreset?.pitchRate || 1.0);
+    setTtsRate(1.0);
+  }, [selectedActor?.instanceId, selectedBlock?.id, browserVoices, characterMap]);
+
+  const stopAllAudio = () => {
+    activeAudioMapRef.current.forEach((audio) => {
+      try {
+        audio.pause();
+      } catch {}
+    });
+    activeAudioMapRef.current.clear();
+    if (activeTTSKeyRef.current) {
+      stopBrowserTTS();
+      activeTTSKeyRef.current = null;
+    }
+  };
+
+  // Playback & Ambient Animation Loop (60fps)
+  useEffect(() => {
+    let rafId;
+    let lastTs = performance.now();
+
+    const loop = (now) => {
+      const dt = Math.min(0.08, (now - lastTs) / 1000);
+      lastTs = now;
+
+      setAmbientClock((prev) => prev + dt);
+
+      if (isPlaying && project) {
+        setCurrentTime((prev) => {
+          const total = Math.min(MAX_VIDEO_DURATION, Math.max(5, Number(project.duration) || 12));
+          const next = prev + dt;
+          if (next >= total) {
+            stopAllAudio();
+            if (isExporting && exportRecorderRef.current) {
+              if (exportRecorderRef.current.state !== 'inactive') {
+                exportRecorderRef.current.stop();
+              }
+              setIsPlaying(false);
+              return total;
+            }
+            if (loopPlayback) {
+              return 0;
+            }
+            setIsPlaying(false);
+            return total;
+          }
+          return next;
+        });
+      }
+
+      rafId = requestAnimationFrame(loop);
+    };
+
+    rafId = requestAnimationFrame(loop);
+    return () => cancelAnimationFrame(rafId);
+  }, [isPlaying, loopPlayback, project, isExporting]);
+
+  // Sync Recorded/OpenRouter Audio AND Browser Free TTS during Timeline Playback
+  useEffect(() => {
+    if (!isPlaying || !project) {
+      if (!isPlaying) stopAllAudio();
+      return;
+    }
+
+    let currentActiveTTSKey = null;
+    let currentActiveTTSClip = null;
+    let currentActiveTTSOffset = 0;
+
+    (project.actors || []).forEach((actor) => {
+      (actor.blocks || []).forEach((blk) => {
+        const clip = blk.voiceClip;
+        if (!clip) return;
+
+        const key = `${actor.instanceId}:${blk.id}`;
+        const inWindow =
+          currentTime >= blk.startTime && currentTime < blk.startTime + blk.duration;
+
+        if (clip.mode === 'browser-tts') {
+          if (inWindow && !currentActiveTTSKey) {
+            currentActiveTTSKey = key;
+            currentActiveTTSClip = clip;
+            currentActiveTTSOffset = Math.max(0, currentTime - blk.startTime);
+          }
+          return;
+        }
+
+        if (isExporting) return;
+        if (!clip.audioUrl && !clip.audioBase64) return;
+
+        if (inWindow) {
+          if (!activeAudioMapRef.current.has(key)) {
+            const src = clip.audioUrl || clip.audioBase64;
+            const audio = new Audio(src);
+            const rate = Number(clip.pitchRate) || 1.0;
+            audio.preservesPitch = false;
+            audio.mozPreservesPitch = false;
+            audio.webkitPreservesPitch = false;
+            audio.playbackRate = rate;
+            const offset = Math.max(0, (currentTime - blk.startTime) * rate);
+            if (offset < (clip.duration || blk.duration)) {
+              audio.currentTime = offset;
+              audio.play().catch(() => {});
+              activeAudioMapRef.current.set(key, audio);
+            }
+          }
+        } else if (activeAudioMapRef.current.has(key)) {
+          const existing = activeAudioMapRef.current.get(key);
+          try {
+            existing.pause();
+          } catch {}
+          activeAudioMapRef.current.delete(key);
+        }
+      });
+    });
+
+    if (currentActiveTTSKey) {
+      if (activeTTSKeyRef.current !== currentActiveTTSKey) {
+        activeTTSKeyRef.current = currentActiveTTSKey;
+        speakBrowserTTSClip(currentActiveTTSClip, {
+          offsetSec: currentActiveTTSOffset,
+        });
+      }
+    } else if (activeTTSKeyRef.current) {
+      stopBrowserTTS();
+      activeTTSKeyRef.current = null;
+    }
+  }, [currentTime, isPlaying, project, isExporting]);
+
+  // Render 2D Stage Canvas (with Camera Framing, Rich Background, Characters & Foreground Weather/Atmosphere)
+  useEffect(() => {
+    const canvas = canvasRef.current;
+    if (!canvas || !project) return;
+    const ctx = canvas.getContext('2d');
+
+    const scene = sceneMap[project.sceneId] || catalog.scenes[0];
+    const animT = isPlaying ? currentTime : ambientClock;
+    ctx.clearRect(0, 0, STAGE_WIDTH, STAGE_HEIGHT);
+
+    // Apply Camera Zoom & Pan
+    ctx.save();
+    const zoom = Number(currentSceneSettings.cameraZoom) || 1.0;
+    const panX = Number(currentSceneSettings.cameraPanX) || 0;
+    ctx.translate(STAGE_WIDTH / 2, STAGE_HEIGHT / 2);
+    ctx.scale(zoom, zoom);
+    ctx.translate(-STAGE_WIDTH / 2 - panX, -STAGE_HEIGHT / 2);
+
+    // 1. Rich Background Scene (18 Customizable Scenes)
+    renderSceneBackground(
+      ctx,
+      scene,
+      project.timeOfDay || 'day',
+      animT,
+      currentSceneSettings
+    );
+
+    // 2. Movement Path Preview in Edit Mode
+    if (!isPlaying && selectedActor && selectedBlock) {
+      const isMoveAction =
+        selectedBlock.action === 'walk' || selectedBlock.action === 'run';
+      if (isMoveAction) {
+        const fx = selectedBlock.fromX ?? selectedActor.x;
+        const fy = selectedBlock.fromY ?? selectedActor.y;
+        const tx = selectedBlock.toX ?? fx;
+        const ty = selectedBlock.toY ?? fy;
+
+        ctx.save();
+        ctx.strokeStyle = '#22d3ee';
+        ctx.lineWidth = 3;
+        ctx.setLineDash([8, 6]);
+        ctx.beginPath();
+        ctx.moveTo(fx, fy - 20);
+        ctx.lineTo(tx, ty - 20);
+        ctx.stroke();
+        ctx.setLineDash([]);
+
+        ctx.fillStyle = '#0284c7';
+        ctx.beginPath();
+        ctx.arc(fx, fy - 20, 7, 0, Math.PI * 2);
+        ctx.fill();
+
+        ctx.fillStyle = '#22c55e';
+        ctx.strokeStyle = '#ffffff';
+        ctx.lineWidth = 2.5;
+        ctx.beginPath();
+        ctx.arc(tx, ty - 20, 11, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.stroke();
+
+        ctx.fillStyle = '#ffffff';
+        ctx.font = 'bold 9px Inter, sans-serif';
+        ctx.textAlign = 'center';
+        ctx.fillText('END', tx, ty - 35);
+        ctx.restore();
+      }
+    }
+
+    // 3. Props
+    (project.props || []).forEach((prop) => {
+      renderProp(ctx, prop, propsMap, !isPlaying && selectedPropId === prop.instanceId);
+    });
+
+    // 4. Lifelike Rigged Characters
+    const evaluatedActors = (project.actors || []).map((actor) => {
+      const evalState = evaluateActorAtTime(actor, currentTime);
+      return { actor, evalState };
+    });
+    evaluatedActors.sort((a, b) => a.evalState.y - b.evalState.y);
+
+    const activeDialogues = [];
+
+    evaluatedActors.forEach(({ actor, evalState }) => {
+      const charMeta = characterMap[actor.characterId];
+      const isSel = !isPlaying && !isExporting && actor.instanceId === selectedActorId;
+      const liveViseme =
+        isRecordingMic && actor.instanceId === selectedActorId ? liveMicFrame.viseme : null;
+
+      renderCharacter(ctx, actor, charMeta, evalState, animT, {
+        isSelected: isSel,
+        liveViseme,
+      });
+
+      if (evalState.activeBlock?.dialogue) {
+        const blkDur = Math.max(0.2, Number(evalState.activeBlock.duration) || 3);
+        const prog = Math.min(0.999, Math.max(0, evalState.localTime / blkDur));
+        activeDialogues.push({
+          speaker: actor.name,
+          text: evalState.activeBlock.dialogue,
+          progress: prog,
+        });
+      }
+    });
+
+    // 5. Foreground Parallax Layer, Weather (Rain / Fog / Fireflies / Petals) & Mood Tint
+    renderSceneForegroundAndAtmosphere(
+      ctx,
+      scene,
+      project.timeOfDay || 'day',
+      animT,
+      currentSceneSettings
+    );
+
+    ctx.restore(); // end camera transform
+
+    // 6. Screen-Space Progressive 2-Line Cinema Subtitles (Never squishes long paragraphs!)
+    if (project.showSubtitles !== false && activeDialogues.length > 0) {
+      const latest = activeDialogues[activeDialogues.length - 1];
+      const allWords = String(latest.text || '').trim().split(/\s+/).filter(Boolean);
+
+      if (allWords.length > 0) {
+        // Split long stories into ~14-word readable screen chunks synced to block progress
+        const wordsPerChunk = 14;
+        const chunks = [];
+        for (let i = 0; i < allWords.length; i += wordsPerChunk) {
+          chunks.push(allWords.slice(i, i + wordsPerChunk).join(' '));
+        }
+        const chunkIdx = Math.min(
+          chunks.length - 1,
+          Math.floor((latest.progress || 0) * chunks.length)
+        );
+        const chunkText = `${latest.speaker}: "${chunks[chunkIdx]}"`;
+
+        ctx.save();
+        ctx.font = '600 16.5px "Hind Siliguri", Inter, sans-serif';
+        const maxLineW = 780;
+
+        // Word-wrap active chunk into at most 2 crisp lines
+        const chunkWords = chunkText.split(' ');
+        const lines = [];
+        let curLine = '';
+        for (const w of chunkWords) {
+          const test = curLine ? `${curLine} ${w}` : w;
+          if (ctx.measureText(test).width > maxLineW && curLine) {
+            lines.push(curLine);
+            curLine = w;
+          } else {
+            curLine = test;
+          }
+        }
+        if (curLine) lines.push(curLine);
+        const visibleLines = lines.slice(0, 2);
+
+        const widestLine = Math.max(
+          ...visibleLines.map((ln) => ctx.measureText(ln).width)
+        );
+        const boxW = Math.min(860, widestLine + 38);
+        const lineH = 23;
+        const boxH = visibleLines.length * lineH + 16;
+        const boxX = (STAGE_WIDTH - boxW) / 2;
+        const boxY = STAGE_HEIGHT - boxH - 16;
+
+        ctx.fillStyle = 'rgba(15, 23, 42, 0.86)';
+        ctx.beginPath();
+        ctx.roundRect(boxX, boxY, boxW, boxH, 10);
+        ctx.fill();
+
+        ctx.fillStyle = '#fef08a';
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'middle';
+        visibleLines.forEach((ln, idx) => {
+          ctx.fillText(
+            ln,
+            STAGE_WIDTH / 2,
+            boxY + 10 + idx * lineH + lineH / 2 - 2
+          );
+        });
+        ctx.restore();
+      }
+    }
+  }, [
+    project,
+    currentSceneSettings,
+    currentTime,
+    ambientClock,
+    isPlaying,
+    isExporting,
+    selectedActorId,
+    selectedBlock,
+    selectedPropId,
+    sceneMap,
+    characterMap,
+    propsMap,
+    catalog.scenes,
+    isRecordingMic,
+    liveMicFrame,
+  ]);
+
+  // Camera-aware Canvas Pointer/Touch/Mouse Coordinates
+  const getCanvasCoords = (e) => {
+    const canvas = canvasRef.current;
+    const rect = canvas.getBoundingClientRect();
+    const ptSrc = e.touches?.[0] || e.changedTouches?.[0] || e;
+    const rawX = ((ptSrc.clientX - rect.left) / Math.max(1, rect.width)) * STAGE_WIDTH;
+    const rawY = ((ptSrc.clientY - rect.top) / Math.max(1, rect.height)) * STAGE_HEIGHT;
+    const zoom = Number(currentSceneSettings.cameraZoom) || 1.0;
+    const panX = Number(currentSceneSettings.cameraPanX) || 0;
+    return {
+      x: Math.round((rawX - STAGE_WIDTH / 2) / zoom + STAGE_WIDTH / 2 + panX),
+      y: Math.round((rawY - STAGE_HEIGHT / 2) / zoom + STAGE_HEIGHT / 2),
+    };
+  };
+
+  const handleCanvasPointerDown = (e) => {
+    if (!project || isPlaying) return;
+    if (e.button !== undefined && e.button !== 0) return;
+    const isTouch = e.pointerType === 'touch';
+    const pt = getCanvasCoords(e);
+
+    const capture = () => {
+      try {
+        e.currentTarget.setPointerCapture?.(e.pointerId);
+      } catch {}
+    };
+
+    if (
+      selectedActor &&
+      selectedBlock &&
+      (selectedBlock.action === 'walk' || selectedBlock.action === 'run')
+    ) {
+      const tx = selectedBlock.toX ?? selectedActor.x;
+      const ty = (selectedBlock.toY ?? selectedActor.y) - 20;
+      if (Math.hypot(pt.x - tx, pt.y - ty) <= (isTouch ? 30 : 18)) {
+        capture();
+        dragStateRef.current = {
+          pointerId: e.pointerId,
+          type: 'walk-target',
+          actorId: selectedActor.instanceId,
+          blockId: selectedBlock.id,
+        };
+        return;
+      }
+    }
+
+    const propHit = isTouch ? 38 : 26;
+    for (let i = (project.props || []).length - 1; i >= 0; i--) {
+      const pr = project.props[i];
+      if (Math.abs(pt.x - pr.x) < propHit && Math.abs(pt.y - pr.y) < propHit) {
+        capture();
+        setSelectedPropId(pr.instanceId);
+        dragStateRef.current = {
+          pointerId: e.pointerId,
+          type: 'prop',
+          propInstanceId: pr.instanceId,
+          offsetX: pt.x - pr.x,
+          offsetY: pt.y - pr.y,
+        };
+        return;
+      }
+    }
+
+    for (let i = (project.actors || []).length - 1; i >= 0; i--) {
+      const actor = project.actors[i];
+      const ev = evaluateActorAtTime(actor, currentTime);
+      const scale = actor.scale || 1;
+      const hitW = (isTouch ? 54 : 42) * scale;
+      const hitH = (isTouch ? 168 : 154) * scale;
+
+      if (
+        pt.x >= ev.x - hitW &&
+        pt.x <= ev.x + hitW &&
+        pt.y >= ev.y - hitH &&
+        pt.y <= ev.y + (isTouch ? 22 : 12)
+      ) {
+        capture();
+        setSelectedPropId(null);
+        setSelectedActorId(actor.instanceId);
+        const targetBlk = ev.activeBlock || actor.blocks?.[0] || null;
+        setSelectedBlockId(targetBlk?.id || null);
+        setInspectorTab('character');
+        setMobilePanel((prev) => (prev === 'scene' ? 'character' : prev));
+
+        dragStateRef.current = {
+          pointerId: e.pointerId,
+          type: 'actor',
+          actorId: actor.instanceId,
+          blockId: targetBlk?.id || null,
+          offsetX: pt.x - ev.x,
+          offsetY: pt.y - ev.y,
+        };
+        return;
+      }
+    }
+
+    setSelectedPropId(null);
+  };
+
+  const handleCanvasPointerMove = (e) => {
+    const drag = dragStateRef.current;
+    if (!drag || !project) return;
+    if (drag.pointerId !== undefined && e.pointerId !== undefined && drag.pointerId !== e.pointerId) {
+      return;
+    }
+    const pt = getCanvasCoords(e);
+
+    if (drag.type === 'walk-target') {
+      const clampedX = Math.max(40, Math.min(STAGE_WIDTH - 40, pt.x));
+      const clampedY = Math.max(250, Math.min(STAGE_HEIGHT - 18, pt.y + 20));
+      updateBlockField(drag.actorId, drag.blockId, { toX: clampedX, toY: clampedY });
+    } else if (drag.type === 'prop') {
+      const nx = Math.max(25, Math.min(STAGE_WIDTH - 25, pt.x - drag.offsetX));
+      const ny = Math.max(40, Math.min(STAGE_HEIGHT - 15, pt.y - drag.offsetY));
+      setProject((prev) => ({
+        ...prev,
+        props: prev.props.map((p) =>
+          p.instanceId === drag.propInstanceId ? { ...p, x: nx, y: ny } : p
+        ),
+      }));
+    } else if (drag.type === 'actor') {
+      const nx = Math.max(45, Math.min(STAGE_WIDTH - 45, pt.x - drag.offsetX));
+      const ny = Math.max(260, Math.min(STAGE_HEIGHT - 14, pt.y - drag.offsetY));
+      setProject((prev) => ({
+        ...prev,
+        actors: prev.actors.map((a) => {
+          if (a.instanceId !== drag.actorId) return a;
+          const updatedBlocks = (a.blocks || []).map((b) => {
+            if (b.id !== drag.blockId) return b;
+            const wasStationary =
+              Math.abs((b.toX ?? b.fromX) - b.fromX) < 4 &&
+              Math.abs((b.toY ?? b.fromY) - b.fromY) < 4;
+            return {
+              ...b,
+              fromX: nx,
+              fromY: ny,
+              ...(wasStationary ? { toX: nx, toY: ny } : {}),
+            };
+          });
+          return { ...a, x: nx, y: ny, blocks: updatedBlocks };
+        }),
+      }));
+    }
+  };
+
+  const handleCanvasPointerUp = (e) => {
+    if (dragStateRef.current && e?.currentTarget?.releasePointerCapture && e.pointerId !== undefined) {
+      try {
+        e.currentTarget.releasePointerCapture(e.pointerId);
+      } catch {}
+    }
+    dragStateRef.current = null;
+  };
+
+  // Project & Actor Mutation Helpers
+  const handleLoadTemplate = (tpl) => {
+    stopAllAudio();
+    setIsPlaying(false);
+    setCurrentTime(0);
+    const copy = JSON.parse(JSON.stringify(tpl));
+    copy.id = null;
+    copy.isTemplate = false;
+    copy.sceneSettings = {
+      ...DEFAULT_SCENE_SETTINGS,
+      ...(copy.sceneSettings || {}),
+    };
+    setProject(copy);
+    const first = copy.actors?.[0];
+    setSelectedActorId(first?.instanceId || null);
+    setSelectedBlockId(first?.blocks?.[0]?.id || null);
+    showToast(`Loaded default animation: ${tpl.title}`);
+  };
+
+  const handleAddCharacterToScene = (charMeta) => {
+    if (!project) return;
+    const scene = sceneMap[project.sceneId];
+    const groundY = scene?.groundY || 440;
+    const count = project.actors?.length || 0;
+    const spawnX = Math.min(820, 240 + (count % 5) * 130);
+    const instanceId = `actor-${Date.now().toString(36)}`;
+    const blockId = `blk-${Date.now().toString(36)}`;
+
+    const newActor = {
+      instanceId,
+      characterId: charMeta.id,
+      name: charMeta.name,
+      x: spawnX,
+      y: groundY,
+      scale: charMeta.defaultScale || 1.0,
+      flipX: count % 2 === 1,
+      colors: { ...(charMeta.defaultColors || {}) },
+      ...(charMeta.isCustom
+        ? {
+            customCharMeta: charMeta,
+            mouthOverlay: { ...(charMeta.mouthOverlay || { enabled: true, x: 0, y: 0, scale: 1 }) },
+          }
+        : {}),
+      blocks: [
+        {
+          id: blockId,
+          action: 'wave',
+          expression: 'happy',
+          startTime: 0,
+          duration: Math.min(5, project.duration || 12),
+          fromX: spawnX,
+          fromY: groundY,
+          toX: spawnX,
+          toY: groundY,
+          dialogue: '',
+          voiceClip: null,
+        },
+      ],
+    };
+
+    setProject((prev) => ({
+      ...prev,
+      actors: [...(prev.actors || []), newActor],
+    }));
+    setSelectedActorId(instanceId);
+    setSelectedBlockId(blockId);
+    setInspectorTab('character');
+    showToast(`${charMeta.name} added to scene!`);
+  };
+
+  const handleAddPropToScene = (propMeta) => {
+    const instanceId = `prop-${Date.now().toString(36)}`;
+    setProject((prev) => ({
+      ...prev,
+      props: [
+        ...(prev.props || []),
+        {
+          instanceId,
+          propId: propMeta.id,
+          x: 480,
+          y: 425,
+          scale: propMeta.defaultScale || 1,
+        },
+      ],
+    }));
+    setSelectedPropId(instanceId);
+  };
+
+  const updateSelectedActor = (patch) => {
+    if (!selectedActorId) return;
+    setProject((prev) => ({
+      ...prev,
+      actors: prev.actors.map((a) =>
+        a.instanceId === selectedActorId ? { ...a, ...patch } : a
+      ),
+    }));
+  };
+
+  const updateActorColor = (colorKey, value) => {
+    if (!selectedActor) return;
+    updateSelectedActor({
+      colors: {
+        ...selectedActor.colors,
+        [colorKey]: value,
+      },
+    });
+  };
+
+  const updateBlockField = (actorId, blockId, patch) => {
+    setProject((prev) => ({
+      ...prev,
+      actors: prev.actors.map((a) => {
+        if (a.instanceId !== actorId) return a;
+        return {
+          ...a,
+          blocks: (a.blocks || []).map((b) => (b.id === blockId ? { ...b, ...patch } : b)),
+        };
+      }),
+    }));
+  };
+
+  const handleSelectActionType = (actionId) => {
+    if (!selectedActor || !selectedBlock) return;
+    const patch = { action: actionId };
+
+    if (actionId === 'walk' || actionId === 'run') {
+      const fx = selectedBlock.fromX ?? selectedActor.x;
+      const fy = selectedBlock.fromY ?? selectedActor.y;
+      const tx = selectedBlock.toX ?? fx;
+      if (Math.abs(tx - fx) < 10) {
+        patch.fromX = fx;
+        patch.fromY = fy;
+        patch.toX = fx > 640 ? fx - 220 : fx + 220;
+        patch.toY = fy;
+      }
+    }
+
+    updateBlockField(selectedActor.instanceId, selectedBlock.id, patch);
+  };
+
+  const handleAddBlockToActor = (actorId) => {
+    setProject((prev) => {
+      const currentTotal = Math.min(MAX_VIDEO_DURATION, Number(prev.duration) || 12);
+      let newBlkId = null;
+
+      const nextActors = prev.actors.map((a) => {
+        if (a.instanceId !== actorId) return a;
+        const sorted = [...(a.blocks || [])].sort((x, y) => x.startTime - y.startTime);
+        const last = sorted[sorted.length - 1];
+        const rawEnd = last ? Number((last.startTime + last.duration).toFixed(2)) : 0;
+        const startT = Math.min(MAX_VIDEO_DURATION - 1, rawEnd);
+        const dur = Math.min(5, Math.max(2, MAX_VIDEO_DURATION - startT));
+        const startX = last ? last.toX ?? a.x : a.x;
+        const startY = last ? last.toY ?? a.y : a.y;
+
+        newBlkId = `blk-${Date.now().toString(36)}`;
+        const created = {
+          id: newBlkId,
+          action: 'talk',
+          expression: 'happy',
+          startTime: startT,
+          duration: dur,
+          fromX: startX,
+          fromY: startY,
+          toX: startX,
+          toY: startY,
+          dialogue: '',
+          voiceClip: null,
+        };
+        return { ...a, blocks: [...(a.blocks || []), created] };
+      });
+
+      const maxEnd = nextActors.reduce((acc, a) => {
+        const end = (a.blocks || []).reduce((m, b) => Math.max(m, b.startTime + b.duration), 0);
+        return Math.max(acc, end);
+      }, currentTotal);
+
+      setTimeout(() => {
+        setSelectedActorId(actorId);
+        if (newBlkId) setSelectedBlockId(newBlkId);
+      }, 0);
+
+      return {
+        ...prev,
+        duration: Math.min(MAX_VIDEO_DURATION, Math.ceil(maxEnd)),
+        actors: nextActors,
+      };
+    });
+  };
+
+  const handleRemoveBlock = () => {
+    if (!selectedActor || !selectedBlock) return;
+    if ((selectedActor.blocks || []).length <= 1) {
+      showToast('Character needs at least 1 timeline block', 'error');
+      return;
+    }
+    const remaining = selectedActor.blocks.filter((b) => b.id !== selectedBlock.id);
+    updateSelectedActor({ blocks: remaining });
+    setSelectedBlockId(remaining[0]?.id || null);
+  };
+
+  const handleDeleteSelectedActor = () => {
+    if (!selectedActor) return;
+    const remaining = project.actors.filter((a) => a.instanceId !== selectedActor.instanceId);
+    setProject((prev) => ({ ...prev, actors: remaining }));
+    setSelectedActorId(remaining[0]?.instanceId || null);
+    setSelectedBlockId(remaining[0]?.blocks?.[0]?.id || null);
+  };
+
+  // -------------------------------------------------------------------------
+  // 1. Free Browser Built-in TTS + Phonetic Lip-Sync
+  // -------------------------------------------------------------------------
+  const applyPhoneticBrowserTTS = (finalText) => {
+    if (!selectedActor || !selectedBlock) return;
+    const charMeta = characterMap[selectedActor.characterId];
+    let voiceObj = browserVoices.find((v) => v.voiceURI === selectedVoiceURI);
+    if (!voiceObj && browserVoices.length > 0) {
+      voiceObj = pickBestVoiceForCharacter(browserVoices, charMeta, promptLang, finalText);
+    }
+
+    const phonetic = buildPhoneticLipSyncEnvelope(finalText, ttsRate);
+
+    const ttsClip = {
+      id: `tts-${Date.now().toString(36)}`,
+      mode: 'browser-tts',
+      text: finalText,
+      voiceURI: voiceObj?.voiceURI || '',
+      voiceName: voiceObj?.name || 'Browser Default Voice',
+      lang: voiceObj?.lang || (promptLang === 'bn' ? 'bn-BD' : 'en-US'),
+      ttsPitch: Number(ttsPitch) || 1.0,
+      ttsRate: Number(ttsRate) || 1.0,
+      duration: phonetic.duration,
+      fps: phonetic.fps,
+      lipSyncEnvelope: phonetic.lipSyncEnvelope,
+    };
+
+    const effectiveDuration = Math.min(
+      MAX_VIDEO_DURATION - selectedBlock.startTime,
+      Math.max(1.5, Number((phonetic.duration + 0.3).toFixed(2)))
+    );
+
+    updateBlockField(selectedActor.instanceId, selectedBlock.id, {
+      dialogue: finalText,
+      voiceClip: ttsClip,
+      action: selectedBlock.action === 'idle' ? 'talk' : selectedBlock.action,
+      duration: effectiveDuration,
+    });
+
+    const neededTotal = Math.min(
+      MAX_VIDEO_DURATION,
+      Math.ceil(selectedBlock.startTime + effectiveDuration)
+    );
+    if (neededTotal > (project.duration || 12)) {
+      setProject((prev) => ({ ...prev, duration: neededTotal }));
+    }
+
+    stopAllAudio();
+    setCurrentTime(selectedBlock.startTime);
+    setIsPlaying(true);
+    return phonetic;
+  };
+
+  const handlePromptToDialogue = () => {
+    if (!selectedActor || !selectedBlock) return '';
+    const charMeta = characterMap[selectedActor.characterId];
+    const scene = sceneMap[project?.sceneId];
+    const generated = generateDialogueFromPrompt({
+      prompt: voicePrompt,
+      actorName: selectedActor.name,
+      characterRole: charMeta?.role || '',
+      sceneName: scene?.name || 'Scene',
+      language: promptLang,
+    });
+    updateBlockField(selectedActor.instanceId, selectedBlock.id, {
+      dialogue: generated,
+    });
+    return generated;
+  };
+
+  const handleApplyBrowserTTSVoice = () => {
+    if (!selectedActor || !selectedBlock) return;
+    let finalText = (selectedBlock.dialogue || '').trim();
+    if (!finalText || voicePrompt.trim()) {
+      finalText = handlePromptToDialogue();
+    }
+    const phonetic = applyPhoneticBrowserTTS(finalText);
+    setVoicePrompt('');
+    if (phonetic) {
+      showToast(`Free Browser TTS Voice & Lip-Sync applied! (${phonetic.duration}s)`);
+    }
+  };
+
+  // -------------------------------------------------------------------------
+  // 2. OpenRouter API Key Connection & Free-First Model Voice Generation
+  // -------------------------------------------------------------------------
+  const handleConnectOpenRouter = async (keyOverride, silent = false) => {
+    const rawKey = typeof keyOverride === 'string' ? keyOverride : openRouterKey;
+    const keyToUse = rawKey.trim().replace(/^["']+|["']+$/g, '').replace(/^bearer\s+/i, '').trim();
+    setOrErrorMsg('');
+
+    if (!keyToUse) {
+      const msg = 'অনুগ্রহ করে আপনার OpenRouter API Key পেস্ট করুন (sk-or-v1-...)';
+      setOrErrorMsg(msg);
+      if (!silent) showToast(msg, 'error');
+      return;
+    }
+
+    setOrLoadingModels(true);
+    try {
+      const data = await fetchOpenRouterModels(keyToUse);
+      setOpenRouterKey(keyToUse);
+      localStorage.setItem('toongram_openrouter_key', keyToUse);
+      setOrModels(data.models || []);
+      setOrConnectedInfo({
+        freeCount: data.freeCount || 0,
+        voiceNativeCount: data.voiceNativeCount || 0,
+        totalCount: data.totalCount || 0,
+      });
+      setOrErrorMsg('');
+      if (data.models && data.models.length > 0) {
+        // Default select the very first model at the top (always FREE!)
+        setSelectedOrModelId(data.models[0].id);
+      }
+      if (!silent) {
+        showToast(
+          `✅ OpenRouter Key Connected! ${data.freeCount} টি FREE Model সবার উপরে লোড হয়েছে।`
+        );
+      }
+    } catch (err) {
+      setOrConnectedInfo(null);
+      setOrErrorMsg(err.message || 'API Key connect করা যায়নি। আবার চেক করুন।');
+      if (!silent) showToast(err.message, 'error');
+    } finally {
+      setOrLoadingModels(false);
+    }
+  };
+
+  const handleDisconnectOpenRouter = () => {
+    localStorage.removeItem('toongram_openrouter_key');
+    setOpenRouterKey('');
+    setOrModels([]);
+    setOrConnectedInfo(null);
+    setOrErrorMsg('');
+    setSelectedOrModelId('');
+    showToast('OpenRouter API Key সরানো হয়েছে');
+  };
+
+  const displayedOrModels = useMemo(() => {
+    if (!orFreeOnlyFilter) return orModels;
+    return orModels.filter((m) => m.isFree);
+  }, [orModels, orFreeOnlyFilter]);
+
+  const selectedOrModelMeta = useMemo(
+    () => orModels.find((m) => m.id === selectedOrModelId) || null,
+    [orModels, selectedOrModelId]
+  );
+
+  const handleGenerateWithOpenRouter = async () => {
+    if (!selectedActor || !selectedBlock) return;
+    if (!openRouterKey.trim()) {
+      showToast('Enter your OpenRouter API key first', 'error');
+      return;
+    }
+    if (!selectedOrModelId) {
+      showToast('Connect API key and select a model from the list', 'error');
+      return;
+    }
+
+    const charMeta = characterMap[selectedActor.characterId];
+    const scene = sceneMap[project?.sceneId];
+    const effectiveVoice =
+      selectedOrVoice === 'custom' ? customOrVoiceId.trim() || 'auto' : selectedOrVoice;
+
+    setOrErrorMsg('');
+    setIsProcessingVoice(true);
+    stopAllAudio();
+
+    try {
+      const resp = await generateOpenRouterTTS({
+        apiKey: openRouterKey.trim(),
+        modelId: selectedOrModelId,
+        voiceCapability: selectedOrModelMeta?.voiceCapability || 'speech',
+        voice: effectiveVoice,
+        text: selectedBlock.dialogue || '',
+        prompt: voicePrompt || '',
+        actorName: selectedActor.name,
+        characterRole: charMeta?.role || '',
+        sceneName: scene?.name || 'Scene',
+        language: promptLang,
+      });
+
+      // A) Native OpenRouter Audio Stream/Speech returned! Decode exact 25fps audio lip-sync
+      if (resp.mode === 'openrouter-audio' && resp.audioBase64) {
+        const resFetch = await fetch(resp.audioBase64);
+        const rawBlob = await resFetch.blob();
+        const audioBlob = await normalizeAudioBlob(rawBlob, resp.mimeType || '');
+        const playableUrl =
+          resp.audioUrl && !String(resp.audioUrl).startsWith('data:')
+            ? resp.audioUrl
+            : URL.createObjectURL(audioBlob);
+
+        let analyzed;
+        try {
+          analyzed = await analyzeAudioBlob(audioBlob);
+        } catch (decodeErr) {
+          // Browser can't decode for analysis -> read duration via <audio> and use phonetic lip-sync
+          const durSec = await new Promise((resolve) => {
+            const a = new Audio();
+            a.preload = 'metadata';
+            a.onloadedmetadata = () =>
+              resolve(Number.isFinite(a.duration) && a.duration > 0 ? a.duration : 0);
+            a.onerror = () => resolve(0);
+            a.src = playableUrl;
+            setTimeout(() => resolve(0), 4000);
+          });
+          const textForSync = resp.dialogue || selectedBlock.dialogue || '';
+          const phon = buildPhoneticLipSyncEnvelope(textForSync, 1.0);
+          const finalDur = durSec > 0 ? Number(durSec.toFixed(2)) : phon.duration;
+          const frames = Math.max(12, Math.ceil(finalDur * 25));
+          const env = Array.from(
+            { length: frames },
+            (_, i) =>
+              phon.lipSyncEnvelope[
+                Math.min(
+                  phon.lipSyncEnvelope.length - 1,
+                  Math.floor((i / frames) * phon.lipSyncEnvelope.length)
+                )
+              ]
+          );
+          analyzed = { duration: finalDur, fps: 25, lipSyncEnvelope: env };
+        }
+
+        const clipObj = {
+          id: `or-${Date.now().toString(36)}`,
+          mode: 'openrouter-audio',
+          modelId: selectedOrModelId,
+          audioUrl: playableUrl,
+          duration: analyzed.duration,
+          fps: analyzed.fps || 25,
+          pitchRate: 1.0,
+          lipSyncEnvelope: analyzed.lipSyncEnvelope,
+        };
+
+        const effectiveDuration = Math.min(
+          MAX_VIDEO_DURATION - selectedBlock.startTime,
+          Math.max(1.5, Number((analyzed.duration + 0.25).toFixed(2)))
+        );
+
+        updateBlockField(selectedActor.instanceId, selectedBlock.id, {
+          dialogue: resp.dialogue || selectedBlock.dialogue,
+          voiceClip: clipObj,
+          action: selectedBlock.action === 'idle' ? 'talk' : selectedBlock.action,
+          duration: effectiveDuration,
+        });
+
+        const neededTotal = Math.min(
+          MAX_VIDEO_DURATION,
+          Math.ceil(selectedBlock.startTime + effectiveDuration)
+        );
+        if (neededTotal > (project.duration || 12)) {
+          setProject((prev) => ({ ...prev, duration: neededTotal }));
+        }
+
+        setVoicePrompt('');
+        setCurrentTime(selectedBlock.startTime);
+        setIsPlaying(true);
+        showToast(`OpenRouter Voice Audio & Auto Lip-Sync generated!`);
+      } else {
+        // B) Free OpenRouter AI Model generated dialogue -> voice & lip-sync via Browser TTS!
+        const aiLine = resp.dialogue || selectedBlock.dialogue || 'Hello!';
+        applyPhoneticBrowserTTS(aiLine);
+        setVoicePrompt('');
+        showToast(`Free OpenRouter AI Dialogue + TTS Lip-Sync applied!`);
+      }
+    } catch (err) {
+      setOrErrorMsg(err.message);
+      showToast(err.message, 'error');
+    } finally {
+      setIsProcessingVoice(false);
+    }
+  };
+
+  // -------------------------------------------------------------------------
+  // 3. Mic Recording & Audio File Upload Auto Lip-Sync
+  // -------------------------------------------------------------------------
+  const attachAnalyzedVoiceToSelectedBlock = async (analyzed, pitchRateOverride) => {
+    if (!selectedActor || !selectedBlock) return;
+    const charMeta = characterMap[selectedActor.characterId];
+    const defaultPitch = pitchRateOverride || charMeta?.voicePreset?.pitchRate || 1.0;
+
+    setIsProcessingVoice(true);
+    try {
+      const savedVoice = await uploadVoiceClip({
+        audioBase64: analyzed.audioBase64,
+        mimeType: analyzed.mimeType,
+        duration: analyzed.duration,
+        lipSyncEnvelope: analyzed.lipSyncEnvelope,
+        pitchRate: defaultPitch,
+        transcript: selectedBlock.dialogue || '',
+        actorName: selectedActor.name,
+      });
+
+      const clipObj = {
+        id: savedVoice.id,
+        mode: 'recorded-audio',
+        audioUrl: savedVoice.audioUrl,
+        duration: analyzed.duration,
+        fps: analyzed.fps || 25,
+        pitchRate: defaultPitch,
+        lipSyncEnvelope: analyzed.lipSyncEnvelope,
+      };
+
+      const effectiveDuration = Math.min(
+        MAX_VIDEO_DURATION - selectedBlock.startTime,
+        Math.max(
+          selectedBlock.duration,
+          Number((analyzed.duration / defaultPitch + 0.2).toFixed(2))
+        )
+      );
+
+      updateBlockField(selectedActor.instanceId, selectedBlock.id, {
+        voiceClip: clipObj,
+        action: selectedBlock.action === 'idle' ? 'talk' : selectedBlock.action,
+        duration: effectiveDuration,
+      });
+
+      const neededTotal = Math.min(
+        MAX_VIDEO_DURATION,
+        Math.ceil(selectedBlock.startTime + effectiveDuration)
+      );
+      if (neededTotal > (project.duration || 12)) {
+        setProject((prev) => ({ ...prev, duration: neededTotal }));
+      }
+
+      showToast(`Mic Auto Lip-Sync ready! (${analyzed.lipSyncEnvelope.length} mouth frames)`);
+    } catch (err) {
+      showToast('Voice upload failed: ' + err.message, 'error');
+    } finally {
+      setIsProcessingVoice(false);
+    }
+  };
+
+  const handleStartMicRecord = async () => {
+    if (!selectedActor || !selectedBlock) {
+      showToast('Select a character block first', 'error');
+      return;
+    }
+    stopAllAudio();
+    setIsPlaying(false);
+    setCurrentTime(selectedBlock.startTime + 0.05);
+
+    try {
+      const rec = await createLiveMicRecorder({
+        onLiveFrame: (frame) => setLiveMicFrame(frame),
+      });
+      micRecorderRef.current = rec;
+      setIsRecordingMic(true);
+    } catch (err) {
+      showToast('Mic access unavailable — use Browser TTS, OpenRouter, or Upload Audio!', 'error');
+    }
+  };
+
+  const handleStopMicRecord = async () => {
+    if (!micRecorderRef.current) return;
+    setIsRecordingMic(false);
+    setLiveMicFrame({ viseme: 'closed', level: 0 });
+    try {
+      const result = await micRecorderRef.current.stop();
+      micRecorderRef.current = null;
+      await attachAnalyzedVoiceToSelectedBlock(result, 1.0);
+    } catch (err) {
+      showToast('Could not process recording: ' + err.message, 'error');
+    }
+  };
+
+  const handleAudioFileUpload = async (e) => {
+    const file = e.target.files?.[0];
+    e.target.value = '';
+    if (!file) return;
+    setIsProcessingVoice(true);
+    try {
+      const analyzed = await analyzeAudioBlob(file);
+      await attachAnalyzedVoiceToSelectedBlock(analyzed, 1.0);
+    } catch (err) {
+      setIsProcessingVoice(false);
+      showToast('Invalid audio file format', 'error');
+    }
+  };
+
+  const handlePreviewVoiceClip = () => {
+    const clip = selectedBlock?.voiceClip;
+    if (!clip) return;
+    stopAllAudio();
+    setCurrentTime(selectedBlock.startTime);
+    setIsPlaying(true);
+  };
+
+  // -------------------------------------------------------------------------
+  // Save / Load Project via REST Web API
+  // -------------------------------------------------------------------------
+  const handleSaveProject = async () => {
+    if (!project) return;
+    setIsSaving(true);
+    try {
+      let saved;
+      if (project.id && !project.isTemplate) {
+        saved = await updateProject(project.id, project);
+      } else {
+        saved = await createProject(project);
+      }
+      setProject(saved);
+      const list = await fetchProjects();
+      setSavedProjects(list);
+      showToast('Animation & Scene Customizations saved to Web API!');
+    } catch (err) {
+      showToast('Save failed: ' + err.message, 'error');
+    } finally {
+      setIsSaving(false);
+    }
+  };
+
+  const handleOpenSavedProject = async (projId) => {
+    try {
+      const full = await fetchProjectById(projId);
+      stopAllAudio();
+      setIsPlaying(false);
+      setCurrentTime(0);
+      full.sceneSettings = {
+        ...DEFAULT_SCENE_SETTINGS,
+        ...(full.sceneSettings || {}),
+      };
+      setProject(full);
+      setSelectedActorId(full.actors?.[0]?.instanceId || null);
+      setSelectedBlockId(full.actors?.[0]?.blocks?.[0]?.id || null);
+      setProjectsMenuOpen(false);
+      showToast(`Opened "${full.title}"`);
+    } catch (err) {
+      showToast('Failed to load project', 'error');
+    }
+  };
+
+  const handleDeleteSavedProject = async (e, projId) => {
+    e.stopPropagation();
+    try {
+      await deleteProject(projId);
+      setSavedProjects((prev) => prev.filter((p) => p.id !== projId));
+      showToast('Deleted project');
+    } catch {}
+  };
+
+  // -------------------------------------------------------------------------
+  // Video Export (.webm Canvas + Mixed Audio Tracks up to 3 Minutes)
+  // -------------------------------------------------------------------------
+  const handleExportVideo = async () => {
+    const canvas = canvasRef.current;
+    if (!canvas || !project || isExporting) return;
+
+    stopAllAudio();
+    setIsExporting(true);
+    setCurrentTime(0);
+
+    try {
+      const canvasStream = canvas.captureStream(30);
+      const AudioCtx = window.AudioContext || window.webkitAudioContext;
+      const audioCtx = new AudioCtx();
+      const dest = audioCtx.createMediaStreamDestination();
+
+      for (const actor of project.actors || []) {
+        for (const blk of actor.blocks || []) {
+          if (blk.voiceClip?.audioUrl) {
+            try {
+              const resp = await fetch(blk.voiceClip.audioUrl);
+              const arr = await resp.arrayBuffer();
+              const decoded = await audioCtx.decodeAudioData(arr);
+              const src = audioCtx.createBufferSource();
+              src.buffer = decoded;
+              src.playbackRate.value = Number(blk.voiceClip.pitchRate) || 1.0;
+              src.connect(dest);
+              src.start(audioCtx.currentTime + blk.startTime);
+            } catch {}
+          }
+        }
+      }
+
+      const combinedTracks = [
+        ...canvasStream.getVideoTracks(),
+        ...dest.stream.getAudioTracks(),
+      ];
+      const combinedStream = new MediaStream(combinedTracks);
+
+      const mimeType = MediaRecorder.isTypeSupported('video/webm;codecs=vp9,opus')
+        ? 'video/webm;codecs=vp9,opus'
+        : 'video/webm';
+
+      const recorder = new MediaRecorder(combinedStream, { mimeType });
+      const chunks = [];
+      recorder.ondataavailable = (ev) => {
+        if (ev.data && ev.data.size > 0) chunks.push(ev.data);
+      };
+
+      recorder.onstop = () => {
+        audioCtx.close().catch(() => {});
+        const blob = new Blob(chunks, { type: 'video/webm' });
+        const url = URL.createObjectURL(blob);
+        const a = document.createElement('a');
+        a.href = url;
+        a.download = `${(project.title || 'animation').replace(/\s+/g, '-').toLowerCase()}.webm`;
+        a.click();
+        URL.revokeObjectURL(url);
+        setIsExporting(false);
+        exportRecorderRef.current = null;
+        showToast('Video exported & downloaded!');
+      };
+
+      exportRecorderRef.current = recorder;
+      recorder.start(100);
+      setIsPlaying(true);
+    } catch (err) {
+      setIsExporting(false);
+      showToast('Export failed: ' + err.message, 'error');
+    }
+  };
+
+  const sceneCategories = useMemo(() => {
+    const cats = new Set(['All']);
+    catalog.scenes.forEach((s) => {
+      if (s.category) cats.add(s.category);
+    });
+    return Array.from(cats);
+  }, [catalog.scenes]);
+
+  const filteredScenes = useMemo(() => {
+    if (sceneCategory === 'All') return catalog.scenes;
+    return catalog.scenes.filter((s) => s.category === sceneCategory);
+  }, [catalog.scenes, sceneCategory]);
+
+  const handleCharacterImported = (createdChar) => {
+    setCustomCharacters((prev) => [createdChar, ...prev]);
+    setLeftTab('characters');
+    setGenderFilter('all');
+    if (project) {
+      handleAddCharacterToScene(createdChar);
+    } else {
+      showToast(`Imported character "${createdChar.name}"!`);
+    }
+  };
+
+  const handleDeleteCustomCharacter = async (e, charObj) => {
+    e.stopPropagation();
+    try {
+      await deleteCustomCharacter(charObj.id);
+      setCustomCharacters((prev) => prev.filter((c) => c.id !== charObj.id));
+      showToast(`Deleted custom character "${charObj.name}"`);
+    } catch (err) {
+      showToast(err.message, 'error');
+    }
+  };
+
+  const handleExportCustomCharacterJson = async (e, charObj) => {
+    e.stopPropagation();
+    try {
+      let imageDataUrl = charObj.imageUrl;
+      if (imageDataUrl && !imageDataUrl.startsWith('data:')) {
+        const resp = await fetch(imageDataUrl);
+        const blob = await resp.blob();
+        imageDataUrl = await new Promise((resolve) => {
+          const r = new FileReader();
+          r.onloadend = () => resolve(r.result);
+          r.readAsDataURL(blob);
+        });
+      }
+      const payload = {
+        name: charObj.name,
+        role: charObj.role,
+        gender: charObj.gender,
+        importType: charObj.importType,
+        outfitStyle: charObj.outfitStyle,
+        mouthOverlay: charObj.mouthOverlay,
+        spriteHeight: charObj.spriteHeight,
+        headScale: charObj.headScale,
+        defaultColors: charObj.defaultColors,
+        imageDataUrl,
+      };
+      const blob = new Blob([JSON.stringify(payload, null, 2)], { type: 'application/json' });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = `${charObj.name.replace(/\s+/g, '-').toLowerCase()}.toongram-char.json`;
+      a.click();
+      URL.revokeObjectURL(url);
+    } catch {
+      showToast('Could not export character JSON', 'error');
+    }
+  };
+
+  const handleLogout = async () => {
+    stopAllAudio();
+    setIsPlaying(false);
+    await logoutUserSession();
+    setCurrentUser(null);
+    setProject(null);
+  };
+
+  const filteredCharacters = useMemo(() => {
+    if (genderFilter === 'all') return allCharacters;
+    if (genderFilter === 'custom') return customCharacters;
+    return allCharacters.filter((c) => c.gender === genderFilter);
+  }, [allCharacters, customCharacters, genderFilter]);
+
+  const activeSceneMeta = sceneMap[project?.sceneId] || catalog.scenes[0];
+
+  if (authChecking) {
+    return (
+      <div className="loading-screen">
+        <div className="spinner" />
+        <h2>ToonGram 2D Studio</h2>
+        <p>Checking Google Account Session...</p>
+      </div>
+    );
+  }
+
+  if (!currentUser) {
+    return <LoginScreen onLoginSuccess={(usr) => setCurrentUser(usr)} />;
+  }
+
+  if (loading || !project) {
+    return (
+      <div className="loading-screen">
+        <div className="spinner" />
+        <h2>Welcome, {currentUser.name}!</h2>
+        <p>Loading your 2D Animation Workspace & Custom Characters...</p>
+      </div>
+    );
+  }
+
+  return (
+    <div
+      className={`studio-shell mobile-mode-${mobilePanel} ${
+        mobileStageCompact ? 'stage-compact' : ''
+      }`}
+    >
+      {/* Top Studio Header */}
+      <header className="studio-header">
+        <div className="brand-group">
+          <div className="brand-logo">2D</div>
+          <div className="brand-text-wrap">
+            <h1>ToonGram Studio</h1>
+            <span className="api-pill">18 Pro Scenes • OpenRouter & Free TTS</span>
+          </div>
+        </div>
+
+        <div className="project-title-box">
+          <input
+            type="text"
+            className="project-title-input"
+            value={project?.title || ''}
+            onChange={(e) => setProject((p) => ({ ...p, title: e.target.value }))}
+            placeholder="Animation Title..."
+          />
+        </div>
+
+        <div className="header-controls">
+          <div className="segmented-ctrl" title="Scene Lighting / Time of Day">
+            <button
+              className={project?.timeOfDay === 'day' ? 'active' : ''}
+              onClick={() => setProject((p) => ({ ...p, timeOfDay: 'day' }))}
+            >
+              <Sun size={14} /> Day
+            </button>
+            <button
+              className={project?.timeOfDay === 'sunset' ? 'active' : ''}
+              onClick={() => setProject((p) => ({ ...p, timeOfDay: 'sunset' }))}
+            >
+              <Sunset size={14} /> Bikel
+            </button>
+            <button
+              className={project?.timeOfDay === 'night' ? 'active' : ''}
+              onClick={() => setProject((p) => ({ ...p, timeOfDay: 'night' }))}
+            >
+              <Moon size={14} /> Night
+            </button>
+          </div>
+
+          <button
+            className={`btn-secondary or-header-btn ${orConnectedInfo ? 'connected' : ''}`}
+            onClick={() => {
+              if (!selectedActorId && project?.actors?.length > 0) {
+                setSelectedActorId(project.actors[0].instanceId);
+                setSelectedBlockId(project.actors[0].blocks?.[0]?.id || null);
+              }
+              setInspectorTab('character');
+              setMobilePanel('character');
+              setVoiceTab('openrouter');
+              setOrKeyModalOpen(true);
+            }}
+            title="Connect OpenRouter API Key & Select Free Voice Models"
+          >
+            <KeyRound size={14} />
+            <span>{orConnectedInfo ? 'OpenRouter Connected' : 'OpenRouter Key'}</span>
+          </button>
+
+          <button
+            className={`btn-ghost desktop-scene-btn ${
+              inspectorTab === 'scene' ? 'active-toggle' : ''
+            }`}
+            onClick={() => {
+              setInspectorTab('scene');
+              setMobilePanel('scene');
+            }}
+            title="Customize Scene Weather, Signboard, Camera & Details"
+          >
+            <Sliders size={15} /> Scene Setup
+          </button>
+
+          <button
+            className={`btn-ghost ${project?.showSubtitles !== false ? 'active-toggle' : ''}`}
+            onClick={() =>
+              setProject((p) => ({ ...p, showSubtitles: p.showSubtitles === false }))
+            }
+            title="Toggle Dialogue Subtitles on Video"
+          >
+            <Subtitles size={15} /> Subtitles
+          </button>
+
+          <button
+            className="btn-secondary"
+            onClick={() => setProjectsMenuOpen((o) => !o)}
+          >
+            <FolderOpen size={15} /> Saved ({savedProjects.length})
+          </button>
+
+          <button
+            className="btn-secondary btn-save-hdr"
+            onClick={handleSaveProject}
+            disabled={isSaving}
+          >
+            <Save size={15} /> {isSaving ? 'Saving...' : 'Save API'}
+          </button>
+
+          <button className="btn-secondary" onClick={() => setApiModalOpen(true)}>
+            <Code2 size={15} /> Web API
+          </button>
+
+          <button
+            className="btn-primary btn-export-hdr"
+            onClick={handleExportVideo}
+            disabled={isExporting}
+          >
+            <Download size={15} /> {isExporting ? 'Recording...' : 'Export Video'}
+          </button>
+
+          <div className="user-profile-chip" title={currentUser.email}>
+            {currentUser.picture ? (
+              <img
+                src={currentUser.picture}
+                alt={currentUser.name}
+                className="user-avatar-img"
+                referrerPolicy="no-referrer"
+              />
+            ) : (
+              <span className="user-avatar-fallback">
+                {(currentUser.name || 'U').slice(0, 1).toUpperCase()}
+              </span>
+            )}
+            <span className="user-first-name">
+              {(currentUser.name || 'User').split(' ')[0]}
+            </span>
+            <button
+              type="button"
+              className="user-logout-btn"
+              title="Sign out of Google account"
+              onClick={handleLogout}
+            >
+              <LogOut size={13} />
+            </button>
+          </div>
+        </div>
+      </header>
+
+      {/* Main 3-Column Workspace */}
+      <div className="studio-main">
+        {/* LEFT PANEL */}
+        <aside className="left-sidebar">
+          <div className="sidebar-nav">
+            <button
+              className={leftTab === 'templates' ? 'active' : ''}
+              onClick={() => setLeftTab('templates')}
+            >
+              <Sparkles size={16} />
+              <span>Defaults</span>
+            </button>
+            <button
+              className={leftTab === 'scenes' ? 'active' : ''}
+              onClick={() => setLeftTab('scenes')}
+            >
+              <ImageIcon size={16} />
+              <span>Scenes ({catalog.scenes.length})</span>
+            </button>
+            <button
+              className={leftTab === 'characters' ? 'active' : ''}
+              onClick={() => setLeftTab('characters')}
+            >
+              <Users size={16} />
+              <span>Chars ({allCharacters.length})</span>
+            </button>
+            <button
+              className={leftTab === 'props' ? 'active' : ''}
+              onClick={() => setLeftTab('props')}
+            >
+              <Package size={16} />
+              <span>Props</span>
+            </button>
+          </div>
+
+          <div className="sidebar-content">
+            {leftTab === 'templates' && (
+              <div className="asset-list">
+                <div className="panel-section-head">
+                  <h4>Ready Default Animations</h4>
+                  <p>1-click load kore 3 minute porjonto extend o customize korun</p>
+                </div>
+                {catalog.templates.map((tpl) => (
+                  <div key={tpl.id} className="template-card">
+                    <ScenePreviewCanvas
+                      scene={sceneMap[tpl.sceneId]}
+                      timeOfDay={tpl.timeOfDay}
+                      width={224}
+                      height={110}
+                    />
+                    <div className="template-card-body">
+                      <h5>{tpl.title}</h5>
+                      <p>{tpl.description}</p>
+                      <div className="template-meta">
+                        <span>{tpl.actors?.length || 0} Characters</span>
+                        <span>{formatTimeMMSS(tpl.duration)}</span>
+                      </div>
+                      <button
+                        className="btn-primary btn-full btn-sm"
+                        onClick={() => handleLoadTemplate(tpl)}
+                      >
+                        Use & Customize
+                      </button>
+                    </div>
+                  </div>
+                ))}
+              </div>
+            )}
+
+            {leftTab === 'scenes' && (
+              <div className="asset-list">
+                <div className="panel-section-head">
+                  <div className="row-between">
+                    <h4>18 Detailed 2D Scenes</h4>
+                    <button
+                      className="btn-secondary btn-xs"
+                      onClick={() => {
+                        setInspectorTab('scene');
+                        setMobilePanel('scene');
+                      }}
+                    >
+                      <Sliders size={11} /> Customize
+                    </button>
+                  </div>
+                  <div className="filter-pills wrap-pills">
+                    {sceneCategories.map((cat) => (
+                      <button
+                        key={cat}
+                        className={sceneCategory === cat ? 'active' : ''}
+                        onClick={() => setSceneCategory(cat)}
+                      >
+                        {cat}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+                {filteredScenes.map((sc) => (
+                  <div
+                    key={sc.id}
+                    className={`scene-card ${project?.sceneId === sc.id ? 'selected' : ''}`}
+                    onClick={() => setProject((p) => ({ ...p, sceneId: sc.id }))}
+                  >
+                    <ScenePreviewCanvas
+                      scene={sc}
+                      timeOfDay={project?.timeOfDay || 'day'}
+                      width={224}
+                      height={114}
+                    />
+                    <div className="scene-card-info">
+                      <div>
+                        <strong>{sc.name}</strong>
+                        <span className="bn-sub">{sc.nameBn}</span>
+                      </div>
+                      <span className="cat-tag">{sc.category}</span>
+                    </div>
+                  </div>
+                ))}
+              </div>
+            )}
+
+            {leftTab === 'characters' && (
+              <div className="asset-list">
+                <div className="panel-section-head">
+                  <div className="row-between" style={{ marginBottom: 6 }}>
+                    <h4>Characters ({allCharacters.length})</h4>
+                    <button
+                      type="button"
+                      className="btn-primary btn-xs"
+                      onClick={() => setCharImportOpen(true)}
+                    >
+                      <UserPlus size={12} /> Import Character
+                    </button>
+                  </div>
+                  <div className="filter-pills wrap-pills">
+                    {[
+                      { id: 'all', label: `All (${allCharacters.length})` },
+                      { id: 'custom', label: `Imported (${customCharacters.length})` },
+                      { id: 'male', label: 'Male' },
+                      { id: 'female', label: 'Female' },
+                    ].map((g) => (
+                      <button
+                        key={g.id}
+                        className={genderFilter === g.id ? 'active' : ''}
+                        onClick={() => setGenderFilter(g.id)}
+                      >
+                        {g.label}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+
+                {genderFilter === 'custom' && customCharacters.length === 0 && (
+                  <div className="empty-custom-chars">
+                    <p>এখনো কোনো কাস্টম ক্যারেক্টার ইমপোর্ট করা হয়নি।</p>
+                    <button
+                      type="button"
+                      className="btn-primary btn-sm"
+                      onClick={() => setCharImportOpen(true)}
+                    >
+                      <UserPlus size={14} /> Import PNG / Face / JSON
+                    </button>
+                  </div>
+                )}
+
+                <div className="char-grid">
+                  {filteredCharacters.map((ch) => (
+                    <div key={ch.id} className={`char-card ${ch.isCustom ? 'is-custom' : ''}`}>
+                      {ch.isCustom && (
+                        <div className="custom-char-card-top">
+                          <span className="custom-badge">Custom</span>
+                          <div className="custom-card-actions">
+                            <button
+                              type="button"
+                              className="icon-tiny-btn"
+                              title="Export character as .json"
+                              onClick={(e) => handleExportCustomCharacterJson(e, ch)}
+                            >
+                              <Download size={11} />
+                            </button>
+                            <button
+                              type="button"
+                              className="icon-tiny-btn danger"
+                              title="Delete custom character"
+                              onClick={(e) => handleDeleteCustomCharacter(e, ch)}
+                            >
+                              <Trash2 size={11} />
+                            </button>
+                          </div>
+                        </div>
+                      )}
+                      <CharacterAvatarCanvas character={ch} />
+                      <div className="char-card-meta">
+                        <strong>{ch.name}</strong>
+                        <small>{ch.role}</small>
+                        <button
+                          className="btn-secondary btn-xs btn-full"
+                          onClick={() => handleAddCharacterToScene(ch)}
+                        >
+                          <Plus size={12} /> Add to Stage
+                        </button>
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              </div>
+            )}
+
+            {leftTab === 'props' && (
+              <div className="asset-list">
+                <div className="panel-section-head">
+                  <h4>Draggable Stage Props</h4>
+                  <p>Add props and drag them anywhere on canvas</p>
+                </div>
+                <div className="props-grid">
+                  {catalog.props.map((pr) => (
+                    <button
+                      key={pr.id}
+                      className="prop-tile"
+                      onClick={() => handleAddPropToScene(pr)}
+                    >
+                      <span className="prop-emoji">{pr.emoji}</span>
+                      <span>{pr.name}</span>
+                    </button>
+                  ))}
+                </div>
+                {selectedPropId && (
+                  <button
+                    className="btn-danger btn-sm btn-full"
+                    style={{ marginTop: 12 }}
+                    onClick={() => {
+                      setProject((p) => ({
+                        ...p,
+                        props: p.props.filter((x) => x.instanceId !== selectedPropId),
+                      }));
+                      setSelectedPropId(null);
+                    }}
+                  >
+                    <Trash2 size={14} /> Remove Selected Prop
+                  </button>
+                )}
+              </div>
+            )}
+          </div>
+        </aside>
+
+        {/* CENTER STAGE */}
+        <main className="stage-workspace">
+          <div className="canvas-frame-wrap">
+            {isRecordingMic && (
+              <div className="live-mic-banner">
+                <span className="rec-dot" />
+                <span>
+                  Recording Mic — Speak now! Mouth Viseme:{' '}
+                  <strong>{liveMicFrame.viseme.toUpperCase()}</strong>
+                </span>
+                <div className="live-level-bar">
+                  <div
+                    className="live-level-fill"
+                    style={{ width: `${Math.round(liveMicFrame.level * 100)}%` }}
+                  />
+                </div>
+              </div>
+            )}
+            <canvas
+              ref={canvasRef}
+              width={STAGE_WIDTH}
+              height={STAGE_HEIGHT}
+              className="stage-canvas"
+              onPointerDown={handleCanvasPointerDown}
+              onPointerMove={handleCanvasPointerMove}
+              onPointerUp={handleCanvasPointerUp}
+              onPointerCancel={handleCanvasPointerUp}
+            />
+          </div>
+
+          <div className="stage-transport-bar">
+            <div className="transport-left">
+              <button
+                className="icon-btn"
+                title="Restart from 0s"
+                onClick={() => {
+                  stopAllAudio();
+                  setCurrentTime(0);
+                }}
+              >
+                <RotateCcw size={17} />
+              </button>
+              <button
+                className="play-main-btn"
+                onClick={() => {
+                  if (!isPlaying && currentTime >= (project?.duration || 12)) {
+                    setCurrentTime(0);
+                  }
+                  if (isPlaying) {
+                    stopAllAudio();
+                  }
+                  setIsPlaying((p) => !p);
+                }}
+              >
+                {isPlaying ? <Pause size={18} /> : <Play size={18} />}
+                <span className="play-btn-txt">{isPlaying ? 'Pause' : 'Play'}</span>
+              </button>
+              <span className="time-readout">
+                {formatTimeMMSS(currentTime)} / {formatTimeMMSS(project?.duration || 12)}
+              </span>
+            </div>
+
+            <input
+              type="range"
+              className="stage-scrubber"
+              min={0}
+              max={project?.duration || 12}
+              step={0.05}
+              value={currentTime}
+              onChange={(e) => {
+                stopAllAudio();
+                setIsPlaying(false);
+                setCurrentTime(Number(e.target.value));
+              }}
+            />
+
+            <div className="transport-right">
+              <label className="loop-check">
+                <input
+                  type="checkbox"
+                  checked={loopPlayback}
+                  onChange={(e) => setLoopPlayback(e.target.checked)}
+                />
+                <span>Loop</span>
+              </label>
+              {mobilePanel !== 'preview' && (
+                <button
+                  type="button"
+                  className="icon-btn mobile-stage-size-btn"
+                  title={mobileStageCompact ? 'Expand Stage Canvas' : 'Compact Stage Canvas'}
+                  onClick={() => setMobileStageCompact((c) => !c)}
+                >
+                  {mobileStageCompact ? <Maximize2 size={15} /> : <Minimize2 size={15} />}
+                </button>
+              )}
+            </div>
+          </div>
+        </main>
+
+        {/* RIGHT INSPECTOR: Dual Mode (Character & Voice  |  Scene Customizer) */}
+        <aside className="right-inspector">
+          <div className="inspector-top-tabs">
+            <button
+              className={inspectorTab === 'character' ? 'active' : ''}
+              onClick={() => {
+                setInspectorTab('character');
+                setMobilePanel('character');
+              }}
+            >
+              <Users size={14} /> Character & Voice
+            </button>
+            <button
+              className={inspectorTab === 'scene' ? 'active' : ''}
+              onClick={() => {
+                setInspectorTab('scene');
+                setMobilePanel('scene');
+              }}
+            >
+              <Sliders size={14} /> Scene Customizer
+            </button>
+          </div>
+
+          {inspectorTab === 'scene' ? (
+            /* ================= SCENE CUSTOMIZER PANEL ================= */
+            <div className="inspector-scroll">
+              <section className="inspector-card">
+                <div className="inspector-card-head">
+                  <h5>
+                    <ImageIcon size={15} className="accent-icon" />{' '}
+                    {activeSceneMeta?.name || 'Scene'}
+                  </h5>
+                  <button
+                    className="link-reset-btn"
+                    onClick={() => updateSceneSettings({ ...DEFAULT_SCENE_SETTINGS })}
+                  >
+                    <RefreshCw size={11} /> Reset Scene
+                  </button>
+                </div>
+
+                <label className="field-label">
+                  Custom Scene Signboard / Board / Banner Text
+                </label>
+                <input
+                  type="text"
+                  className="studio-input"
+                  placeholder="e.g. 'বন্ধু চায়ের দোকান', 'শুভ বিবাহ', 'গণিত ক্লাস'..."
+                  value={currentSceneSettings.customSignText || ''}
+                  onChange={(e) =>
+                    updateSceneSettings({ customSignText: e.target.value })
+                  }
+                />
+                <small className="helper-note">
+                  Scene-er signboard, station name, chalkboard ba wooden signpost-e live dekhabe!
+                </small>
+              </section>
+
+              <section className="inspector-card">
+                <div className="inspector-card-head">
+                  <h5>
+                    <CloudRain size={15} className="accent-icon" /> Weather & Atmosphere
+                  </h5>
+                </div>
+                <div className="actions-grid">
+                  {WEATHER_OPTIONS.map((w) => (
+                    <button
+                      key={w.id}
+                      className={`action-chip ${
+                        currentSceneSettings.weather === w.id ? 'active-sky' : ''
+                      }`}
+                      onClick={() => updateSceneSettings({ weather: w.id })}
+                    >
+                      {w.label}
+                    </button>
+                  ))}
+                </div>
+
+                <label className="field-label" style={{ marginTop: 8 }}>
+                  Cinema Color Grading / Mood Tint
+                </label>
+                <div className="filter-pills wrap-pills">
+                  {MOOD_TINTS.map((m) => (
+                    <button
+                      key={m.id}
+                      className={currentSceneSettings.moodTint === m.id ? 'active' : ''}
+                      onClick={() => updateSceneSettings({ moodTint: m.id })}
+                    >
+                      {m.label}
+                    </button>
+                  ))}
+                </div>
+              </section>
+
+              <section className="inspector-card">
+                <div className="inspector-card-head">
+                  <h5>Camera Zoom & Framing</h5>
+                  <button
+                    className="link-reset-btn"
+                    onClick={() =>
+                      updateSceneSettings({ cameraZoom: 1.0, cameraPanX: 0 })
+                    }
+                  >
+                    1.0x Center
+                  </button>
+                </div>
+
+                <div className="tts-sliders-row">
+                  <div>
+                    <span>Zoom: {Number(currentSceneSettings.cameraZoom).toFixed(2)}x</span>
+                    <input
+                      type="range"
+                      min={0.85}
+                      max={1.45}
+                      step={0.03}
+                      value={currentSceneSettings.cameraZoom}
+                      onChange={(e) =>
+                        updateSceneSettings({ cameraZoom: Number(e.target.value) })
+                      }
+                    />
+                  </div>
+                  <div>
+                    <span>Pan X: {currentSceneSettings.cameraPanX}px</span>
+                    <input
+                      type="range"
+                      min={-160}
+                      max={160}
+                      step={5}
+                      value={currentSceneSettings.cameraPanX}
+                      onChange={(e) =>
+                        updateSceneSettings({ cameraPanX: Number(e.target.value) })
+                      }
+                    />
+                  </div>
+                </div>
+              </section>
+
+              <section className="inspector-card">
+                <div className="inspector-card-head">
+                  <h5>Rich Scene Details & Parallax Layers</h5>
+                </div>
+
+                <div className="toggle-list">
+                  <label className="toggle-row">
+                    <input
+                      type="checkbox"
+                      checked={currentSceneSettings.extraDetails !== false}
+                      onChange={(e) =>
+                        updateSceneSettings({ extraDetails: e.target.checked })
+                      }
+                    />
+                    <span>Extra Props & Architecture (Rickshaw, Ghat, Fan, Shelves)</span>
+                  </label>
+
+                  <label className="toggle-row">
+                    <input
+                      type="checkbox"
+                      checked={currentSceneSettings.showForeground !== false}
+                      onChange={(e) =>
+                        updateSceneSettings({ showForeground: e.target.checked })
+                      }
+                    />
+                    <span>Foreground Parallax Layer (Grass, Flowers, Lamps, Shells)</span>
+                  </label>
+
+                  <label className="toggle-row">
+                    <input
+                      type="checkbox"
+                      checked={currentSceneSettings.showWildlife !== false}
+                      onChange={(e) =>
+                        updateSceneSettings({ showWildlife: e.target.checked })
+                      }
+                    />
+                    <span>Flying Birds & Butterflies</span>
+                  </label>
+                </div>
+
+                <div className="scale-inline" style={{ marginTop: 8 }}>
+                  <span>
+                    Cloud & Breeze Speed: {Number(currentSceneSettings.cloudSpeed).toFixed(1)}x
+                  </span>
+                  <input
+                    type="range"
+                    min={0.3}
+                    max={2.5}
+                    step={0.1}
+                    value={currentSceneSettings.cloudSpeed}
+                    onChange={(e) =>
+                      updateSceneSettings({ cloudSpeed: Number(e.target.value) })
+                    }
+                  />
+                </div>
+              </section>
+            </div>
+          ) : !selectedActor ? (
+            <div className="inspector-empty">
+              <Users size={32} />
+              <h4>Select or Add a Character</h4>
+              <p>Canvas-er upore jekono character-e tap/click korun othoba Assets theke add korun.</p>
+              {(project?.actors?.length || 0) > 0 && (
+                <div className="quick-actor-pills" style={{ justifyContent: 'center', marginTop: 6 }}>
+                  {project.actors.map((act) => (
+                    <button
+                      key={act.instanceId}
+                      type="button"
+                      className="quick-actor-pill"
+                      onClick={() => {
+                        setSelectedActorId(act.instanceId);
+                        setSelectedBlockId(act.blocks?.[0]?.id || null);
+                      }}
+                    >
+                      <span
+                        className="actor-dot"
+                        style={{ background: act.colors?.top || '#38bdf8' }}
+                      />
+                      {act.name}
+                    </button>
+                  ))}
+                </div>
+              )}
+              <button
+                type="button"
+                className="btn-secondary btn-sm"
+                style={{ marginTop: 6 }}
+                onClick={() => {
+                  setLeftTab('characters');
+                  setMobilePanel('assets');
+                }}
+              >
+                <Plus size={14} /> Browse Characters
+              </button>
+            </div>
+          ) : (
+            /* ================= CHARACTER & VOICE INSPECTOR ================= */
+            <div className="inspector-scroll">
+              {/* Quick Stage Character & Timeline Block Switcher (Great for Mobile & Desktop) */}
+              <div className="quick-switcher-bar">
+                <div className="quick-actor-pills">
+                  {(project?.actors || []).map((act) => (
+                    <button
+                      key={act.instanceId}
+                      type="button"
+                      className={`quick-actor-pill ${
+                        act.instanceId === selectedActor.instanceId ? 'active' : ''
+                      }`}
+                      onClick={() => {
+                        setSelectedActorId(act.instanceId);
+                        setSelectedBlockId(act.blocks?.[0]?.id || null);
+                      }}
+                    >
+                      <span
+                        className="actor-dot"
+                        style={{ background: act.colors?.top || '#38bdf8' }}
+                      />
+                      <span>{act.name}</span>
+                    </button>
+                  ))}
+                  <button
+                    type="button"
+                    className="quick-actor-pill add-pill"
+                    onClick={() => {
+                      setLeftTab('characters');
+                      setMobilePanel('assets');
+                    }}
+                    title="Add character from library"
+                  >
+                    <Plus size={12} /> Char
+                  </button>
+                  <button
+                    type="button"
+                    className="quick-actor-pill add-pill"
+                    onClick={() => setCharImportOpen(true)}
+                    title="Import your own custom character"
+                  >
+                    <UserPlus size={12} /> Import
+                  </button>
+                </div>
+
+                {(selectedActor.blocks?.length || 0) > 0 && (
+                  <div className="quick-block-pills">
+                    {selectedActor.blocks.map((blk, idx) => (
+                      <button
+                        key={blk.id}
+                        type="button"
+                        className={`quick-block-pill ${
+                          selectedBlock?.id === blk.id ? 'active' : ''
+                        }`}
+                        onClick={() => {
+                          setSelectedBlockId(blk.id);
+                          if (!isPlaying) setCurrentTime(blk.startTime);
+                        }}
+                      >
+                        #{idx + 1} {blk.action.toUpperCase()} ({formatTimeMMSS(blk.startTime)})
+                      </button>
+                    ))}
+                    <button
+                      type="button"
+                      className="quick-block-pill add-pill"
+                      onClick={() => handleAddBlockToActor(selectedActor.instanceId)}
+                      title="Append next action block"
+                    >
+                      <Plus size={11} /> Action
+                    </button>
+                  </div>
+                )}
+              </div>
+
+              {/* 1. Character Identity & Dress Color Customization */}
+              <section className="inspector-card">
+                <div className="inspector-card-head">
+                  <div className="actor-mini-head">
+                    <CharacterAvatarCanvas
+                      character={
+                        characterMap[selectedActor.characterId] ||
+                        selectedActor.customCharMeta
+                      }
+                      customColors={selectedActor.colors}
+                      width={46}
+                      height={52}
+                    />
+                    <div>
+                      <input
+                        type="text"
+                        className="actor-name-input"
+                        value={selectedActor.name}
+                        onChange={(e) => updateSelectedActor({ name: e.target.value })}
+                      />
+                      <small>
+                        {(
+                          characterMap[selectedActor.characterId] ||
+                          selectedActor.customCharMeta
+                        )?.role || 'Character'}
+                      </small>
+                    </div>
+                  </div>
+                  <button
+                    className="icon-danger-sm"
+                    title="Remove character from scene"
+                    onClick={handleDeleteSelectedActor}
+                  >
+                    <Trash2 size={15} />
+                  </button>
+                </div>
+
+                <div className="control-row-split">
+                  <button
+                    className="btn-secondary btn-xs"
+                    onClick={() => updateSelectedActor({ flipX: !selectedActor.flipX })}
+                  >
+                    <FlipHorizontal size={13} /> Flip Face
+                  </button>
+                  <div className="scale-inline">
+                    <span>Size: {Number(selectedActor.scale || 1).toFixed(2)}x</span>
+                    <input
+                      type="range"
+                      min={0.65}
+                      max={1.35}
+                      step={0.03}
+                      value={selectedActor.scale || 1}
+                      onChange={(e) =>
+                        updateSelectedActor({ scale: Number(e.target.value) })
+                      }
+                    />
+                  </div>
+                </div>
+
+                {/* Show Dress Color Pickers for Rigged Characters & Head-Rig Custom Characters */}
+                {(!(
+                  characterMap[selectedActor.characterId] || selectedActor.customCharMeta
+                )?.isCustom ||
+                  (characterMap[selectedActor.characterId] || selectedActor.customCharMeta)
+                    ?.importType === 'head-rig') && (
+                  <div className="outfit-colors-box">
+                    <div className="outfit-label-row">
+                      <span>Dress & Look Colors</span>
+                      <button
+                        className="link-reset-btn"
+                        onClick={() =>
+                          updateSelectedActor({
+                            colors: {
+                              ...(
+                                characterMap[selectedActor.characterId] ||
+                                selectedActor.customCharMeta
+                              )?.defaultColors,
+                            },
+                          })
+                        }
+                      >
+                        <RefreshCw size={11} /> Reset
+                      </button>
+                    </div>
+
+                    <div className="color-pickers-row">
+                      <label>
+                        <input
+                          type="color"
+                          value={selectedActor.colors?.top || '#16a34a'}
+                          onChange={(e) => updateActorColor('top', e.target.value)}
+                        />
+                        <span>Top</span>
+                      </label>
+                      <label>
+                        <input
+                          type="color"
+                          value={selectedActor.colors?.bottom || '#1d4ed8'}
+                          onChange={(e) => updateActorColor('bottom', e.target.value)}
+                        />
+                        <span>Bottom/Saree</span>
+                      </label>
+                      <label>
+                        <input
+                          type="color"
+                          value={selectedActor.colors?.accent || '#facc15'}
+                          onChange={(e) => updateActorColor('accent', e.target.value)}
+                        />
+                        <span>Accent</span>
+                      </label>
+                      <label>
+                        <input
+                          type="color"
+                          value={selectedActor.colors?.hair || '#1c1917'}
+                          onChange={(e) => updateActorColor('hair', e.target.value)}
+                        />
+                        <span>Hair</span>
+                      </label>
+                    </div>
+
+                    <div className="quick-swatches">
+                      {QUICK_COLOR_SWATCHES.map((hex) => (
+                        <button
+                          key={hex}
+                          className="swatch-dot"
+                          style={{ backgroundColor: hex }}
+                          title="Quick apply dress top color"
+                          onClick={() => updateActorColor('top', hex)}
+                        />
+                      ))}
+                    </div>
+                  </div>
+                )}
+
+                {/* Live Lip-Sync Mouth Position Fine-Tuning for Imported Custom Characters */}
+                {(characterMap[selectedActor.characterId] || selectedActor.customCharMeta)
+                  ?.isCustom && (
+                  <div className="outfit-colors-box" style={{ marginTop: 8 }}>
+                    <div className="outfit-label-row">
+                      <label className="toggle-row" style={{ fontSize: 11 }}>
+                        <input
+                          type="checkbox"
+                          checked={
+                            (
+                              selectedActor.mouthOverlay ||
+                              (
+                                characterMap[selectedActor.characterId] ||
+                                selectedActor.customCharMeta
+                              )?.mouthOverlay
+                            )?.enabled !== false
+                          }
+                          onChange={(e) => {
+                            const base =
+                              selectedActor.mouthOverlay ||
+                              (
+                                characterMap[selectedActor.characterId] ||
+                                selectedActor.customCharMeta
+                              )?.mouthOverlay || { x: 0, y: 0, scale: 1 };
+                            updateSelectedActor({
+                              mouthOverlay: { ...base, enabled: e.target.checked },
+                            });
+                          }}
+                        />
+                        <span>2D Lip-Sync Mouth Position</span>
+                      </label>
+                    </div>
+
+                    {(
+                      selectedActor.mouthOverlay ||
+                      (
+                        characterMap[selectedActor.characterId] ||
+                        selectedActor.customCharMeta
+                      )?.mouthOverlay
+                    )?.enabled !== false && (
+                      <div className="mouth-sliders-grid">
+                        {(() => {
+                          const mCfg = selectedActor.mouthOverlay ||
+                            (
+                              characterMap[selectedActor.characterId] ||
+                              selectedActor.customCharMeta
+                            )?.mouthOverlay || { x: 0, y: 0, scale: 1 };
+                          return (
+                            <>
+                              <div>
+                                <span>X ({mCfg.x || 0})</span>
+                                <input
+                                  type="range"
+                                  min={-40}
+                                  max={40}
+                                  value={mCfg.x || 0}
+                                  onChange={(e) =>
+                                    updateSelectedActor({
+                                      mouthOverlay: {
+                                        ...mCfg,
+                                        enabled: true,
+                                        x: Number(e.target.value),
+                                      },
+                                    })
+                                  }
+                                />
+                              </div>
+                              <div>
+                                <span>Y ({mCfg.y || 0})</span>
+                                <input
+                                  type="range"
+                                  min={-55}
+                                  max={55}
+                                  value={mCfg.y || 0}
+                                  onChange={(e) =>
+                                    updateSelectedActor({
+                                      mouthOverlay: {
+                                        ...mCfg,
+                                        enabled: true,
+                                        y: Number(e.target.value),
+                                      },
+                                    })
+                                  }
+                                />
+                              </div>
+                              <div>
+                                <span>Size ({Number(mCfg.scale || 1).toFixed(1)}x)</span>
+                                <input
+                                  type="range"
+                                  min={0.5}
+                                  max={1.8}
+                                  step={0.1}
+                                  value={mCfg.scale || 1}
+                                  onChange={(e) =>
+                                    updateSelectedActor({
+                                      mouthOverlay: {
+                                        ...mCfg,
+                                        enabled: true,
+                                        scale: Number(e.target.value),
+                                      },
+                                    })
+                                  }
+                                />
+                              </div>
+                            </>
+                          );
+                        })()}
+                      </div>
+                    )}
+                  </div>
+                )}
+              </section>
+
+              {/* 2. Selected Action Block Customization */}
+              {selectedBlock && (
+                <section className="inspector-card">
+                  <div className="inspector-card-head">
+                    <h5>
+                      Action ({formatTimeMMSS(selectedBlock.startTime)} –{' '}
+                      {formatTimeMMSS(selectedBlock.startTime + selectedBlock.duration)})
+                    </h5>
+                    <button
+                      className="link-danger-btn"
+                      onClick={handleRemoveBlock}
+                      title="Delete this timeline block"
+                    >
+                      Delete
+                    </button>
+                  </div>
+
+                  <div className="actions-grid">
+                    {catalog.actions.map((act) => (
+                      <button
+                        key={act.id}
+                        className={`action-chip ${
+                          selectedBlock.action === act.id ? 'active' : ''
+                        }`}
+                        style={
+                          selectedBlock.action === act.id
+                            ? { borderColor: act.color, background: `${act.color}28` }
+                            : {}
+                        }
+                        onClick={() => handleSelectActionType(act.id)}
+                      >
+                        <span
+                          className="action-dot"
+                          style={{ backgroundColor: act.color }}
+                        />
+                        {act.label}
+                      </button>
+                    ))}
+                  </div>
+
+                  {(selectedBlock.action === 'walk' ||
+                    selectedBlock.action === 'run') && (
+                    <div className="walk-hint-box">
+                      Tip: Stage-er sobuj <strong>END</strong> circle-ta drag kore walk/run path set korun!
+                    </div>
+                  )}
+
+                  <div className="field-row-3col">
+                    <div>
+                      <label className="field-label">Expression</label>
+                      <select
+                        className="studio-select"
+                        value={selectedBlock.expression || 'auto'}
+                        onChange={(e) =>
+                          updateBlockField(selectedActor.instanceId, selectedBlock.id, {
+                            expression: e.target.value,
+                          })
+                        }
+                      >
+                        {catalog.expressions.map((ex) => (
+                          <option key={ex.id} value={ex.id}>
+                            {ex.label}
+                          </option>
+                        ))}
+                      </select>
+                    </div>
+                    <div>
+                      <label className="field-label">Start (s)</label>
+                      <input
+                        type="number"
+                        className="studio-input"
+                        min={0}
+                        max={Math.max(0, (project?.duration || 12) - 0.5)}
+                        step={0.5}
+                        value={selectedBlock.startTime}
+                        onChange={(e) =>
+                          updateBlockField(selectedActor.instanceId, selectedBlock.id, {
+                            startTime: Math.min(
+                              Math.max(0, (project?.duration || 12) - 0.5),
+                              Math.max(0, Number(e.target.value) || 0)
+                            ),
+                          })
+                        }
+                      />
+                    </div>
+                    <div>
+                      <label className="field-label">Duration (s)</label>
+                      <input
+                        type="number"
+                        className="studio-input"
+                        min={0.5}
+                        max={180}
+                        step={0.5}
+                        value={selectedBlock.duration}
+                        onChange={(e) =>
+                          updateBlockField(selectedActor.instanceId, selectedBlock.id, {
+                            duration: Math.min(
+                              180,
+                              Math.max(0.5, Number(e.target.value) || 1)
+                            ),
+                          })
+                        }
+                      />
+                    </div>
+                  </div>
+                </section>
+              )}
+
+              {/* 3. Voice Studio: Browser Free TTS | OpenRouter API TTS | Mic & Upload */}
+              {selectedBlock && (
+                <section className="inspector-card voice-card">
+                  <div className="inspector-card-head">
+                    <h5>
+                      <Volume2 size={15} className="accent-icon" /> Voice & Auto Lip-Sync
+                    </h5>
+                    {selectedBlock.voiceClip && (
+                      <span className="lipsync-ready-pill">Lip-Sync Ready</span>
+                    )}
+                  </div>
+
+                  {/* 3-Way Voice Engine Mode Switcher */}
+                  <div className="voice-engine-tabs">
+                    <button
+                      className={voiceTab === 'browser-tts' ? 'active' : ''}
+                      onClick={() => setVoiceTab('browser-tts')}
+                    >
+                      Free Browser
+                    </button>
+                    <button
+                      className={voiceTab === 'openrouter' ? 'active' : ''}
+                      onClick={() => setVoiceTab('openrouter')}
+                    >
+                      OpenRouter API
+                    </button>
+                    <button
+                      className={voiceTab === 'mic' ? 'active' : ''}
+                      onClick={() => setVoiceTab('mic')}
+                    >
+                      Mic / File
+                    </button>
+                  </div>
+
+                  {/* Shared Prompt & Dialogue Input */}
+                  {(voiceTab === 'browser-tts' || voiceTab === 'openrouter') && (
+                    <div className="prompt-tts-box">
+                      <div className="prompt-header-row">
+                        <label className="field-label">Prompt / Idea</label>
+                        <div className="lang-mini-tabs">
+                          {[
+                            { id: 'bn', label: 'বাংলা' },
+                            { id: 'banglish', label: 'Banglish' },
+                            { id: 'en', label: 'EN' },
+                          ].map((l) => (
+                            <button
+                              key={l.id}
+                              className={promptLang === l.id ? 'active' : ''}
+                              onClick={() => setPromptLang(l.id)}
+                            >
+                              {l.label}
+                            </button>
+                          ))}
+                        </div>
+                      </div>
+                      <div className="prompt-input-row">
+                        <input
+                          type="text"
+                          className="studio-input"
+                          placeholder="Topic: e.g. 'brishtir dine chayer adda'..."
+                          value={voicePrompt}
+                          onChange={(e) => setVoicePrompt(e.target.value)}
+                        />
+                        {voiceTab === 'browser-tts' && (
+                          <button
+                            className="btn-secondary btn-xs"
+                            onClick={handlePromptToDialogue}
+                          >
+                            Script
+                          </button>
+                        )}
+                      </div>
+                    </div>
+                  )}
+
+                  <label className="field-label">Character Dialogue / Subtitle</label>
+                  <textarea
+                    rows={2}
+                    className="studio-textarea"
+                    placeholder="Character ki bolbe likhun..."
+                    value={selectedBlock.dialogue || ''}
+                    onChange={(e) =>
+                      updateBlockField(selectedActor.instanceId, selectedBlock.id, {
+                        dialogue: e.target.value,
+                      })
+                    }
+                  />
+
+                  {/* MODE A: FREE BROWSER TTS */}
+                  {voiceTab === 'browser-tts' && (
+                    <>
+                      <div className="tts-settings-box">
+                        <label className="field-label">
+                          Browser Free Voice ({browserVoices.length} available)
+                        </label>
+                        <select
+                          className="studio-select"
+                          value={selectedVoiceURI}
+                          onChange={(e) => setSelectedVoiceURI(e.target.value)}
+                        >
+                          {browserVoices.length === 0 && (
+                            <option value="">System Default Browser Voice</option>
+                          )}
+                          {browserVoices.map((v) => (
+                            <option key={v.voiceURI} value={v.voiceURI}>
+                              [{v.lang}] {v.name}
+                            </option>
+                          ))}
+                        </select>
+
+                        <div className="tts-sliders-row">
+                          <div>
+                            <span>Pitch: {Number(ttsPitch).toFixed(2)}</span>
+                            <input
+                              type="range"
+                              min={0.5}
+                              max={1.6}
+                              step={0.05}
+                              value={ttsPitch}
+                              onChange={(e) => setTtsPitch(Number(e.target.value))}
+                            />
+                          </div>
+                          <div>
+                            <span>Speed: {Number(ttsRate).toFixed(2)}x</span>
+                            <input
+                              type="range"
+                              min={0.65}
+                              max={1.5}
+                              step={0.05}
+                              value={ttsRate}
+                              onChange={(e) => setTtsRate(Number(e.target.value))}
+                            />
+                          </div>
+                        </div>
+                      </div>
+
+                      <button
+                        className="btn-ai-voice btn-full"
+                        onClick={handleApplyBrowserTTSVoice}
+                      >
+                        <Wand2 size={14} /> Make Free Browser TTS Voice
+                      </button>
+                    </>
+                  )}
+
+                  {/* MODE B: OPENROUTER API KEY + FREE MODELS AT TOP */}
+                  {voiceTab === 'openrouter' && (
+                    <div className="openrouter-box">
+                      <div className="row-between" style={{ marginBottom: 4 }}>
+                        <label className="field-label" style={{ marginBottom: 0 }}>
+                          <KeyRound size={11} /> OpenRouter API Key
+                        </label>
+                        {orConnectedInfo && (
+                          <button
+                            className="link-danger-btn"
+                            onClick={handleDisconnectOpenRouter}
+                          >
+                            Clear Key
+                          </button>
+                        )}
+                      </div>
+
+                      <div className="or-key-row">
+                        <input
+                          type={showApiKey ? 'text' : 'password'}
+                          className="studio-input or-key-input"
+                          placeholder="Paste sk-or-v1-... key here"
+                          value={openRouterKey}
+                          onChange={(e) => {
+                            setOpenRouterKey(e.target.value);
+                            if (orErrorMsg) setOrErrorMsg('');
+                          }}
+                          onKeyDown={(e) => {
+                            if (e.key === 'Enter') handleConnectOpenRouter();
+                          }}
+                        />
+                        <button
+                          type="button"
+                          className="icon-btn-mini"
+                          title="Show/Hide API Key"
+                          onClick={() => setShowApiKey((s) => !s)}
+                        >
+                          {showApiKey ? <EyeOff size={14} /> : <Eye size={14} />}
+                        </button>
+                      </div>
+
+                      {/* Prominent Full-Width Connect Key Button */}
+                      <button
+                        type="button"
+                        className="btn-connect-key btn-full"
+                        onClick={() => handleConnectOpenRouter()}
+                        disabled={orLoadingModels}
+                      >
+                        <KeyRound size={14} />
+                        {orLoadingModels
+                          ? 'Connecting to OpenRouter...'
+                          : orConnectedInfo
+                          ? '✅ Key Connected (Click to Refresh Models)'
+                          : 'Connect API Key & Load Free Models'}
+                      </button>
+
+                      {orErrorMsg && <div className="or-error-banner">{orErrorMsg}</div>}
+
+                      {orConnectedInfo && (
+                        <div className="or-connected-banner">
+                          <span className="or-ok">
+                            <CheckCircle2 size={12} /> {orConnectedInfo.freeCount} FREE
+                            models at top
+                          </span>
+                          <label className="free-filter-chk">
+                            <input
+                              type="checkbox"
+                              checked={orFreeOnlyFilter}
+                              onChange={(e) => setOrFreeOnlyFilter(e.target.checked)}
+                            />
+                            Free Only
+                          </label>
+                        </div>
+                      )}
+
+                      {displayedOrModels.length > 0 && (
+                        <>
+                          <label className="field-label" style={{ marginTop: 8 }}>
+                            Select Voice / Free AI Model (FREE First)
+                          </label>
+                          <select
+                            className="studio-select"
+                            value={selectedOrModelId}
+                            onChange={(e) => {
+                              const nextId = e.target.value;
+                              setSelectedOrModelId(nextId);
+                              setOrErrorMsg('');
+                              if (!nextId.toLowerCase().startsWith('openai/')) {
+                                setSelectedOrVoice('auto');
+                              }
+                            }}
+                          >
+                            {displayedOrModels.map((m) => {
+                              const tag =
+                                m.isFree &&
+                                (m.voiceCapability === 'speech' ||
+                                  m.voiceCapability === 'audio')
+                                  ? '🟢 FREE • VOICE'
+                                  : m.isFree
+                                  ? '🟢 FREE'
+                                  : m.voiceCapability === 'speech'
+                                  ? '🔊 TTS'
+                                  : '🎙️ AUDIO';
+                              return (
+                                <option key={m.id} value={m.id}>
+                                  [{tag}] {m.name}
+                                </option>
+                              );
+                            })}
+                          </select>
+
+                          {(selectedOrModelMeta?.voiceCapability === 'speech' ||
+                            selectedOrModelMeta?.voiceCapability === 'audio') && (
+                            <div style={{ marginTop: 6 }}>
+                              <label className="field-label">Voice Persona</label>
+                              <select
+                                className="studio-select"
+                                value={selectedOrVoice}
+                                onChange={(e) => setSelectedOrVoice(e.target.value)}
+                              >
+                                <option value="auto">
+                                  ✨ Auto / Model Default Voice (Recommended)
+                                </option>
+                                {(selectedOrModelMeta?.voices || []).map((v) => (
+                                  <option key={v.id} value={v.id}>
+                                    {v.label}
+                                  </option>
+                                ))}
+                                {(String(selectedOrModelId).toLowerCase().startsWith('openai/') ||
+                                  selectedOrModelMeta?.voiceCapability === 'audio') &&
+                                  OPENROUTER_VOICES.filter((v) => v.id !== 'auto').map((v) => (
+                                    <option key={v.id} value={v.id}>
+                                      {v.label}
+                                    </option>
+                                  ))}
+                                <option value="custom">
+                                  Custom Voice / Reference ID (Optional)...
+                                </option>
+                              </select>
+
+                              {selectedOrVoice === 'custom' && (
+                                <input
+                                  type="text"
+                                  className="studio-input"
+                                  style={{ marginTop: 5 }}
+                                  placeholder="Paste Fish Audio / ElevenLabs Voice ID..."
+                                  value={customOrVoiceId}
+                                  onChange={(e) => setCustomOrVoiceId(e.target.value)}
+                                />
+                              )}
+                            </div>
+                          )}
+
+                          <button
+                            type="button"
+                            className="btn-ai-voice btn-full"
+                            style={{ marginTop: 8 }}
+                            onClick={handleGenerateWithOpenRouter}
+                            disabled={isProcessingVoice}
+                          >
+                            <Sparkles size={14} />
+                            {isProcessingVoice
+                              ? 'Generating OpenRouter Voice...'
+                              : 'Generate Voice with Selected Model'}
+                          </button>
+                        </>
+                      )}
+                    </div>
+                  )}
+
+                  {/* MODE C: LIVE MIC RECORDING OR AUDIO UPLOAD */}
+                  {voiceTab === 'mic' && (
+                    <div className="voice-btn-group">
+                      {!isRecordingMic ? (
+                        <button
+                          className="btn-record"
+                          onClick={handleStartMicRecord}
+                          disabled={isProcessingVoice}
+                        >
+                          <Mic size={14} /> Record Mic
+                        </button>
+                      ) : (
+                        <button className="btn-record stop" onClick={handleStopMicRecord}>
+                          <Square size={14} /> Stop & Sync
+                        </button>
+                      )}
+
+                      <label className="btn-secondary btn-upload-label">
+                        <Upload size={14} /> Audio File
+                        <input
+                          type="file"
+                          accept="audio/*"
+                          hidden
+                          onChange={handleAudioFileUpload}
+                        />
+                      </label>
+                    </div>
+                  )}
+
+                  {/* Attached Voice Clip Preview & Viseme Strip */}
+                  {selectedBlock.voiceClip && (
+                    <div className="attached-voice-box">
+                      <div className="voice-clip-top">
+                        <button
+                          className="btn-secondary btn-xs"
+                          onClick={handlePreviewVoiceClip}
+                        >
+                          <Volume2 size={13} /> Preview ({selectedBlock.voiceClip.duration}s)
+                        </button>
+                        <span className="voice-mode-label">
+                          {selectedBlock.voiceClip.mode === 'openrouter-audio'
+                            ? `OR: ${selectedBlock.voiceClip.modelId?.split('/').pop()}`
+                            : selectedBlock.voiceClip.mode === 'browser-tts'
+                            ? selectedBlock.voiceClip.voiceName?.slice(0, 18) || 'Browser TTS'
+                            : 'Mic / Audio'}
+                        </span>
+                        <button
+                          className="icon-danger-sm"
+                          title="Remove voice clip"
+                          onClick={() => {
+                            stopAllAudio();
+                            updateBlockField(selectedActor.instanceId, selectedBlock.id, {
+                              voiceClip: null,
+                            });
+                          }}
+                        >
+                          <Trash2 size={13} />
+                        </button>
+                      </div>
+
+                      <div className="viseme-strip" title="25 FPS Extracted Mouth Shapes">
+                        {(selectedBlock.voiceClip.lipSyncEnvelope || [])
+                          .slice(0, 48)
+                          .map((v, i) => {
+                            const h =
+                              v === 'ah'
+                                ? 22
+                                : v === 'oh'
+                                ? 18
+                                : v === 'ee'
+                                ? 15
+                                : v === 'slight'
+                                ? 10
+                                : v === 'mm'
+                                ? 6
+                                : 3;
+                            return (
+                              <span
+                                key={i}
+                                className={`viseme-bar v-${v}`}
+                                style={{ height: `${h}px` }}
+                              />
+                            );
+                          })}
+                      </div>
+                    </div>
+                  )}
+                </section>
+              )}
+            </div>
+          )}
+        </aside>
+      </div>
+
+      {/* BOTTOM ZOOMABLE 3-MINUTE TIMELINE */}
+      <TimelinePanel
+        project={project}
+        currentTime={currentTime}
+        onSeek={(t) => {
+          stopAllAudio();
+          setIsPlaying(false);
+          setCurrentTime(t);
+        }}
+        selectedActorId={selectedActorId}
+        selectedBlockId={selectedBlock?.id}
+        onSelectActorBlock={(actorId, blkId) => {
+          setSelectedActorId(actorId);
+          setSelectedBlockId(blkId);
+          setInspectorTab('character');
+        }}
+        onAddBlock={handleAddBlockToActor}
+        onUpdateBlockTiming={updateBlockField}
+        onChangeDuration={(dur) =>
+          setProject((p) => ({ ...p, duration: Math.min(MAX_VIDEO_DURATION, dur) }))
+        }
+      />
+
+      {/* MOBILE & TABLET BOTTOM STUDIO NAVIGATION */}
+      <nav className="mobile-bottom-nav" aria-label="Mobile Studio Navigation">
+        <button
+          type="button"
+          className={mobilePanel === 'assets' ? 'active' : ''}
+          onClick={() => setMobilePanel('assets')}
+        >
+          <Sparkles size={18} />
+          <span>Assets</span>
+        </button>
+        <button
+          type="button"
+          className={mobilePanel === 'timeline' ? 'active' : ''}
+          onClick={() => setMobilePanel('timeline')}
+        >
+          <Clock size={18} />
+          <span>Timeline</span>
+        </button>
+        <button
+          type="button"
+          className={mobilePanel === 'character' ? 'active' : ''}
+          onClick={() => {
+            setInspectorTab('character');
+            setMobilePanel('character');
+          }}
+        >
+          <Users size={18} />
+          <span>Character</span>
+        </button>
+        <button
+          type="button"
+          className={mobilePanel === 'scene' ? 'active' : ''}
+          onClick={() => {
+            setInspectorTab('scene');
+            setMobilePanel('scene');
+          }}
+        >
+          <Sliders size={18} />
+          <span>Scene</span>
+        </button>
+        <button
+          type="button"
+          className={mobilePanel === 'preview' ? 'active' : ''}
+          onClick={() =>
+            setMobilePanel((prev) => (prev === 'preview' ? 'character' : 'preview'))
+          }
+        >
+          <Maximize2 size={18} />
+          <span>Stage</span>
+        </button>
+      </nav>
+
+      {/* Saved Projects Floating Popover (Never clipped by mobile overflow) */}
+      {projectsMenuOpen && (
+        <>
+          <div
+            className="dropdown-backdrop"
+            onClick={() => setProjectsMenuOpen(false)}
+          />
+          <div className="projects-dropdown">
+            <div className="dropdown-head">
+              <span>Saved API Projects</span>
+              <button
+                type="button"
+                className="icon-danger-sm"
+                onClick={() => setProjectsMenuOpen(false)}
+              >
+                ✕
+              </button>
+            </div>
+            {savedProjects.length === 0 && (
+              <div className="dropdown-empty">No saved projects yet</div>
+            )}
+            {savedProjects.map((sp) => (
+              <div
+                key={sp.id}
+                className="saved-proj-item"
+                onClick={() => handleOpenSavedProject(sp.id)}
+              >
+                <div>
+                  <strong>{sp.title}</strong>
+                  <small>
+                    {sp.sceneId} • {formatTimeMMSS(sp.duration)} • {sp.characterCount} chars
+                  </small>
+                </div>
+                <button
+                  className="icon-danger-sm"
+                  onClick={(e) => handleDeleteSavedProject(e, sp.id)}
+                >
+                  <Trash2 size={13} />
+                </button>
+              </div>
+            ))}
+          </div>
+        </>
+      )}
+
+      {/* OpenRouter API Key Connect Popup Modal */}
+      {orKeyModalOpen && (
+        <div className="modal-backdrop" onClick={() => setOrKeyModalOpen(false)}>
+          <div
+            className="modal-card modal-card-md"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="modal-header">
+              <div className="modal-title-row">
+                <KeyRound size={20} className="accent-icon" />
+                <div>
+                  <h3>Connect OpenRouter API Key</h3>
+                  <p>API Key দিলে Voice ও AI-এর সব FREE Model সবার উপরে চলে আসবে</p>
+                </div>
+              </div>
+              <button className="icon-btn" onClick={() => setOrKeyModalOpen(false)}>
+                ✕
+              </button>
+            </div>
+
+            <div className="modal-body">
+              <label className="field-label">OpenRouter API Key (sk-or-v1-...)</label>
+              <div className="or-key-row" style={{ marginBottom: 10 }}>
+                <input
+                  type={showApiKey ? 'text' : 'password'}
+                  className="studio-input or-key-input"
+                  style={{ padding: '9px 11px', fontSize: 13 }}
+                  placeholder="sk-or-v1-..."
+                  value={openRouterKey}
+                  autoFocus
+                  onChange={(e) => {
+                    setOpenRouterKey(e.target.value);
+                    if (orErrorMsg) setOrErrorMsg('');
+                  }}
+                  onKeyDown={(e) => {
+                    if (e.key === 'Enter') handleConnectOpenRouter();
+                  }}
+                />
+                <button
+                  type="button"
+                  className="icon-btn"
+                  title="Show/Hide Key"
+                  onClick={() => setShowApiKey((s) => !s)}
+                >
+                  {showApiKey ? <EyeOff size={16} /> : <Eye size={16} />}
+                </button>
+              </div>
+
+              <div style={{ display: 'flex', gap: 8 }}>
+                <button
+                  type="button"
+                  className="btn-connect-key btn-full"
+                  style={{ padding: '10px 14px', fontSize: 13 }}
+                  onClick={() => handleConnectOpenRouter()}
+                  disabled={orLoadingModels}
+                >
+                  <KeyRound size={15} />
+                  {orLoadingModels
+                    ? 'Connecting & Loading Models...'
+                    : 'Connect Key & Load Free Models'}
+                </button>
+                {orConnectedInfo && (
+                  <button
+                    type="button"
+                    className="btn-danger"
+                    onClick={handleDisconnectOpenRouter}
+                  >
+                    Disconnect
+                  </button>
+                )}
+              </div>
+
+              {orErrorMsg && <div className="or-error-banner">{orErrorMsg}</div>}
+
+              {orConnectedInfo && (
+                <div className="or-connected-banner" style={{ marginTop: 12, padding: '9px 11px' }}>
+                  <span className="or-ok">
+                    <CheckCircle2 size={15} /> Connected! {orConnectedInfo.freeCount} টি FREE Model
+                    সবার উপরে লোড হয়েছে
+                  </span>
+                  <label className="free-filter-chk">
+                    <input
+                      type="checkbox"
+                      checked={orFreeOnlyFilter}
+                      onChange={(e) => setOrFreeOnlyFilter(e.target.checked)}
+                    />
+                    Free Only
+                  </label>
+                </div>
+              )}
+
+              {displayedOrModels.length > 0 && (
+                <div style={{ marginTop: 14 }}>
+                  <label className="field-label">
+                    Select Model (🟢 FREE Models Sorted at Top)
+                  </label>
+                  <select
+                    className="studio-select"
+                    style={{ padding: '8px 10px', fontSize: 12.5 }}
+                    value={selectedOrModelId}
+                    onChange={(e) => setSelectedOrModelId(e.target.value)}
+                  >
+                    {displayedOrModels.map((m) => {
+                      const tag =
+                        m.isFree &&
+                        (m.voiceCapability === 'speech' || m.voiceCapability === 'audio')
+                          ? '🟢 FREE • VOICE'
+                          : m.isFree
+                          ? '🟢 FREE'
+                          : m.voiceCapability === 'speech'
+                          ? '🔊 TTS'
+                          : '🎙️ AUDIO';
+                      return (
+                        <option key={m.id} value={m.id}>
+                          [{tag}] {m.name}
+                        </option>
+                      );
+                    })}
+                  </select>
+
+                  <div style={{ marginTop: 14, display: 'flex', justifyContent: 'flex-end' }}>
+                    <button
+                      type="button"
+                      className="btn-primary"
+                      onClick={() => {
+                        setInspectorTab('character');
+                        setMobilePanel('character');
+                        setVoiceTab('openrouter');
+                        setOrKeyModalOpen(false);
+                      }}
+                    >
+                      Use Selected Model in Studio →
+                    </button>
+                  </div>
+                </div>
+              )}
+            </div>
+          </div>
+        </div>
+      )}
+
+      <CharacterImportModal
+        isOpen={charImportOpen}
+        onClose={() => setCharImportOpen(false)}
+        onImported={handleCharacterImported}
+      />
+
+      <ApiExplorerModal
+        isOpen={apiModalOpen}
+        onClose={() => setApiModalOpen(false)}
+        currentProject={project}
+      />
+
+      {toast && <div className={`studio-toast ${toast.type}`}>{toast.msg}</div>}
+    </div>
+  );
+}
