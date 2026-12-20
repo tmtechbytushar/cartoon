@@ -44,9 +44,22 @@ const PORT = process.env.PORT || 4000;
 const PUBLIC_URL = (process.env.PUBLIC_URL || 'https://cartoon.mehmedit.com').replace(/\/+$/, '');
 const PUBLIC_DOMAIN = process.env.PUBLIC_DOMAIN || 'cartoon.mehmedit.com';
 
-const DATA_DIR = path.join(__dirname, 'data');
-const UPLOADS_DIR = path.join(__dirname, 'uploads', 'audio');
-const CHAR_UPLOADS_DIR = path.join(__dirname, 'uploads', 'characters');
+// Persistent storage root. Hostinger deploys each release into a fresh
+// hbuilds/versions/<id> folder, so data kept next to the code would be lost on
+// every deploy. Use APP_DATA_DIR if set, else <domain>/app-data on Hostinger,
+// else the server folder (local development).
+function resolveStorageRoot() {
+  if (process.env.APP_DATA_DIR && process.env.APP_DATA_DIR.trim()) {
+    return path.resolve(process.env.APP_DATA_DIR.trim());
+  }
+  const match = __dirname.replace(/\\/g, '/').match(/^(.*)\/hbuilds\/versions\//);
+  return match ? path.join(match[1], 'app-data') : __dirname;
+}
+const STORAGE_ROOT = resolveStorageRoot();
+const UPLOADS_ROOT = path.join(STORAGE_ROOT, 'uploads');
+const DATA_DIR = path.join(STORAGE_ROOT, 'data');
+const UPLOADS_DIR = path.join(UPLOADS_ROOT, 'audio');
+const CHAR_UPLOADS_DIR = path.join(UPLOADS_ROOT, 'characters');
 const DB_PATH = path.join(DATA_DIR, 'db.json');
 const SECRET_PATH = path.join(DATA_DIR, 'jwt.secret');
 
@@ -329,7 +342,7 @@ app.use(
     res.setHeader('Cross-Origin-Resource-Policy', 'cross-origin');
     next();
   },
-  express.static(path.join(__dirname, 'uploads'))
+  express.static(UPLOADS_ROOT)
 );
 
 // ---------------------------------------------------------------------------
