@@ -204,9 +204,9 @@ export default function LoginScreen({ onLoginSuccess }) {
         </p>
 
         <div className="auth-feature-chips">
-          <span><Sparkles size={13} /> ১৮টি ২ডি সিন</span>
-          <span><Users size={13} /> কাস্টম ক্যারেক্টার ইমপোর্ট</span>
-          <span><Volume2 size={13} /> AI ভয়েস ও লিপ-সিঙ্ক</span>
+          <span><Sparkles size={13} /> ২৮টি ২ডি সিন</span>
+          <span><Users size={13} /> ২০+ ও কাস্টম ক্যারেক্টার</span>
+          <span><Volume2 size={13} /> ২২টি মুভমেন্ট ও নিখুঁত লিপ-সিঙ্ক</span>
           <span><Download size={13} /> HD ভিডিও এক্সপোর্ট</span>
         </div>
 

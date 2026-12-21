@@ -12,6 +12,18 @@ const ACTION_COLORS = {
   angry: '#dc2626',
   sad: '#2563eb',
   teach: '#db2777',
+  dance: '#c026d3',
+  jump: '#059669',
+  laugh: '#d97706',
+  cry: '#0369a1',
+  phone: '#4f46e5',
+  'drink-tea': '#92400e',
+  clap: '#0f766e',
+  think: '#0891b2',
+  salute: '#047857',
+  shocked: '#be123c',
+  sleep: '#334155',
+  sneak: '#6d28d9',
 };
 
 const DURATION_PRESETS = [

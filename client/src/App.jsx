@@ -59,7 +59,7 @@ import {
   STAGE_WIDTH,
   STAGE_HEIGHT,
 } from './engine/sceneRenderer';
-import { evaluateActorAtTime, renderCharacter } from './engine/characterRenderer';
+import { evaluateActorAtTime, renderCharacter, MOVABLE_ACTIONS } from './engine/characterRenderer';
 import {
   createLiveMicRecorder,
   analyzeAudioBlob,
@@ -69,6 +69,7 @@ import {
   buildPhoneticLipSyncEnvelope,
   speakBrowserTTSClip,
   stopBrowserTTS,
+  getLiveBrowserTTSViseme,
 } from './engine/voiceLipSync';
 import CharacterAvatarCanvas from './components/CharacterAvatarCanvas';
 import ScenePreviewCanvas from './components/ScenePreviewCanvas';
@@ -483,6 +484,7 @@ export default function App() {
       if (activeTTSKeyRef.current !== currentActiveTTSKey) {
         activeTTSKeyRef.current = currentActiveTTSKey;
         speakBrowserTTSClip(currentActiveTTSClip, {
+          key: currentActiveTTSKey,
           offsetSec: currentActiveTTSOffset,
         });
       }
@@ -521,8 +523,7 @@ export default function App() {
 
     // 2. Movement Path Preview in Edit Mode
     if (!isPlaying && selectedActor && selectedBlock) {
-      const isMoveAction =
-        selectedBlock.action === 'walk' || selectedBlock.action === 'run';
+      const isMoveAction = MOVABLE_ACTIONS.has(selectedBlock.action);
       if (isMoveAction) {
         const fx = selectedBlock.fromX ?? selectedActor.x;
         const fy = selectedBlock.fromY ?? selectedActor.y;
@@ -580,9 +581,30 @@ export default function App() {
       const liveViseme =
         isRecordingMic && actor.instanceId === selectedActorId ? liveMicFrame.viseme : null;
 
+      // Real-Time Zero-Drift Audio & Word-Locked Browser TTS Lip-Sync Options
+      const blkId = evalState.activeBlock?.id;
+      const clipKey = blkId ? `${actor.instanceId}:${blkId}` : '';
+      const activeAudio =
+        !isExporting && clipKey ? activeAudioMapRef.current.get(clipKey) : null;
+      const liveTtsViseme =
+        isPlaying && clipKey ? getLiveBrowserTTSViseme(clipKey) : null;
+
+      const syncOpts = {
+        liveTtsViseme,
+        hasAudioElement: Boolean(activeAudio),
+        audioPlaying: Boolean(
+          activeAudio &&
+            !activeAudio.paused &&
+            !activeAudio.ended &&
+            activeAudio.readyState >= 2
+        ),
+        exactAudioTime: activeAudio ? activeAudio.currentTime : 0,
+      };
+
       renderCharacter(ctx, actor, charMeta, evalState, animT, {
         isSelected: isSel,
         liveViseme,
+        syncOpts,
       });
 
       if (evalState.activeBlock?.dialogue) {
@@ -720,7 +742,7 @@ export default function App() {
     if (
       selectedActor &&
       selectedBlock &&
-      (selectedBlock.action === 'walk' || selectedBlock.action === 'run')
+      MOVABLE_ACTIONS.has(selectedBlock.action)
     ) {
       const tx = selectedBlock.toX ?? selectedActor.x;
       const ty = (selectedBlock.toY ?? selectedActor.y) - 20;
@@ -969,7 +991,7 @@ export default function App() {
     if (!selectedActor || !selectedBlock) return;
     const patch = { action: actionId };
 
-    if (actionId === 'walk' || actionId === 'run') {
+    if (MOVABLE_ACTIONS.has(actionId)) {
       const fx = selectedBlock.fromX ?? selectedActor.x;
       const fy = selectedBlock.fromY ?? selectedActor.y;
       const tx = selectedBlock.toX ?? fx;
@@ -1691,7 +1713,9 @@ export default function App() {
           <div className="brand-logo">2D</div>
           <div className="brand-text-wrap">
             <h1>ToonGram Studio</h1>
-            <span className="api-pill">18 Pro Scenes • OpenRouter & Free TTS</span>
+            <span className="api-pill">
+              {catalog.scenes.length} Pro Scenes • {allCharacters.length} Chars • Auto Lip-Sync
+            </span>
           </div>
         </div>
 
@@ -1896,7 +1920,7 @@ export default function App() {
               <div className="asset-list">
                 <div className="panel-section-head">
                   <div className="row-between">
-                    <h4>18 Detailed 2D Scenes</h4>
+                    <h4>{catalog.scenes.length} Detailed 2D Scenes</h4>
                     <button
                       className="btn-secondary btn-xs"
                       onClick={() => {
@@ -2760,10 +2784,9 @@ export default function App() {
                     ))}
                   </div>
 
-                  {(selectedBlock.action === 'walk' ||
-                    selectedBlock.action === 'run') && (
+                  {MOVABLE_ACTIONS.has(selectedBlock.action) && (
                     <div className="walk-hint-box">
-                      Tip: Stage-er sobuj <strong>END</strong> circle-ta drag kore walk/run path set korun!
+                      Tip: Stage-er sobuj <strong>END</strong> circle-ta drag kore movement path set korun!
                     </div>
                   )}
 

@@ -222,6 +222,8 @@ function drawSculptedArm(ctx, x, y, ang1, ang2, opts) {
     hasBangles,
     hasWatch,
     isBack = false,
+    heldItem = null,
+    globalTime = 0,
   } = opts;
 
   const armSkin = isBack ? shadeColor(skinBase, -12) : skinBase;
@@ -294,6 +296,57 @@ function drawSculptedArm(ctx, x, y, ang1, ang2, opts) {
   // Hand
   ctx.translate(0, len2);
   drawIllustratedHand(ctx, armSkin, armSkinDark, isFemale, hasBangles, sleeveTrimColor);
+
+  // Held Action Props in Front Hand (Smartphone / Steaming Tea Cup)
+  if (!isBack && heldItem === 'phone') {
+    ctx.save();
+    ctx.translate(2, 6);
+    ctx.rotate(-0.35);
+    ctx.fillStyle = '#0f172a';
+    ctx.strokeStyle = '#38bdf8';
+    ctx.lineWidth = 1.1;
+    ctx.beginPath();
+    ctx.roundRect(-4.5, -9, 9, 17, 2);
+    ctx.fill();
+    ctx.stroke();
+    ctx.fillStyle = '#38bdf8';
+    ctx.fillRect(-3.2, -6.8, 6.4, 11.5);
+    ctx.restore();
+  } else if (!isBack && heldItem === 'teacup') {
+    ctx.save();
+    ctx.translate(4, 7);
+    ctx.rotate(-(ang1 + ang2)); // keep tea cup upright!
+    // Cup handle
+    ctx.strokeStyle = '#f8fafc';
+    ctx.lineWidth = 1.8;
+    ctx.beginPath();
+    ctx.arc(6.5, 0, 3.2, -Math.PI / 2, Math.PI / 2);
+    ctx.stroke();
+    // Ceramic/Clay Cha Cup
+    ctx.fillStyle = '#fef3c7';
+    ctx.strokeStyle = '#d97706';
+    ctx.lineWidth = 1.1;
+    ctx.beginPath();
+    ctx.moveTo(-6, -5);
+    ctx.lineTo(6, -5);
+    ctx.lineTo(4.6, 6);
+    ctx.lineTo(-4.6, 6);
+    ctx.closePath();
+    ctx.fill();
+    ctx.stroke();
+    // Milk tea surface
+    ctx.fillStyle = '#b45309';
+    ctx.fillRect(-4.8, -4, 9.6, 2.2);
+    // Rising steam wisp
+    const st = Math.sin(globalTime * 6) * 2;
+    ctx.strokeStyle = 'rgba(255,255,255,0.65)';
+    ctx.lineWidth = 1.1;
+    ctx.beginPath();
+    ctx.moveTo(0, -7);
+    ctx.quadraticCurveTo(st, -12, 0, -16);
+    ctx.stroke();
+    ctx.restore();
+  }
 
   ctx.restore();
 }
@@ -712,6 +765,44 @@ function drawFrontHairAndAccessories(ctx, charMeta, colors) {
     ctx.moveTo(-18, -13);
     ctx.lineTo(17, -13);
     ctx.stroke();
+  } else if (style === 'police-cap') {
+    // Neat side hair + Police Officer Peaked Cap with Golden Badge
+    ctx.fillStyle = hairColor;
+    ctx.fillRect(-17.5, -10, 5.5, 13);
+
+    // Moustache
+    ctx.fillStyle = hairColor;
+    ctx.beginPath();
+    ctx.moveTo(1, 8.6);
+    ctx.quadraticCurveTo(6.2, 6.6, 11.8, 8.8);
+    ctx.quadraticCurveTo(6.2, 10.0, 1, 8.6);
+    ctx.fill();
+
+    // Cap Crown
+    ctx.fillStyle = colors.top || '#1e3a5f';
+    ctx.beginPath();
+    ctx.moveTo(-19, -11);
+    ctx.lineTo(-22, -23);
+    ctx.quadraticCurveTo(0, -29, 20, -22);
+    ctx.lineTo(17, -11);
+    ctx.closePath();
+    ctx.fill();
+
+    // Cap Band & Glossy Black Visor Brim
+    ctx.fillStyle = '#0f172a';
+    ctx.fillRect(-18.5, -14, 36, 4);
+    ctx.beginPath();
+    ctx.moveTo(4, -11);
+    ctx.quadraticCurveTo(22, -11, 24, -6.5);
+    ctx.quadraticCurveTo(13, -7.5, 2, -10);
+    ctx.closePath();
+    ctx.fill();
+
+    // Golden Police Emblem on Cap
+    ctx.fillStyle = '#facc15';
+    ctx.beginPath();
+    ctx.arc(8, -18, 2.8, 0, Math.PI * 2);
+    ctx.fill();
   } else if (style === 'modern-spike') {
     // Stylish layered youth hair with side taper & sheen
     ctx.fillStyle = hairColor;
@@ -828,15 +919,42 @@ function drawFrontHairAndAccessories(ctx, charMeta, colors) {
   ctx.restore();
 }
 
-export function computeVisemeForBlock(block, localTime, globalTime) {
+export const MOVABLE_ACTIONS = new Set(['walk', 'run', 'jump', 'sneak']);
+
+export function computeVisemeForBlock(block, localTime, globalTime, syncOpts = {}) {
   if (!block) return 'closed';
+  if (block.action === 'sleep') return 'closed';
+  if (block.action === 'laugh') {
+    return Math.floor(globalTime * 10) % 2 === 0 ? 'ah' : 'ee';
+  }
+  if (block.action === 'shocked') {
+    return 'oh';
+  }
+
+  // 1. Live Real-Time Browser TTS Phoneme Cursor (Zero drift, closes immediately when voice ends!)
+  if (syncOpts.liveTtsViseme !== undefined && syncOpts.liveTtsViseme !== null) {
+    return syncOpts.liveTtsViseme;
+  }
 
   const clip = block.voiceClip;
   if (clip && Array.isArray(clip.lipSyncEnvelope) && clip.lipSyncEnvelope.length > 0) {
-    const fps = clip.fps || 25;
+    // If real <audio> element state is provided, lock strictly to actual speaker playback time!
+    if (syncOpts.hasAudioElement) {
+      if (!syncOpts.audioPlaying) return 'closed';
+      const exactT = Math.max(0, Number(syncOpts.exactAudioTime) || 0);
+      const fps = clip.fps || 30;
+      const idx = Math.min(
+        clip.lipSyncEnvelope.length - 1,
+        Math.max(0, Math.floor(exactT * fps))
+      );
+      return clip.lipSyncEnvelope[idx] || 'closed';
+    }
+
+    const fps = clip.fps || 30;
     const rate = clip.mode === 'browser-tts' ? 1.0 : clip.pitchRate || 1.0;
     const clipTime = localTime * rate;
-    if (clipTime >= 0 && clipTime <= (clip.duration || block.duration)) {
+    const clipDur = clip.duration || block.duration;
+    if (clipTime >= 0 && clipTime < clipDur - 0.04) {
       const idx = Math.min(
         clip.lipSyncEnvelope.length - 1,
         Math.max(0, Math.floor(clipTime * fps))
@@ -846,11 +964,29 @@ export function computeVisemeForBlock(block, localTime, globalTime) {
     return 'closed';
   }
 
-  const isSpeakingAction =
-    block.action === 'talk' || (block.dialogue && block.dialogue.trim().length > 0);
-  if (isSpeakingAction) {
-    const cycle = ['closed', 'slight', 'ah', 'ee', 'slight', 'oh', 'mm', 'ah', 'slight'];
-    const step = Math.floor(globalTime * 11) % cycle.length;
+  // 2. Unvoiced Dialogue Text -> Syllable-aware dynamic mouth cadence!
+  const text = (block.dialogue || '').trim();
+  if (text.length > 0) {
+    const words = text.split(/\s+/);
+    const blkDur = Math.max(0.5, Number(block.duration) || 3);
+    // Natural speech occupies ~85% of block or ~12 chars/sec so lips rest at end of sentence
+    const estSpeakDur = Math.min(blkDur * 0.92, Math.max(1.1, text.length / 12.5));
+    if (localTime > estSpeakDur) return 'closed';
+    const charPos = Math.min(text.length - 1, Math.floor((localTime / estSpeakDur) * text.length));
+    const ch = text[charPos].toLowerCase();
+    if (/\s|[,.?!।;:\-]/.test(ch)) return 'closed';
+    // Brief syllable pulse every ~0.13s so consecutive vowels articulate naturally
+    if (Math.floor(localTime * 15) % 4 === 0) return 'slight';
+    if (/[aআাঅ]/.test(ch)) return 'ah';
+    if (/[oouউঊুূওোঔৌw]/.test(ch)) return 'oh';
+    if (/[eiyইঈিীএেঐৈ]/.test(ch)) return 'ee';
+    if (/[mbpমবপফভ]/.test(ch)) return 'mm';
+    return words.length > 0 ? 'slight' : 'closed';
+  }
+
+  if (block.action === 'talk' || block.action === 'phone') {
+    const cycle = ['closed', 'mm', 'ah', 'slight', 'ee', 'closed', 'oh', 'ah', 'slight'];
+    const step = Math.floor(globalTime * 9.5) % cycle.length;
     return cycle[step];
   }
 
@@ -911,7 +1047,7 @@ export function evaluateActorAtTime(actor, currentTime) {
   const toY = activeBlock.toY ?? fromY;
 
   const isMoving =
-    (activeBlock.action === 'walk' || activeBlock.action === 'run') &&
+    MOVABLE_ACTIONS.has(activeBlock.action) &&
     (Math.abs(toX - fromX) > 2 || Math.abs(toY - fromY) > 2);
 
   const x = isMoving ? fromX + (toX - fromX) * progress : fromX;
@@ -924,10 +1060,18 @@ export function evaluateActorAtTime(actor, currentTime) {
 
   let expression = activeBlock.expression || 'auto';
   if (expression === 'auto') {
-    if (activeBlock.action === 'happy' || activeBlock.action === 'wave') expression = 'happy';
-    else if (activeBlock.action === 'angry') expression = 'angry';
-    else if (activeBlock.action === 'sad') expression = 'sad';
-    else expression = 'neutral';
+    const act = activeBlock.action;
+    if (act === 'happy' || act === 'wave' || act === 'dance' || act === 'laugh' || act === 'clap') {
+      expression = 'happy';
+    } else if (act === 'angry') {
+      expression = 'angry';
+    } else if (act === 'sad' || act === 'cry') {
+      expression = 'sad';
+    } else if (act === 'shocked') {
+      expression = 'surprised';
+    } else {
+      expression = 'neutral';
+    }
   }
 
   return {
@@ -951,12 +1095,12 @@ function drawOverlayMouthAt(ctx, mx, my, mScale, viseme, expression, isFemale) {
 }
 
 function renderCustomSpriteCharacter(ctx, actor, meta, evalState, globalTime, options = {}) {
-  const { isSelected = false, liveViseme = null } = options;
+  const { isSelected = false, liveViseme = null, syncOpts = {} } = options;
   const { x, y, action, expression, activeBlock, localTime, autoFlip } = evalState;
 
   const scale = actor.scale || meta?.defaultScale || 1.0;
   const isFemale = meta?.gender === 'female';
-  const viseme = liveViseme || computeVisemeForBlock(activeBlock, localTime, globalTime);
+  const viseme = liveViseme || computeVisemeForBlock(activeBlock, localTime, globalTime, syncOpts);
   const isOpenMouth =
     viseme === 'ah' || viseme === 'oh' || viseme === 'ee' || viseme === 'slight';
 
@@ -965,7 +1109,7 @@ function renderCustomSpriteCharacter(ctx, actor, meta, evalState, globalTime, op
     isOpenMouth && meta?.talkImageUrl ? meta.talkImageUrl : meta?.imageUrl;
   const imgEntry = getCachedCharacterImage(activeUrl);
 
-  // Expressive 2.5D Puppet Squash, Stretch, Stride Bounce & Sway
+  // Expressive 2.5D Puppet Squash, Stretch, Stride Bounce & Sway for all 22 actions
   let bobY = Math.sin(globalTime * 2.8) * 1.4;
   let swayX = 0;
   let tilt = Math.sin(globalTime * 1.9) * 0.018;
@@ -985,13 +1129,42 @@ function renderCustomSpriteCharacter(ctx, actor, meta, evalState, globalTime, op
     tilt = 0.13 + Math.sin(r) * 0.06;
     squashX = 1 - Math.abs(Math.sin(r)) * 0.035;
     stretchY = 1 + Math.abs(Math.sin(r)) * 0.045;
-  } else if (action === 'talk') {
+  } else if (action === 'jump') {
+    const j = Math.abs(Math.sin(globalTime * 5.2));
+    bobY = -j * 36;
+    stretchY = 1 + j * 0.07;
+    squashX = 1 - j * 0.04;
+  } else if (action === 'dance') {
+    const d = globalTime * 8.5;
+    bobY = -Math.abs(Math.sin(d)) * 11;
+    swayX = Math.cos(d * 0.5) * 9;
+    tilt = Math.sin(d * 0.5) * 0.14;
+  } else if (action === 'laugh') {
+    bobY = -Math.abs(Math.sin(globalTime * 16)) * 6;
+    tilt = -0.06 + Math.sin(globalTime * 16) * 0.03;
+  } else if (action === 'cry') {
+    bobY = Math.abs(Math.sin(globalTime * 10)) * 2.5;
+    tilt = 0.09;
+    stretchY = 0.96;
+  } else if (action === 'sneak') {
+    const sn = globalTime * 5.5;
+    sitOffsetY = 8;
+    bobY = -Math.abs(Math.sin(sn)) * 4;
+    tilt = 0.14;
+  } else if (action === 'shocked') {
+    bobY = -6;
+    tilt = -0.1;
+    stretchY = 1.05;
+  } else if (action === 'sleep') {
+    tilt = 0.08 + Math.sin(globalTime * 1.4) * 0.03;
+    stretchY = 1 + Math.sin(globalTime * 1.4) * 0.02;
+  } else if (action === 'talk' || action === 'phone') {
     const g = globalTime * 5.2;
     tilt = Math.sin(g) * 0.035;
     const talkPulse = isOpenMouth ? 0.022 : 0;
     stretchY = 1 + talkPulse;
     squashX = 1 - talkPulse * 0.5;
-  } else if (action === 'wave' || action === 'teach') {
+  } else if (action === 'wave' || action === 'teach' || action === 'clap' || action === 'salute') {
     tilt = Math.sin(globalTime * 6.0) * 0.065;
     bobY = -Math.abs(Math.sin(globalTime * 6.0)) * 3.5;
   } else if (action === 'happy') {
@@ -1089,7 +1262,7 @@ export function renderCharacter(ctx, actor, charMeta, evalState, globalTime, opt
   }
   charMeta = effectiveMeta;
 
-  const { isSelected = false, liveViseme = null } = options;
+  const { isSelected = false, liveViseme = null, syncOpts = {} } = options;
   const { x, y, action, expression, activeBlock, localTime, autoFlip } = evalState;
 
   const colors = {
@@ -1106,9 +1279,13 @@ export function renderCharacter(ctx, actor, charMeta, evalState, globalTime, opt
   let sleeveType = 'short';
   let shoeType = 'formal';
   let pantsType = 'trousers';
-  if (outfit === 'formal') {
+  if (outfit === 'formal' || outfit === 'doctor-coat' || outfit === 'police') {
     sleeveType = 'full';
     shoeType = 'formal';
+  } else if (outfit === 'panjabi-pajama') {
+    sleeveType = 'full';
+    shoeType = 'sandals';
+    pantsType = 'salwar';
   } else if (outfit === 'casual') {
     sleeveType = 'short';
     shoeType = 'sneakers';
@@ -1131,8 +1308,9 @@ export function renderCharacter(ctx, actor, charMeta, evalState, globalTime, opt
     pantsType = 'salwar';
   }
 
-  // Smooth Procedural Animation Angles
+  // Smooth Procedural Animation Angles across all 22 Movements
   let bodyBob = Math.sin(globalTime * 2.8) * 1.3;
+  let bodyShiftX = 0;
   let torsoLean = 0;
   let headTilt = Math.sin(globalTime * 1.9) * 0.025;
 
@@ -1141,6 +1319,7 @@ export function renderCharacter(ctx, actor, charMeta, evalState, globalTime, opt
   let fLeg1 = 0.04, fLeg2 = 0;
   let bLeg1 = -0.04, bLeg2 = 0;
   let hipOffsetY = 0;
+  let heldItem = null;
 
   if (action === 'walk') {
     const w = globalTime * 8.2;
@@ -1166,6 +1345,123 @@ export function renderCharacter(ctx, actor, charMeta, evalState, globalTime, opt
     fArm2 = -0.98;
     bArm1 = Math.sin(r) * 0.78;
     bArm2 = -0.98;
+  } else if (action === 'sneak') {
+    const sn = globalTime * 5.6;
+    hipOffsetY = 8;
+    bodyBob = Math.abs(Math.sin(sn)) * -2.8;
+    torsoLean = 0.24;
+    headTilt = -0.08;
+    fLeg1 = -0.25 + Math.sin(sn) * 0.42;
+    fLeg2 = 0.45 + Math.max(0, -Math.cos(sn) * 0.35);
+    bLeg1 = -0.25 - Math.sin(sn) * 0.42;
+    bLeg2 = 0.45 + Math.max(0, Math.cos(sn) * 0.35);
+    fArm1 = -0.65 + Math.sin(sn) * 0.15;
+    fArm2 = -1.1;
+    bArm1 = -0.5 - Math.sin(sn) * 0.15;
+    bArm2 = -1.0;
+  } else if (action === 'jump') {
+    const phase = (globalTime * 4.8) % Math.PI;
+    const air = Math.sin(phase);
+    bodyBob = -air * 36;
+    torsoLean = air > 0.3 ? -0.05 : 0.12;
+    fLeg1 = -air * 0.55;
+    fLeg2 = air * 0.85;
+    bLeg1 = -air * 0.42;
+    bLeg2 = air * 0.78;
+    fArm1 = -0.4 - air * 2.0;
+    fArm2 = -0.25;
+    bArm1 = -0.3 - air * 1.9;
+    bArm2 = -0.25;
+  } else if (action === 'dance') {
+    const d = globalTime * 8.4;
+    bodyBob = -Math.abs(Math.sin(d)) * 8.5;
+    bodyShiftX = Math.cos(d * 0.5) * 6;
+    torsoLean = Math.sin(d * 0.5) * 0.14;
+    headTilt = -Math.sin(d * 0.5) * 0.12;
+    fLeg1 = Math.sin(d) * 0.38 - 0.12;
+    fLeg2 = Math.abs(Math.sin(d)) * 0.48;
+    bLeg1 = -Math.sin(d) * 0.38 - 0.12;
+    bLeg2 = Math.abs(Math.cos(d)) * 0.48;
+    fArm1 = -2.1 + Math.sin(d) * 0.55;
+    fArm2 = -0.55 + Math.cos(d) * 0.35;
+    bArm1 = -1.9 - Math.sin(d) * 0.55;
+    bArm2 = -0.55 - Math.cos(d) * 0.35;
+  } else if (action === 'laugh') {
+    const lf = globalTime * 15;
+    bodyBob = -Math.abs(Math.sin(lf)) * 3.8;
+    torsoLean = -0.1;
+    headTilt = -0.18 + Math.sin(lf) * 0.05;
+    fArm1 = -0.35;
+    fArm2 = -1.35; // holding belly laughing
+    bArm1 = -0.25;
+    bArm2 = -1.1;
+  } else if (action === 'cry') {
+    const sob = Math.sin(globalTime * 12) * 1.6;
+    bodyBob = Math.abs(sob);
+    torsoLean = 0.15;
+    headTilt = 0.22;
+    fArm1 = -1.42 + sob * 0.04;
+    fArm2 = -1.32; // wiping tears near eye
+    bArm1 = 0.22;
+    bArm2 = -0.18;
+  } else if (action === 'phone') {
+    heldItem = 'phone';
+    fArm1 = -1.48;
+    fArm2 = -1.38; // phone held steady at ear
+    bArm1 = -0.32 + Math.sin(globalTime * 4.5) * 0.16;
+    bArm2 = -0.72 + Math.cos(globalTime * 4.5) * 0.14;
+    headTilt = 0.05 + Math.sin(globalTime * 3.2) * 0.04;
+  } else if (action === 'drink-tea') {
+    heldItem = 'teacup';
+    // Periodic sipping cycle: raise cup to lips, pause to sip, lower gently
+    const cycle = (Math.sin(globalTime * 1.9) + 1) * 0.5; // 0..1
+    const sip = Math.pow(cycle, 1.5);
+    fArm1 = -0.52 - sip * 0.86;
+    fArm2 = -0.88 - sip * 0.52;
+    headTilt = sip * 0.09;
+    bArm1 = 0.12;
+    bArm2 = -0.25;
+  } else if (action === 'clap') {
+    const cl = Math.abs(Math.sin(globalTime * 10.5));
+    fArm1 = -0.88 - cl * 0.16;
+    fArm2 = -1.05 + cl * 0.26;
+    bArm1 = -0.82 - cl * 0.16;
+    bArm2 = -0.98 + cl * 0.26;
+    headTilt = Math.sin(globalTime * 5) * 0.06;
+  } else if (action === 'think') {
+    torsoLean = -0.03;
+    headTilt = -0.09 + Math.sin(globalTime * 2) * 0.03;
+    fArm1 = -1.22;
+    fArm2 = -1.42; // hand resting on chin
+    bArm1 = 0.2;
+    bArm2 = -1.15;
+  } else if (action === 'salute') {
+    torsoLean = 0.05;
+    headTilt = 0.09;
+    fArm1 = -1.68;
+    fArm2 = -1.45; // crisp salam/salute to forehead
+    bArm1 = 0.1;
+    bArm2 = -0.08;
+  } else if (action === 'shocked') {
+    const sh = Math.sin(globalTime * 22) * 0.04;
+    bodyBob = -4;
+    torsoLean = -0.14;
+    headTilt = -0.12;
+    fArm1 = -1.85 + sh;
+    fArm2 = -0.45;
+    bArm1 = -1.7 - sh;
+    bArm2 = -0.45;
+    fLeg1 = -0.12;
+    bLeg1 = 0.12;
+  } else if (action === 'sleep') {
+    const br = Math.sin(globalTime * 1.5);
+    bodyBob = br * 1.8;
+    torsoLean = 0.11;
+    headTilt = 0.26 + br * 0.04;
+    fArm1 = 0.18;
+    fArm2 = -0.12;
+    bArm1 = 0.14;
+    bArm2 = -0.1;
   } else if (action === 'wave') {
     fArm1 = -2.28;
     fArm2 = Math.sin(globalTime * 9.5) * 0.42 - 0.18;
@@ -1214,10 +1510,10 @@ export function renderCharacter(ctx, actor, charMeta, evalState, globalTime, opt
     bArm2 = 0.05;
   }
 
-  const viseme = liveViseme || computeVisemeForBlock(activeBlock, localTime, globalTime);
+  const viseme = liveViseme || computeVisemeForBlock(activeBlock, localTime, globalTime, syncOpts);
 
   ctx.save();
-  ctx.translate(x, y);
+  ctx.translate(x + bodyShiftX, y);
 
   // Soft Gradient Contact Ground Shadow
   const shadowGrad = ctx.createRadialGradient(0, 4, 4, 0, 4, 32 * scale);
@@ -1474,6 +1770,89 @@ export function renderCharacter(ctx, actor, charMeta, evalState, globalTime, opt
     ctx.fillRect(-14.4, -2, 28.8, 3.6);
     ctx.fillStyle = '#eab308';
     ctx.fillRect(-1, -2, 4, 3.6);
+  } else if (outfit === 'doctor-coat') {
+    // Inner scrub/shirt color V-panel + Long White Medical Lab Coat + Stethoscope!
+    ctx.fillStyle = colors.accent || '#0284c7';
+    ctx.beginPath();
+    ctx.moveTo(-7, -50);
+    ctx.lineTo(8, -50);
+    ctx.lineTo(1, -18);
+    ctx.closePath();
+    ctx.fill();
+
+    // Long Coat Lower Skirt
+    ctx.fillStyle = torsoGrad;
+    ctx.beginPath();
+    ctx.moveTo(-14.5, 0);
+    ctx.lineTo(14.5, 0);
+    ctx.lineTo(16.5, 22);
+    ctx.lineTo(-16.5, 22);
+    ctx.closePath();
+    ctx.fill();
+
+    // Coat center opening & red cross pocket badge
+    ctx.strokeStyle = '#cbd5e1';
+    ctx.lineWidth = 1.3;
+    ctx.beginPath();
+    ctx.moveTo(1, -20);
+    ctx.lineTo(1, 22);
+    ctx.stroke();
+
+    ctx.fillStyle = '#ef4444';
+    ctx.fillRect(6, -37, 6, 2);
+    ctx.fillRect(8, -39, 2, 6);
+
+    // Stethoscope draped around neck
+    if (charMeta?.accessory === 'stethoscope') {
+      ctx.strokeStyle = '#334155';
+      ctx.lineWidth = 2.2;
+      ctx.beginPath();
+      ctx.moveTo(-8, -50);
+      ctx.quadraticCurveTo(-11, -32, -7, -25);
+      ctx.moveTo(8, -50);
+      ctx.quadraticCurveTo(11, -32, 8, -24);
+      ctx.stroke();
+      ctx.fillStyle = '#94a3b8';
+      ctx.beginPath();
+      ctx.arc(8, -23, 3.2, 0, Math.PI * 2);
+      ctx.fill();
+    }
+  } else if (outfit === 'police') {
+    // Police Uniform Epaulettes, Golden Badge, Placket & Belt
+    ctx.fillStyle = colors.accent || '#eab308';
+    ctx.fillRect(-15.5, -50, 7, 3);
+    ctx.fillRect(8.5, -50, 7, 3);
+    // Chest Star Badge & Name Tag
+    ctx.beginPath();
+    ctx.arc(8, -37, 3.2, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.fillStyle = '#f8fafc';
+    ctx.fillRect(-11, -37, 7, 2.5);
+    // Leather Duty Belt
+    ctx.fillStyle = '#090d16';
+    ctx.fillRect(-14.6, -2.5, 29.2, 4.2);
+    ctx.fillStyle = '#facc15';
+    ctx.fillRect(-1.5, -2.5, 4.5, 4.2);
+  } else if (outfit === 'panjabi-pajama') {
+    // Traditional Long Embroidered Bangladeshi Panjabi / Sherwani
+    ctx.fillStyle = torsoGrad;
+    ctx.beginPath();
+    ctx.moveTo(-14.5, 0);
+    ctx.lineTo(14.5, 0);
+    ctx.lineTo(16.5, 24);
+    ctx.lineTo(-16.5, 24);
+    ctx.closePath();
+    ctx.fill();
+
+    // Embroidered Mandarin Collar & Chest Placket
+    ctx.strokeStyle = colors.accent || '#facc15';
+    ctx.lineWidth = 2.2;
+    ctx.beginPath();
+    ctx.moveTo(1.5, -49);
+    ctx.lineTo(1.5, -24);
+    ctx.stroke();
+    ctx.fillStyle = colors.accent || '#facc15';
+    ctx.fillRect(-16.5, 21.5, 33, 2.5);
   } else if (outfit === 'uniform-boy') {
     // School collar, tie & pocket badge
     ctx.fillStyle = colors.accent || '#ef4444';
@@ -1595,7 +1974,18 @@ export function renderCharacter(ctx, actor, charMeta, evalState, globalTime, opt
     ctx.arc(-15.2, 1, 2.0, -1.2, 1.4);
     ctx.stroke();
 
-    // Anatomically Sculpted 3/4 Human Face Silhouette (Cranium + Cheekbone + Chin)
+    // Anatomically Sculpted 3/4 Human Face Silhouette + Dynamic Jaw Drop on Vowels!
+    const jawDrop =
+      viseme === 'ah'
+        ? 2.8
+        : viseme === 'oh'
+        ? 2.2
+        : viseme === 'ee'
+        ? 1.1
+        : viseme === 'slight'
+        ? 0.9
+        : 0;
+
     const faceGrad = ctx.createRadialGradient(4, -5, 3, 0, 0, 23);
     faceGrad.addColorStop(0, shadeColor(skinBase, 9));
     faceGrad.addColorStop(0.75, skinBase);
@@ -1608,13 +1998,13 @@ export function renderCharacter(ctx, actor, charMeta, evalState, globalTime, opt
     ctx.moveTo(-16.5, -4);
     // Forehead & cranium
     ctx.bezierCurveTo(-18, -24, 15, -25, 16.8, -6);
-    // 3/4 Cheekbone & soft jaw taper
+    // 3/4 Cheekbone & soft jaw taper (moves naturally with speech!)
     if (isFemale) {
-      ctx.bezierCurveTo(18.2, 4, 14.5, 16.5, 4.5, 19.2);
-      ctx.bezierCurveTo(-6.5, 19.5, -15.5, 11, -16.5, -4);
+      ctx.bezierCurveTo(18.2, 4, 14.5, 16.5 + jawDrop * 0.8, 4.5, 19.2 + jawDrop);
+      ctx.bezierCurveTo(-6.5, 19.5 + jawDrop * 0.7, -15.5, 11, -16.5, -4);
     } else {
-      ctx.bezierCurveTo(18.5, 5, 15.8, 17.5, 5.2, 19.8);
-      ctx.bezierCurveTo(-6.8, 20.0, -16.0, 12, -16.5, -4);
+      ctx.bezierCurveTo(18.5, 5, 15.8, 17.5 + jawDrop * 0.8, 5.2, 19.8 + jawDrop);
+      ctx.bezierCurveTo(-6.8, 20.0 + jawDrop * 0.7, -16.0, 12, -16.5, -4);
     }
     ctx.closePath();
     ctx.fill();
@@ -1637,15 +2027,32 @@ export function renderCharacter(ctx, actor, charMeta, evalState, globalTime, opt
     ctx.quadraticCurveTo(10.0, 5.8, 7.6, 5.2);
     ctx.stroke();
 
-    // Realistic Almond Eyes + Glossy Catchlights + Eyebrows
-    const isBlinking = (globalTime * 10) % 39 < 1.3;
+    // Realistic Almond Eyes + Glossy Catchlights + Eyebrows (Closed when sleeping!)
+    const isBlinking = action === 'sleep' || (globalTime * 10) % 39 < 1.3;
     drawRealisticEyes(ctx, isBlinking, expression, isFemale, colors.hair);
 
-    // Realistic Lip-Sync Mouth!
-    drawRealisticMouthViseme(ctx, viseme, expression, isFemale);
+    // Falling Teardrops when Crying!
+    if (action === 'cry') {
+      const tearY = (globalTime * 22) % 14;
+      ctx.fillStyle = '#38bdf8';
+      ctx.beginPath();
+      ctx.arc(2.5, 2 + tearY, 1.8, 0, Math.PI * 2);
+      ctx.arc(14.0, 2 + ((tearY + 7) % 14), 1.6, 0, Math.PI * 2);
+      ctx.fill();
+    }
 
-    // Elder subtle smile lines for Karim Chacha / Rahima Dadi
-    if (charMeta?.id === 'karim-chacha' || charMeta?.id === 'dadi') {
+    // Realistic Lip-Sync Mouth (shifts slightly with jawDrop!)
+    ctx.save();
+    ctx.translate(0, jawDrop * 0.45);
+    drawRealisticMouthViseme(ctx, viseme, expression, isFemale);
+    ctx.restore();
+
+    // Elder subtle smile lines for Karim Chacha / Rahima Dadi / Abdul Dada
+    if (
+      charMeta?.id === 'karim-chacha' ||
+      charMeta?.id === 'dadi' ||
+      charMeta?.id === 'abdul-dada'
+    ) {
       ctx.strokeStyle = 'rgba(120, 53, 15, 0.28)';
       ctx.lineWidth = 0.9;
       ctx.beginPath();
@@ -1656,11 +2063,41 @@ export function renderCharacter(ctx, actor, charMeta, evalState, globalTime, opt
 
     // Front Hair Strands, Beard, Cap, Bindi, Earrings & Glasses
     drawFrontHairAndAccessories(ctx, charMeta, colors);
+
+    // Expressive Head Floating FX for Sleep (Zzz), Think (?), Shocked (!)
+    if (action === 'sleep') {
+      const zOff = (globalTime * 14) % 18;
+      ctx.fillStyle = '#7dd3fc';
+      ctx.font = 'bold 11px Inter, sans-serif';
+      ctx.fillText('z', 18, -14 - zOff * 0.5);
+      ctx.font = 'bold 14px Inter, sans-serif';
+      ctx.fillText('Z', 26, -24 - zOff * 0.7);
+    } else if (action === 'think') {
+      const bobT = Math.sin(globalTime * 3) * 2.5;
+      ctx.fillStyle = 'rgba(255,255,255,0.92)';
+      ctx.beginPath();
+      ctx.arc(24, -22 + bobT, 3, 0, Math.PI * 2);
+      ctx.arc(33, -33 + bobT, 10, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.fillStyle = '#0284c7';
+      ctx.font = 'bold 12px Inter, sans-serif';
+      ctx.textAlign = 'center';
+      ctx.fillText('?', 33, -29 + bobT);
+    } else if (action === 'shocked') {
+      ctx.strokeStyle = '#facc15';
+      ctx.lineWidth = 2.2;
+      [[-20, -26, -26, -34], [0, -30, 0, -40], [20, -26, 26, -34]].forEach(([x1, y1, x2, y2]) => {
+        ctx.beginPath();
+        ctx.moveTo(x1, y1);
+        ctx.lineTo(x2, y2);
+        ctx.stroke();
+      });
+    }
   }
 
   ctx.restore(); // end head
 
-  // 7. Front Arm (Foreground layer with full anatomical hand & sleeve)
+  // 7. Front Arm (Foreground layer with full anatomical hand, sleeve & held props!)
   drawSculptedArm(ctx, 5, -45, fArm1, fArm2, {
     sleeveType,
     sleeveColor: colors.top,
@@ -1671,7 +2108,21 @@ export function renderCharacter(ctx, actor, charMeta, evalState, globalTime, opt
     hasBangles,
     hasWatch,
     isBack: false,
+    heldItem,
+    globalTime,
   });
+
+  // Clap Spark Lines when hands meet
+  if (action === 'clap' && Math.abs(Math.sin(globalTime * 10.5)) < 0.35) {
+    ctx.strokeStyle = '#fde047';
+    ctx.lineWidth = 1.8;
+    [[24, -24, 30, -28], [25, -18, 32, -18], [24, -12, 30, -8]].forEach(([x1, y1, x2, y2]) => {
+      ctx.beginPath();
+      ctx.moveTo(x1, y1);
+      ctx.lineTo(x2, y2);
+      ctx.stroke();
+    });
+  }
 
   ctx.restore(); // end torso
   ctx.restore(); // end actor transform

@@ -6,6 +6,9 @@ import { renderCharacter, subscribeCharacterImageLoad } from '../engine/characte
 const OUTFIT_CHOICES = [
   { id: 'casual', label: 'Casual T-Shirt & Jeans' },
   { id: 'formal', label: 'Formal Suit & Tie' },
+  { id: 'panjabi-pajama', label: 'Panjabi & Pajama' },
+  { id: 'doctor-coat', label: 'Doctor Coat & Stethoscope' },
+  { id: 'police', label: 'Police Officer Uniform' },
   { id: 'lungi-fatua', label: 'Gramer Fatua & Lungi' },
   { id: 'saree', label: 'Traditional Saree' },
   { id: 'kameez', label: 'Salwar Kameez' },

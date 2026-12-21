@@ -2027,6 +2027,866 @@ function renderHaorBridge(ctx, scene, timeOfDay, t, cfg) {
   }
 }
 
+// ---------------------------------------------------------------------------
+// 19. Sylhet Cha Bagan (Terraced Tea Garden)
+// ---------------------------------------------------------------------------
+function renderTeaGarden(ctx, scene, timeOfDay, t, cfg) {
+  drawSky(ctx, scene.skyPalette, timeOfDay, t);
+  drawClouds(ctx, timeOfDay, t, cfg.cloudSpeed);
+  drawBirds(ctx, timeOfDay, t, cfg.showWildlife);
+
+  // Distant blue-green misty Meghalaya/Sylhet hills
+  ctx.fillStyle = timeOfDay === 'night' ? '#064e3b' : '#6ee7b7';
+  ctx.beginPath();
+  ctx.moveTo(0, 290);
+  ctx.quadraticCurveTo(220, 175, 480, 260);
+  ctx.quadraticCurveTo(730, 165, STAGE_WIDTH, 270);
+  ctx.lineTo(STAGE_WIDTH, 420);
+  ctx.lineTo(0, 420);
+  ctx.fill();
+
+  // Rolling terraced emerald tea hills with curved contour rows
+  const hillLayers = [
+    { y: 310, h: 110, c1: '#15803d', c2: '#166534' },
+    { y: 355, h: 105, c1: '#16a34a', c2: '#15803d' },
+  ];
+  hillLayers.forEach((hl, idx) => {
+    ctx.fillStyle = timeOfDay === 'night' ? '#065f46' : hl.c1;
+    ctx.beginPath();
+    ctx.moveTo(0, hl.y);
+    ctx.quadraticCurveTo(250, hl.y - 45 + idx * 14, 520, hl.y + 8);
+    ctx.quadraticCurveTo(760, hl.y - 38, STAGE_WIDTH, hl.y + 10);
+    ctx.lineTo(STAGE_WIDTH, 460);
+    ctx.lineTo(0, 460);
+    ctx.fill();
+
+    // Tea bush terrace contour stripes
+    ctx.strokeStyle = timeOfDay === 'night' ? '#047857' : hl.c2;
+    ctx.lineWidth = 4;
+    for (let r = 14; r < 68; r += 16) {
+      ctx.beginPath();
+      ctx.moveTo(0, hl.y + r);
+      ctx.quadraticCurveTo(250, hl.y - 40 + r + idx * 12, 520, hl.y + 8 + r);
+      ctx.quadraticCurveTo(760, hl.y - 34 + r, STAGE_WIDTH, hl.y + 10 + r);
+      ctx.stroke();
+    }
+  });
+
+  // Tall slender tea-garden shade trees (Koroi / Siris)
+  if (cfg.extraDetails !== false) {
+    [140, 470, 810].forEach((tx, idx) => {
+      const sway = Math.sin(t * 1.6 + idx) * 4;
+      ctx.strokeStyle = '#78350f';
+      ctx.lineWidth = 7;
+      ctx.beginPath();
+      ctx.moveTo(tx, 395);
+      ctx.quadraticCurveTo(tx + 4, 310, tx + sway * 0.4, 240);
+      ctx.stroke();
+
+      ctx.fillStyle = timeOfDay === 'night' ? '#064e3b' : '#14532d';
+      ctx.beginPath();
+      ctx.ellipse(tx - 24 + sway, 246, 38, 13, -0.1, 0, Math.PI * 2);
+      ctx.ellipse(tx + 24 + sway, 238, 42, 14, 0.1, 0, Math.PI * 2);
+      ctx.ellipse(tx + sway, 226, 46, 15, 0, 0, Math.PI * 2);
+      ctx.fill();
+    });
+  }
+
+  // Reddish-brown tea estate trail ground
+  const gGrad = ctx.createLinearGradient(0, 412, 0, STAGE_HEIGHT);
+  gGrad.addColorStop(0, timeOfDay === 'night' ? '#1e293b' : '#b45309');
+  gGrad.addColorStop(0.35, timeOfDay === 'night' ? '#0f172a' : '#d97706');
+  gGrad.addColorStop(1, timeOfDay === 'night' ? '#090d16' : '#92400e');
+  ctx.fillStyle = gGrad;
+  ctx.fillRect(0, 415, STAGE_WIDTH, 125);
+
+  drawButterflies(ctx, t, cfg.showWildlife);
+  drawWoodenSignpost(ctx, 118, 418, cfg.customSignText || 'সিলেট চা বাগান');
+}
+
+// ---------------------------------------------------------------------------
+// 20. Launch Ghat (Sadarghat River Terminal & Double-Decker Launch)
+// ---------------------------------------------------------------------------
+function renderLaunchGhat(ctx, scene, timeOfDay, t, cfg) {
+  drawSky(ctx, scene.skyPalette, timeOfDay, t);
+  drawClouds(ctx, timeOfDay, t, cfg.cloudSpeed);
+  drawBirds(ctx, timeOfDay, t, cfg.showWildlife);
+
+  // Far river skyline
+  ctx.fillStyle = timeOfDay === 'night' ? '#0f172a' : '#64748b';
+  ctx.fillRect(0, 238, STAGE_WIDTH, 18);
+
+  // Wide Buriganga / Meghna River Water
+  const wGrad = ctx.createLinearGradient(0, 250, 0, 425);
+  wGrad.addColorStop(0, timeOfDay === 'night' ? '#0c4a6e' : '#0284c7');
+  wGrad.addColorStop(1, timeOfDay === 'night' ? '#082f49' : '#0369a1');
+  ctx.fillStyle = wGrad;
+  ctx.fillRect(0, 250, STAGE_WIDTH, 175);
+
+  // Animated water ripples
+  ctx.strokeStyle = 'rgba(224, 242, 254, 0.35)';
+  ctx.lineWidth = 2;
+  for (let i = 0; i < 14; i++) {
+    const wx = ((i * 95 + t * 26) % (STAGE_WIDTH + 80)) - 40;
+    const wy = 272 + (i % 5) * 26;
+    ctx.beginPath();
+    ctx.moveTo(wx, wy);
+    ctx.lineTo(wx + 42, wy);
+    ctx.stroke();
+  }
+
+  // Iconic Bangladeshi Double-Decker White/Green/Red Passenger Launch gently bobbing
+  const bob = Math.sin(t * 2.1) * 3.5;
+  ctx.save();
+  ctx.translate(545, 358 + bob);
+
+  // Hull
+  ctx.fillStyle = '#0f766e';
+  ctx.beginPath();
+  ctx.moveTo(-250, 10);
+  ctx.lineTo(235, 10);
+  ctx.lineTo(205, 46);
+  ctx.lineTo(-235, 46);
+  ctx.closePath();
+  ctx.fill();
+  ctx.fillStyle = '#dc2626';
+  ctx.fillRect(-238, 34, 450, 9);
+
+  // Deck 1 & Deck 2 white cabins
+  ctx.fillStyle = '#f8fafc';
+  ctx.fillRect(-220, -34, 415, 44);
+  ctx.fillRect(-195, -74, 365, 40);
+  // Wheelhouse bridge
+  ctx.fillRect(95, -104, 72, 30);
+  ctx.fillStyle = timeOfDay === 'night' ? '#fde047' : '#38bdf8';
+  ctx.fillRect(108, -97, 50, 14);
+
+  // Cabin windows (glowing warm at night!)
+  for (let wx = -200; wx < 170; wx += 30) {
+    ctx.fillStyle = timeOfDay === 'night' ? '#fef08a' : '#0ea5e9';
+    ctx.fillRect(wx, -22, 18, 15);
+    if (wx > -180 && wx < 155) {
+      ctx.fillRect(wx, -62, 18, 14);
+    }
+  }
+
+  // Launch Name Banner
+  ctx.fillStyle = '#1e3a8a';
+  ctx.fillRect(-85, -88, 170, 18);
+  ctx.fillStyle = '#fef08a';
+  ctx.font = 'bold 11px "Hind Siliguri", Inter, sans-serif';
+  ctx.textAlign = 'center';
+  ctx.fillText(cfg.customSignText || 'এম.ভি. সুন্দরবন এক্সপ্রেস', 0, -75);
+
+  // Lifebuoys along railing
+  [-150, -50, 50].forEach((bx) => {
+    ctx.strokeStyle = '#f97316';
+    ctx.lineWidth = 4;
+    ctx.beginPath();
+    ctx.arc(bx, -34, 7, 0, Math.PI * 2);
+    ctx.stroke();
+  });
+  ctx.restore();
+
+  // Yellow & Steel Terminal Pontoon Jetty Platform (Foreground Stage Floor)
+  ctx.fillStyle = '#ca8a04';
+  ctx.fillRect(0, 412, STAGE_WIDTH, 14);
+  ctx.fillStyle = '#334155';
+  ctx.fillRect(0, 426, STAGE_WIDTH, 114);
+
+  // Pontoon safety bollards
+  if (cfg.extraDetails !== false) {
+    [90, 290, 690, 880].forEach((bx) => {
+      ctx.fillStyle = '#eab308';
+      ctx.fillRect(bx - 10, 400, 20, 18);
+      ctx.fillRect(bx - 14, 396, 28, 6);
+    });
+  }
+}
+
+// ---------------------------------------------------------------------------
+// 21. Boishakhi / Eid Mela (Festive Fairground & Spinning Nagordola)
+// ---------------------------------------------------------------------------
+function renderEidMela(ctx, scene, timeOfDay, t, cfg) {
+  drawSky(ctx, scene.skyPalette, timeOfDay, t);
+  drawClouds(ctx, timeOfDay, t, cfg.cloudSpeed);
+
+  // Spinning Traditional Nagordola (Ferris Wheel)
+  const cx = 715;
+  const cy = 248;
+  const radius = 104;
+  ctx.save();
+  // A-frame support stand
+  ctx.strokeStyle = '#991b1b';
+  ctx.lineWidth = 7;
+  ctx.beginPath();
+  ctx.moveTo(cx - 72, 415);
+  ctx.lineTo(cx, cy);
+  ctx.lineTo(cx + 72, 415);
+  ctx.stroke();
+
+  // Rotating wheel & spokes
+  ctx.strokeStyle = '#f59e0b';
+  ctx.lineWidth = 4;
+  ctx.beginPath();
+  ctx.arc(cx, cy, radius, 0, Math.PI * 2);
+  ctx.stroke();
+
+  const gondolas = 8;
+  const cols = ['#ef4444', '#0ea5e9', '#22c55e', '#a855f7'];
+  for (let i = 0; i < gondolas; i++) {
+    const ang = t * 0.65 + (i * Math.PI * 2) / gondolas;
+    const gx = cx + Math.cos(ang) * radius;
+    const gy = cy + Math.sin(ang) * radius;
+    ctx.strokeStyle = '#fbbf24';
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    ctx.moveTo(cx, cy);
+    ctx.lineTo(gx, gy);
+    ctx.stroke();
+
+    // Upright hanging passenger basket
+    ctx.fillStyle = cols[i % cols.length];
+    ctx.beginPath();
+    ctx.roundRect(gx - 13, gy + 2, 26, 18, 4);
+    ctx.fill();
+  }
+  ctx.restore();
+
+  // Festive Mela Toy & Sweet Stall on Left
+  ctx.fillStyle = '#fef3c7';
+  ctx.fillRect(70, 295, 220, 120);
+  // Striped canopy awning
+  for (let i = 0; i < 8; i++) {
+    ctx.fillStyle = i % 2 === 0 ? '#e11d48' : '#facc15';
+    ctx.fillRect(62 + i * 29.5, 265, 30, 32);
+  }
+  // Stall counter & colorful jars/masks
+  ctx.fillStyle = '#b45309';
+  ctx.fillRect(70, 355, 220, 60);
+  [105, 150, 195, 245].forEach((jx, idx) => {
+    ctx.fillStyle = cols[idx % cols.length];
+    ctx.beginPath();
+    ctx.arc(jx, 336, 13, 0, Math.PI * 2);
+    ctx.fill();
+  });
+
+  // Overhead Festive Bunting Flags & Welcome Gate Banner
+  ctx.strokeStyle = '#78350f';
+  ctx.lineWidth = 2;
+  ctx.beginPath();
+  ctx.moveTo(0, 155);
+  ctx.quadraticCurveTo(480, 205, STAGE_WIDTH, 148);
+  ctx.stroke();
+  for (let fx = 35; fx < STAGE_WIDTH; fx += 44) {
+    const fy = 155 + Math.sin((fx / STAGE_WIDTH) * Math.PI) * 24;
+    ctx.fillStyle = cols[(fx / 44) % cols.length | 0];
+    ctx.beginPath();
+    ctx.moveTo(fx, fy);
+    ctx.lineTo(fx + 18, fy + 2);
+    ctx.lineTo(fx + 9, fy + 22);
+    ctx.closePath();
+    ctx.fill();
+  }
+
+  // Banner Board
+  ctx.fillStyle = '#be123c';
+  ctx.strokeStyle = '#facc15';
+  ctx.lineWidth = 3;
+  ctx.beginPath();
+  ctx.roundRect(355, 260, 225, 40, 8);
+  ctx.fill();
+  ctx.stroke();
+  ctx.fillStyle = '#fef08a';
+  ctx.font = 'bold 15px "Hind Siliguri", Inter, sans-serif';
+  ctx.textAlign = 'center';
+  ctx.fillText(cfg.customSignText || 'শুভ বৈশাখী ও আনন্দ মেলা', 467, 285);
+
+  // Fairground Field
+  ctx.fillStyle = timeOfDay === 'night' ? '#1e293b' : '#d97706';
+  ctx.fillRect(0, 412, STAGE_WIDTH, 128);
+  ctx.fillStyle = timeOfDay === 'night' ? '#064e3b' : '#65a30d';
+  ctx.fillRect(0, 406, STAGE_WIDTH, 10);
+}
+
+// ---------------------------------------------------------------------------
+// 22. Purano Dhaka / Rickshaw Goli (Heritage Street & Biryani Signboard)
+// ---------------------------------------------------------------------------
+function renderRickshawStreet(ctx, scene, timeOfDay, t, cfg) {
+  drawSky(ctx, scene.skyPalette, timeOfDay, t);
+
+  // Heritage Old Dhaka Buildings with Arched Windows & Balconies
+  const buildings = [
+    { x: 0, y: 120, w: 260, h: 295, col: '#fed7aa', trim: '#c2410c' },
+    { x: 260, y: 95, w: 250, h: 320, col: '#fde68a', trim: '#b45309' },
+    { x: 510, y: 135, w: 235, h: 280, col: '#fecdd3', trim: '#be123c' },
+    { x: 745, y: 105, w: 215, h: 310, col: '#bae6fd', trim: '#0369a1' },
+  ];
+  buildings.forEach((b) => {
+    ctx.fillStyle = timeOfDay === 'night' ? '#1e293b' : b.col;
+    ctx.fillRect(b.x, b.y, b.w, b.h);
+    ctx.fillStyle = b.trim;
+    ctx.fillRect(b.x, b.y, b.w, 10);
+
+    // Arched heritage windows + iron balcony grille
+    for (let wx = b.x + 36; wx < b.x + b.w - 40; wx += 74) {
+      ctx.fillStyle = timeOfDay === 'night' ? '#fef08a' : '#334155';
+      ctx.beginPath();
+      ctx.arc(wx + 18, b.y + 62, 18, Math.PI, 0);
+      ctx.lineTo(wx + 36, b.y + 105);
+      ctx.lineTo(wx, b.y + 105);
+      ctx.closePath();
+      ctx.fill();
+
+      ctx.strokeStyle = '#1e293b';
+      ctx.lineWidth = 2;
+      ctx.strokeRect(wx - 6, b.y + 94, 48, 16);
+    }
+  });
+
+  // Ground-floor Famous Haji/Shahi Biryani & Bakarkhani Shopfront
+  ctx.fillStyle = '#7c2d12';
+  ctx.fillRect(272, 285, 224, 130);
+  ctx.fillStyle = '#facc15';
+  ctx.beginPath();
+  ctx.roundRect(276, 288, 216, 34, 5);
+  ctx.fill();
+  ctx.fillStyle = '#7c2d12';
+  ctx.font = 'bold 14px "Hind Siliguri", Inter, sans-serif';
+  ctx.textAlign = 'center';
+  ctx.fillText(cfg.customSignText || 'শাহী কাচ্চি বিরিয়ানি হাউস', 384, 310);
+
+  // Brass Biryani Degh (Cauldron) on counter
+  ctx.fillStyle = '#f59e0b';
+  ctx.beginPath();
+  ctx.ellipse(384, 378, 34, 22, 0, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.fillStyle = '#d97706';
+  ctx.fillRect(360, 353, 48, 8);
+
+  // Parked Colorful Painted Bangladeshi Rickshaw
+  if (cfg.extraDetails !== false) {
+    ctx.save();
+    ctx.translate(770, 398);
+    // Hood with rickshaw art
+    ctx.fillStyle = '#e11d48';
+    ctx.beginPath();
+    ctx.arc(16, -42, 34, Math.PI * 0.9, Math.PI * 1.95);
+    ctx.lineTo(16, -18);
+    ctx.closePath();
+    ctx.fill();
+    ctx.fillStyle = '#facc15';
+    ctx.beginPath();
+    ctx.arc(22, -48, 7, 0, Math.PI * 2);
+    ctx.fill();
+    // Wheels
+    ctx.strokeStyle = '#94a3b8';
+    ctx.lineWidth = 3.5;
+    [-32, 28].forEach((wx) => {
+      ctx.beginPath();
+      ctx.arc(wx, 0, 20, 0, Math.PI * 2);
+      ctx.stroke();
+    });
+    // Frame
+    ctx.strokeStyle = '#16a34a';
+    ctx.lineWidth = 3.5;
+    ctx.beginPath();
+    ctx.moveTo(-32, 0);
+    ctx.lineTo(-4, -22);
+    ctx.lineTo(28, 0);
+    ctx.stroke();
+    ctx.restore();
+  }
+
+  // Street Pavement
+  ctx.fillStyle = '#475569';
+  ctx.fillRect(0, 415, STAGE_WIDTH, 125);
+  ctx.fillStyle = '#94a3b8';
+  ctx.fillRect(0, 412, STAGE_WIDTH, 7);
+}
+
+// ---------------------------------------------------------------------------
+// 23. Shobar Ghor (Cozy Bedroom & Study Desk)
+// ---------------------------------------------------------------------------
+function renderBedroom(ctx, scene, timeOfDay, t, cfg) {
+  // Soft bedroom wall
+  const wallGrad = ctx.createLinearGradient(0, 0, 0, 420);
+  wallGrad.addColorStop(0, timeOfDay === 'night' ? '#1e1b4b' : '#ede9fe');
+  wallGrad.addColorStop(1, timeOfDay === 'night' ? '#0f172a' : '#ddd6fe');
+  ctx.fillStyle = wallGrad;
+  ctx.fillRect(0, 0, STAGE_WIDTH, 420);
+
+  // Warm Wooden Floor + Soft Rug
+  ctx.fillStyle = timeOfDay === 'night' ? '#292524' : '#92400e';
+  ctx.fillRect(0, 420, STAGE_WIDTH, 120);
+  ctx.fillStyle = '#7c3aed';
+  ctx.beginPath();
+  ctx.ellipse(480, 482, 260, 34, 0, 0, Math.PI * 2);
+  ctx.fill();
+
+  drawCeilingFan(ctx, 480, 56, t);
+
+  // Bedroom Window with Sky View & Curtains
+  ctx.fillStyle = timeOfDay === 'night' ? '#090d16' : '#7dd3fc';
+  ctx.fillRect(390, 120, 165, 140);
+  if (timeOfDay === 'night') {
+    ctx.fillStyle = '#fef08a';
+    ctx.beginPath();
+    ctx.arc(510, 160, 16, 0, Math.PI * 2);
+    ctx.fill();
+  }
+  ctx.strokeStyle = '#78350f';
+  ctx.lineWidth = 6;
+  ctx.strokeRect(390, 120, 165, 140);
+  // Curtains
+  ctx.fillStyle = '#ec4899';
+  ctx.fillRect(374, 114, 30, 154);
+  ctx.fillRect(541, 114, 30, 154);
+
+  // Framed Motivational Wall Poster
+  ctx.fillStyle = '#fef3c7';
+  ctx.strokeStyle = '#78350f';
+  ctx.lineWidth = 3;
+  ctx.fillRect(145, 145, 155, 62);
+  ctx.strokeRect(145, 145, 155, 62);
+  ctx.fillStyle = '#4c1d95';
+  ctx.font = 'bold 13px "Hind Siliguri", Inter, sans-serif';
+  ctx.textAlign = 'center';
+  ctx.fillText(cfg.customSignText || 'স্বপ্ন দেখো, এগিয়ে চলো', 222, 181);
+
+  // Cozy Wooden Bed on Left
+  ctx.fillStyle = '#78350f';
+  ctx.fillRect(72, 290, 18, 138);
+  ctx.fillRect(72, 355, 295, 72);
+  // Mattress, blanket & pillow
+  ctx.fillStyle = '#f8fafc';
+  ctx.fillRect(90, 336, 270, 28);
+  ctx.fillStyle = '#38bdf8';
+  ctx.beginPath();
+  ctx.roundRect(96, 318, 66, 22, 8);
+  ctx.fill();
+  ctx.fillStyle = '#6366f1';
+  ctx.fillRect(162, 334, 198, 34);
+
+  // Study Desk, Bookshelf & Glowing Desk Lamp on Right
+  ctx.fillStyle = '#78350f';
+  ctx.fillRect(675, 326, 205, 14);
+  ctx.fillRect(688, 340, 14, 86);
+  ctx.fillRect(852, 340, 14, 86);
+  // Laptop & Lamp
+  ctx.fillStyle = '#334155';
+  ctx.fillRect(725, 292, 62, 34);
+  ctx.fillStyle = '#f59e0b';
+  ctx.beginPath();
+  ctx.moveTo(830, 278);
+  ctx.lineTo(848, 300);
+  ctx.lineTo(812, 300);
+  ctx.closePath();
+  ctx.fill();
+  if (timeOfDay === 'night') {
+    ctx.fillStyle = 'rgba(254, 240, 138, 0.22)';
+    ctx.beginPath();
+    ctx.moveTo(830, 300);
+    ctx.lineTo(780, 380);
+    ctx.lineTo(875, 380);
+    ctx.closePath();
+    ctx.fill();
+  }
+}
+
+// ---------------------------------------------------------------------------
+// 24. Rannaghor (Warm Kitchen with Steaming Cooking Pot)
+// ---------------------------------------------------------------------------
+function renderKitchen(ctx, scene, timeOfDay, t, cfg) {
+  // Cream Kitchen Wall + Checked Backsplash Tiles
+  ctx.fillStyle = timeOfDay === 'night' ? '#1e293b' : '#fffbeb';
+  ctx.fillRect(0, 0, STAGE_WIDTH, 420);
+
+  for (let tx = 0; tx < STAGE_WIDTH; tx += 48) {
+    for (let ty = 215; ty < 325; ty += 36) {
+      ctx.fillStyle =
+        ((tx / 48 + ty / 36) | 0) % 2 === 0
+          ? timeOfDay === 'night'
+            ? '#334155'
+            : '#fed7aa'
+          : timeOfDay === 'night'
+          ? '#1e293b'
+          : '#ffedd5';
+      ctx.fillRect(tx, ty, 48, 36);
+    }
+  }
+
+  // Tiled Kitchen Floor
+  ctx.fillStyle = timeOfDay === 'night' ? '#0f172a' : '#e2e8f0';
+  ctx.fillRect(0, 420, STAGE_WIDTH, 120);
+
+  // Upper Cabinets & Spice Shelf
+  ctx.fillStyle = '#b45309';
+  ctx.fillRect(70, 88, 260, 92);
+  ctx.strokeStyle = '#78350f';
+  ctx.lineWidth = 3;
+  ctx.strokeRect(75, 92, 122, 84);
+  ctx.strokeRect(203, 92, 122, 84);
+
+  // Kitchen Recipe / Note Board
+  ctx.fillStyle = '#14532d';
+  ctx.strokeStyle = '#a16207';
+  ctx.lineWidth = 4;
+  ctx.fillRect(390, 98, 190, 70);
+  ctx.strokeRect(390, 98, 190, 70);
+  ctx.fillStyle = '#fef08a';
+  ctx.font = 'bold 13px "Hind Siliguri", Inter, sans-serif';
+  ctx.textAlign = 'center';
+  ctx.fillText(cfg.customSignText || 'মায়ের হাতের রান্নাঘর', 485, 138);
+
+  // Kitchen Window on Right
+  ctx.fillStyle = timeOfDay === 'night' ? '#090d16' : '#7dd3fc';
+  ctx.fillRect(670, 96, 175, 96);
+  ctx.strokeStyle = '#78350f';
+  ctx.lineWidth = 5;
+  ctx.strokeRect(670, 96, 175, 96);
+
+  // Long Granite & Wood Kitchen Counter
+  ctx.fillStyle = '#9a3412';
+  ctx.fillRect(65, 322, 830, 98);
+  ctx.fillStyle = '#1e293b';
+  ctx.fillRect(58, 312, 844, 14);
+
+  // Gas Stove + Cooking Handi / Pot + Animated Rising Steam!
+  ctx.fillStyle = '#475569';
+  ctx.fillRect(215, 298, 120, 14);
+  // Blue gas flame flicker
+  ctx.fillStyle = '#38bdf8';
+  for (let fx = 248; fx <= 296; fx += 12) {
+    ctx.beginPath();
+    ctx.arc(fx, 296, 4 + Math.sin(t * 18 + fx) * 1.2, 0, Math.PI * 2);
+    ctx.fill();
+  }
+  // Silver/Clay Cooking Pot
+  ctx.fillStyle = '#cbd5e1';
+  ctx.beginPath();
+  ctx.roundRect(238, 256, 74, 38, 10);
+  ctx.fill();
+
+  // Rising aroma steam wisps
+  ctx.strokeStyle = 'rgba(255, 255, 255, 0.55)';
+  ctx.lineWidth = 3;
+  [255, 275, 295].forEach((sx, idx) => {
+    const lift = ((t * 28 + idx * 18) % 52);
+    ctx.beginPath();
+    ctx.moveTo(sx, 250 - lift);
+    ctx.quadraticCurveTo(sx + Math.sin(t * 4 + idx) * 9, 235 - lift, sx, 220 - lift);
+    ctx.stroke();
+  });
+
+  // Colorful Spice Jars (Holud, Morich, Dhonia)
+  const spices = ['#eab308', '#dc2626', '#65a30d', '#d97706'];
+  spices.forEach((col, i) => {
+    ctx.fillStyle = col;
+    ctx.beginPath();
+    ctx.roundRect(455 + i * 36, 282, 24, 30, 4);
+    ctx.fill();
+    ctx.fillStyle = '#475569';
+    ctx.fillRect(457 + i * 36, 277, 20, 5);
+  });
+}
+
+// ---------------------------------------------------------------------------
+// 25. Adalot (Courtroom with Judge Bench & Witness Box)
+// ---------------------------------------------------------------------------
+function renderCourtroom(ctx, scene, timeOfDay, t, cfg) {
+  // Formal Cream & Mahogany Wood-Paneled Courtroom
+  ctx.fillStyle = timeOfDay === 'night' ? '#1e293b' : '#fef9c3';
+  ctx.fillRect(0, 0, STAGE_WIDTH, 250);
+  ctx.fillStyle = '#78350f';
+  ctx.fillRect(0, 250, STAGE_WIDTH, 175);
+
+  // Polished Marble Floor
+  ctx.fillStyle = timeOfDay === 'night' ? '#0f172a' : '#cbd5e1';
+  ctx.fillRect(0, 425, STAGE_WIDTH, 115);
+
+  // Golden Scales of Justice Emblem & Court Plaque on Center Wall
+  ctx.fillStyle = '#451a03';
+  ctx.strokeStyle = '#eab308';
+  ctx.lineWidth = 3;
+  ctx.beginPath();
+  ctx.roundRect(350, 72, 260, 62, 8);
+  ctx.fill();
+  ctx.stroke();
+
+  ctx.fillStyle = '#fde047';
+  ctx.font = 'bold 20px serif';
+  ctx.textAlign = 'center';
+  ctx.fillText('⚖️', 480, 97);
+  ctx.font = 'bold 13px "Hind Siliguri", Inter, sans-serif';
+  ctx.fillText(cfg.customSignText || 'বিজ্ঞ আদালত কক্ষ', 480, 122);
+
+  // Elevated Judge Bench in Center
+  ctx.fillStyle = '#92400e';
+  ctx.fillRect(340, 255, 280, 165);
+  ctx.fillStyle = '#451a03';
+  ctx.fillRect(328, 244, 304, 16);
+  ctx.strokeStyle = '#d97706';
+  ctx.lineWidth = 2;
+  ctx.strokeRect(365, 278, 230, 115);
+
+  // Bangladesh Green/Red Flag beside Judge Bench
+  ctx.strokeStyle = '#94a3b8';
+  ctx.lineWidth = 4;
+  ctx.beginPath();
+  ctx.moveTo(285, 140);
+  ctx.lineTo(285, 420);
+  ctx.stroke();
+  ctx.fillStyle = '#065f46';
+  ctx.fillRect(287, 146, 54, 34);
+  ctx.fillStyle = '#e11d48';
+  ctx.beginPath();
+  ctx.arc(312, 163, 10, 0, Math.PI * 2);
+  ctx.fill();
+
+  // Wooden Witness Box (Kathgora) on Left & Right
+  [120, 725].forEach((wx) => {
+    ctx.fillStyle = '#78350f';
+    ctx.fillRect(wx, 325, 115, 98);
+    ctx.fillStyle = '#451a03';
+    ctx.fillRect(wx - 6, 317, 127, 10);
+  });
+}
+
+// ---------------------------------------------------------------------------
+// 26. TV News / Podcast Studio (ON AIR Broadcast Set)
+// ---------------------------------------------------------------------------
+function renderTvStudio(ctx, scene, timeOfDay, t, cfg) {
+  // Deep Broadcast Studio Wall
+  const bg = ctx.createLinearGradient(0, 0, 0, 425);
+  bg.addColorStop(0, '#090d16');
+  bg.addColorStop(1, '#172554');
+  ctx.fillStyle = bg;
+  ctx.fillRect(0, 0, STAGE_WIDTH, 425);
+
+  // Studio Glossy Stage Floor with Reflection
+  const fl = ctx.createLinearGradient(0, 425, 0, STAGE_HEIGHT);
+  fl.addColorStop(0, '#1e293b');
+  fl.addColorStop(1, '#090d16');
+  ctx.fillStyle = fl;
+  ctx.fillRect(0, 425, STAGE_WIDTH, 115);
+
+  // Ceiling Studio Rig Spotlights
+  [180, 480, 780].forEach((lx) => {
+    ctx.fillStyle = '#334155';
+    ctx.fillRect(lx - 18, 0, 36, 26);
+    ctx.fillStyle = 'rgba(56, 189, 248, 0.08)';
+    ctx.beginPath();
+    ctx.moveTo(lx - 14, 26);
+    ctx.lineTo(lx + 14, 26);
+    ctx.lineTo(lx + 115, 425);
+    ctx.lineTo(lx - 115, 425);
+    ctx.closePath();
+    ctx.fill();
+  });
+
+  // Giant Panoramic LED Video Wall Screen
+  ctx.fillStyle = '#0284c7';
+  ctx.strokeStyle = '#38bdf8';
+  ctx.lineWidth = 4;
+  ctx.beginPath();
+  ctx.roundRect(160, 105, 640, 210, 12);
+  ctx.fill();
+  ctx.stroke();
+
+  // Animated World Grid / Breaking News Graphic inside LED Wall
+  ctx.strokeStyle = 'rgba(255,255,255,0.16)';
+  ctx.lineWidth = 1.5;
+  for (let gx = 200; gx < 780; gx += 48) {
+    ctx.beginPath();
+    ctx.moveTo(gx, 110);
+    ctx.lineTo(gx, 310);
+    ctx.stroke();
+  }
+  ctx.fillStyle = '#dc2626';
+  ctx.fillRect(180, 258, 600, 36);
+  ctx.fillStyle = '#ffffff';
+  ctx.font = 'bold 16px "Hind Siliguri", Inter, sans-serif';
+  ctx.textAlign = 'center';
+  ctx.fillText(cfg.customSignText || 'ব্রেকিং নিউজ • লাইভ টকশো স্টুডিও', 480, 282);
+
+  // Pulsing Red "ON AIR" Sign
+  const pulse = 0.65 + 0.35 * Math.abs(Math.sin(t * 3.5));
+  ctx.fillStyle = `rgba(239, 68, 68, ${pulse.toFixed(2)})`;
+  ctx.beginPath();
+  ctx.roundRect(422, 54, 116, 32, 6);
+  ctx.fill();
+  ctx.fillStyle = '#ffffff';
+  ctx.font = 'bold 14px Inter, sans-serif';
+  ctx.fillText('● ON AIR', 480, 75);
+
+  // Curved Modern Broadcast Anchor Desk (Placed slightly behind groundY or low front)
+  if (cfg.extraDetails !== false) {
+    ctx.fillStyle = '#0f172a';
+    ctx.strokeStyle = '#38bdf8';
+    ctx.lineWidth = 3;
+    ctx.beginPath();
+    ctx.roundRect(330, 368, 300, 58, 12);
+    ctx.fill();
+    ctx.stroke();
+  }
+}
+
+// ---------------------------------------------------------------------------
+// 27. Sundarbans Mangrove Forest & Tidal River
+// ---------------------------------------------------------------------------
+function renderSundarbans(ctx, scene, timeOfDay, t, cfg) {
+  drawSky(ctx, scene.skyPalette, timeOfDay, t);
+  drawBirds(ctx, timeOfDay, t, cfg.showWildlife);
+
+  // Dense layered Sundari & Gewa Mangrove Canopy
+  ctx.fillStyle = timeOfDay === 'night' ? '#022c22' : '#065f46';
+  for (let cx = 0; cx <= STAGE_WIDTH; cx += 95) {
+    ctx.beginPath();
+    ctx.arc(cx, 225 + (cx % 2) * 15, 76, 0, Math.PI * 2);
+    ctx.fill();
+  }
+
+  // Winding Emerald Tidal Creek
+  const riv = ctx.createLinearGradient(0, 285, 0, 415);
+  riv.addColorStop(0, timeOfDay === 'night' ? '#064e3b' : '#0d9488');
+  riv.addColorStop(1, timeOfDay === 'night' ? '#022c22' : '#115e59');
+  ctx.fillStyle = riv;
+  ctx.fillRect(0, 285, STAGE_WIDTH, 130);
+
+  // Mangrove Trees with Arching Aerial Prop Roots & Pneumatophores (শ্বাসমূল)
+  [120, 835].forEach((tx, idx) => {
+    ctx.strokeStyle = '#451a03';
+    ctx.lineWidth = 14;
+    ctx.beginPath();
+    ctx.moveTo(tx, 395);
+    ctx.lineTo(tx + (idx === 0 ? 12 : -12), 165);
+    ctx.stroke();
+
+    // Arching prop roots into mud/water
+    ctx.lineWidth = 5;
+    [-38, -18, 18, 40].forEach((rx) => {
+      ctx.beginPath();
+      ctx.moveTo(tx, 325);
+      ctx.quadraticCurveTo(tx + rx, 355, tx + rx * 1.35, 418);
+      ctx.stroke();
+    });
+
+    ctx.fillStyle = timeOfDay === 'night' ? '#064e3b' : '#15803d';
+    ctx.beginPath();
+    ctx.arc(tx, 155, 68, 0, Math.PI * 2);
+    ctx.arc(tx + 45, 175, 52, 0, Math.PI * 2);
+    ctx.arc(tx - 42, 178, 50, 0, Math.PI * 2);
+    ctx.fill();
+  });
+
+  // Muddy Forest Bank Floor + Breathing Roots (Shashmul spikes)
+  ctx.fillStyle = timeOfDay === 'night' ? '#1c1917' : '#57534e';
+  ctx.fillRect(0, 412, STAGE_WIDTH, 128);
+  ctx.fillStyle = timeOfDay === 'night' ? '#064e3b' : '#3f6212';
+  ctx.fillRect(0, 408, STAGE_WIDTH, 12);
+
+  if (cfg.extraDetails !== false) {
+    ctx.strokeStyle = '#78350f';
+    ctx.lineWidth = 3;
+    for (let sx = 45; sx < 240; sx += 16) {
+      ctx.beginPath();
+      ctx.moveTo(sx, 418);
+      ctx.lineTo(sx, 402 - (sx % 3) * 4);
+      ctx.stroke();
+    }
+  }
+
+  if (cfg.customSignText) {
+    drawWoodenSignpost(ctx, 245, 415, cfg.customSignText);
+  }
+}
+
+// ---------------------------------------------------------------------------
+// 28. International Airport Terminal (Panoramic Glass & Taking-Off Airplane)
+// ---------------------------------------------------------------------------
+function renderAirport(ctx, scene, timeOfDay, t, cfg) {
+  drawSky(ctx, scene.skyPalette, timeOfDay, t);
+  drawClouds(ctx, timeOfDay, t, cfg.cloudSpeed);
+
+  // Runway outside panoramic window
+  ctx.fillStyle = timeOfDay === 'night' ? '#0f172a' : '#64748b';
+  ctx.fillRect(0, 315, STAGE_WIDTH, 85);
+
+  // Animated Passenger Jet Taking Off Across Sky!
+  const planeProgress = ((t * 58) % (STAGE_WIDTH + 340)) - 170;
+  const planeY = 235 - (planeProgress / STAGE_WIDTH) * 95;
+  ctx.save();
+  ctx.translate(planeProgress, planeY);
+  ctx.rotate(-0.14);
+  // Fuselage
+  ctx.fillStyle = '#f8fafc';
+  ctx.beginPath();
+  ctx.ellipse(0, 0, 56, 11, 0, 0, Math.PI * 2);
+  ctx.fill();
+  // Tail fin (Green & Red Bangladesh livery accent)
+  ctx.fillStyle = '#059669';
+  ctx.beginPath();
+  ctx.moveTo(-42, -4);
+  ctx.lineTo(-62, -28);
+  ctx.lineTo(-30, -8);
+  ctx.closePath();
+  ctx.fill();
+  // Wing
+  ctx.fillStyle = '#cbd5e1';
+  ctx.beginPath();
+  ctx.moveTo(-6, 2);
+  ctx.lineTo(-24, 22);
+  ctx.lineTo(12, 4);
+  ctx.closePath();
+  ctx.fill();
+  ctx.restore();
+
+  // Tall Terminal Ceiling Arch & Glass Mullions
+  ctx.fillStyle = '#1e293b';
+  ctx.fillRect(0, 0, STAGE_WIDTH, 68);
+  ctx.strokeStyle = '#334155';
+  ctx.lineWidth = 6;
+  for (let mx = 120; mx < STAGE_WIDTH; mx += 160) {
+    ctx.beginPath();
+    ctx.moveTo(mx, 68);
+    ctx.lineTo(mx, 405);
+    ctx.stroke();
+  }
+
+  // Digital Flight Departures Board
+  ctx.fillStyle = '#090d16';
+  ctx.strokeStyle = '#38bdf8';
+  ctx.lineWidth = 3;
+  ctx.beginPath();
+  ctx.roundRect(330, 82, 300, 54, 7);
+  ctx.fill();
+  ctx.stroke();
+  ctx.fillStyle = '#fde047';
+  ctx.font = 'bold 14px "Hind Siliguri", Inter, sans-serif';
+  ctx.textAlign = 'center';
+  ctx.fillText(cfg.customSignText || '✈️ হযরত শাহজালাল আন্তর্জাতিক বিমানবন্দর', 480, 114);
+
+  // Polished Reflective Terminal Floor & Waiting Seats
+  ctx.fillStyle = timeOfDay === 'night' ? '#1e293b' : '#e2e8f0';
+  ctx.fillRect(0, 405, STAGE_WIDTH, 135);
+  ctx.fillStyle = '#0284c7';
+  ctx.fillRect(0, 402, STAGE_WIDTH, 6);
+
+  if (cfg.extraDetails !== false) {
+    [130, 740].forEach((sx) => {
+      ctx.fillStyle = '#2563eb';
+      for (let k = 0; k < 3; k++) {
+        ctx.beginPath();
+        ctx.roundRect(sx + k * 34, 376, 28, 28, 5);
+        ctx.fill();
+      }
+      ctx.fillStyle = '#475569';
+      ctx.fillRect(sx - 4, 402, 104, 6);
+    });
+  }
+}
+
 export function renderSceneBackground(ctx, scene, timeOfDay = 'day', t = 0, sceneSettings = {}) {
   const cfg = { ...DEFAULT_SCENE_SETTINGS, ...(sceneSettings || {}) };
   const id = scene?.id || 'village';
@@ -2082,6 +2942,36 @@ export function renderSceneBackground(ctx, scene, timeOfDay = 'day', t = 0, scen
       break;
     case 'haor-bridge':
       renderHaorBridge(ctx, scene, timeOfDay, t, cfg);
+      break;
+    case 'tea-garden':
+      renderTeaGarden(ctx, scene, timeOfDay, t, cfg);
+      break;
+    case 'launch-ghat':
+      renderLaunchGhat(ctx, scene, timeOfDay, t, cfg);
+      break;
+    case 'eid-mela':
+      renderEidMela(ctx, scene, timeOfDay, t, cfg);
+      break;
+    case 'rickshaw-street':
+      renderRickshawStreet(ctx, scene, timeOfDay, t, cfg);
+      break;
+    case 'bedroom':
+      renderBedroom(ctx, scene, timeOfDay, t, cfg);
+      break;
+    case 'kitchen':
+      renderKitchen(ctx, scene, timeOfDay, t, cfg);
+      break;
+    case 'courtroom':
+      renderCourtroom(ctx, scene, timeOfDay, t, cfg);
+      break;
+    case 'tv-studio':
+      renderTvStudio(ctx, scene, timeOfDay, t, cfg);
+      break;
+    case 'sundarbans':
+      renderSundarbans(ctx, scene, timeOfDay, t, cfg);
+      break;
+    case 'airport':
+      renderAirport(ctx, scene, timeOfDay, t, cfg);
       break;
     case 'village':
     default:
