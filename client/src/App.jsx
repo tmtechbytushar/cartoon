@@ -35,6 +35,9 @@ import {
   Minimize2,
   UserPlus,
   LogOut,
+  ShieldCheck,
+  Bell,
+  HardDrive,
 } from 'lucide-react';
 import {
   fetchCatalog,
@@ -50,7 +53,14 @@ import {
   fetchCurrentUser,
   logoutUserSession,
   deleteCustomCharacter,
+  fetchUserNotifications,
+  markNotificationsRead,
 } from './api';
+import { getDeviceStorageStats } from './localDeviceStore';
+import {
+  initFirebasePushForUser,
+  requestAndRegisterFcmToken,
+} from './firebasePushClient';
 import {
   renderSceneBackground,
   renderSceneForegroundAndAtmosphere,
@@ -77,6 +87,7 @@ import TimelinePanel, { formatTimeMMSS } from './components/TimelinePanel';
 import ApiExplorerModal from './components/ApiExplorerModal';
 import LoginScreen from './components/LoginScreen';
 import CharacterImportModal from './components/CharacterImportModal';
+import AdminPanelModal from './components/AdminPanelModal';
 
 const QUICK_COLOR_SWATCHES = [
   '#ef4444',
@@ -123,9 +134,17 @@ const MOOD_TINTS = [
 const MAX_VIDEO_DURATION = 180; // 3 Minutes
 
 export default function App() {
-  // Google Authentication Gate State
+  // Google Authentication, Admin Panel & Firebase Notification State
   const [currentUser, setCurrentUser] = useState(null);
   const [authChecking, setAuthChecking] = useState(true);
+  const [accessDeniedInfo, setAccessDeniedInfo] = useState(null);
+  const [adminModalOpen, setAdminModalOpen] = useState(false);
+  const [notifMenuOpen, setNotifMenuOpen] = useState(false);
+  const [notifications, setNotifications] = useState([]);
+  const [unreadNotifCount, setUnreadNotifCount] = useState(0);
+  const [pushSubscribed, setPushSubscribed] = useState(false);
+  const [siteAnnouncement, setSiteAnnouncement] = useState('');
+  const [deviceStorageMB, setDeviceStorageMB] = useState(0);
 
   const [catalog, setCatalog] = useState({
     scenes: [],
@@ -227,12 +246,21 @@ export default function App() {
     }
   }, []);
 
-  // 1. Check Google Login Session on Initial Visit
+  // 1. Check Google Login Session on Initial Visit (Auto-open Admin Panel for tusharmehmed1@gmail.com)
   useEffect(() => {
     let active = true;
     fetchCurrentUser()
       .then((usr) => {
-        if (active) setCurrentUser(usr);
+        if (!active) return;
+        if (usr?.blocked || usr?.maintenance) {
+          setAccessDeniedInfo(usr);
+          setCurrentUser(null);
+          return;
+        }
+        setCurrentUser(usr);
+        if (usr?.isAdmin) {
+          setAdminModalOpen(true);
+        }
       })
       .catch(() => {
         if (active) setCurrentUser(null);
@@ -245,18 +273,23 @@ export default function App() {
     };
   }, []);
 
-  // 2. Bootstrap Studio Catalog, User Custom Characters & Projects AFTER Google Login
+  // 2. Bootstrap Studio Catalog, Local Phone/Browser IndexedDB Projects & Firebase Notifications
   useEffect(() => {
     if (!currentUser) return;
     let active = true;
     async function initStudio() {
       setLoading(true);
       try {
-        const [cat, projs] = await Promise.all([fetchCatalog(), fetchProjects()]);
+        const [cat, projs, storageEst] = await Promise.all([
+          fetchCatalog(),
+          fetchProjects(),
+          getDeviceStorageStats(),
+        ]);
         if (!active) return;
         setCatalog(cat);
         setCustomCharacters(cat.customCharacters || []);
         setSavedProjects(projs);
+        setDeviceStorageMB(storageEst.usedMB || 0);
 
         if (cat.templates && cat.templates.length > 0) {
           const starter = JSON.parse(JSON.stringify(cat.templates[0]));
@@ -272,7 +305,7 @@ export default function App() {
           setSelectedBlockId(firstActor?.blocks?.[0]?.id || null);
         }
       } catch (err) {
-        if (active) showToast('Could not connect to REST API on port 4000', 'error');
+        if (active) showToast('Could not load studio catalog', 'error');
       } finally {
         if (active) setLoading(false);
       }
@@ -280,6 +313,74 @@ export default function App() {
     initStudio();
     return () => {
       active = false;
+    };
+  }, [currentUser?.id]);
+
+  // 3. Firebase Push Subscription & Lightweight Notification Sync (Only when tab visible!)
+  useEffect(() => {
+    if (!currentUser?.id) return undefined;
+    let cancelled = false;
+    let latestTopId = null;
+
+    const refreshInbox = async (notifyOnNew = false) => {
+      const data = await fetchUserNotifications().catch(() => null);
+      if (cancelled || !data) return;
+
+      if (data.user) {
+        if (data.user.status === 'blocked' && !data.user.isAdmin) {
+          setAccessDeniedInfo({ blocked: true, error: data.user.blockReason });
+          setCurrentUser(null);
+          return;
+        }
+        setCurrentUser((prev) => (prev ? { ...prev, ...data.user } : prev));
+      }
+      if (data.siteSettings) {
+        setSiteAnnouncement(data.siteSettings.announcementBanner || '');
+      }
+
+      const list = data.notifications || [];
+      setNotifications(list);
+      setUnreadNotifCount(data.unreadCount || 0);
+
+      if (list.length > 0) {
+        const top = list[0];
+        if (notifyOnNew && latestTopId && top.id !== latestTopId) {
+          showToast(`🔔 ${top.title}: ${top.body}`);
+          if (typeof Notification !== 'undefined' && Notification.permission === 'granted') {
+            try {
+              new Notification(top.title, { body: top.body });
+            } catch {}
+          }
+        }
+        latestTopId = top.id;
+      }
+    };
+
+    refreshInbox(false);
+
+    initFirebasePushForUser({
+      onForegroundNotification: (notif) => {
+        if (cancelled) return;
+        setNotifications((prev) => [notif, ...prev.filter((n) => n.id !== notif.id)]);
+        setUnreadNotifCount((c) => c + 1);
+        showToast(`🔔 ${notif.title}: ${notif.body}`);
+      },
+    }).then((res) => {
+      if (!cancelled && res?.subscribed) setPushSubscribed(true);
+    });
+
+    const onVis = () => {
+      if (document.visibilityState === 'visible') refreshInbox(true);
+    };
+    document.addEventListener('visibilitychange', onVis);
+    const interval = setInterval(() => {
+      if (document.visibilityState === 'visible') refreshInbox(true);
+    }, 60000);
+
+    return () => {
+      cancelled = true;
+      document.removeEventListener('visibilitychange', onVis);
+      clearInterval(interval);
     };
   }, [currentUser?.id]);
 
@@ -1147,6 +1248,10 @@ export default function App() {
 
   const handleApplyBrowserTTSVoice = () => {
     if (!selectedActor || !selectedBlock) return;
+    if (currentUser?.permissions?.canAiVoice === false) {
+      showToast('অ্যাডমিন আপনার অ্যাকাউন্টে ভয়েস ফিচার সীমাবদ্ধ করেছেন।', 'error');
+      return;
+    }
     let finalText = (selectedBlock.dialogue || '').trim();
     if (!finalText || voicePrompt.trim()) {
       finalText = handlePromptToDialogue();
@@ -1225,6 +1330,10 @@ export default function App() {
 
   const handleGenerateWithOpenRouter = async () => {
     if (!selectedActor || !selectedBlock) return;
+    if (currentUser?.permissions?.canAiVoice === false) {
+      showToast('অ্যাডমিন আপনার অ্যাকাউন্টে ভয়েস ফিচার সীমাবদ্ধ করেছেন।', 'error');
+      return;
+    }
     if (!openRouterKey.trim()) {
       showToast('Enter your OpenRouter API key first', 'error');
       return;
@@ -1353,6 +1462,10 @@ export default function App() {
   // -------------------------------------------------------------------------
   const attachAnalyzedVoiceToSelectedBlock = async (analyzed, pitchRateOverride) => {
     if (!selectedActor || !selectedBlock) return;
+    if (currentUser?.permissions?.canAiVoice === false) {
+      showToast('অ্যাডমিন আপনার অ্যাকাউন্টে ভয়েস ফিচার সীমাবদ্ধ করেছেন।', 'error');
+      return;
+    }
     const charMeta = characterMap[selectedActor.characterId];
     const defaultPitch = pitchRateOverride || charMeta?.voicePreset?.pitchRate || 1.0;
 
@@ -1477,9 +1590,10 @@ export default function App() {
         saved = await createProject(project);
       }
       setProject(saved);
-      const list = await fetchProjects();
+      const [list, storageEst] = await Promise.all([fetchProjects(), getDeviceStorageStats()]);
       setSavedProjects(list);
-      showToast('Animation & Scene Customizations saved to Web API!');
+      setDeviceStorageMB(storageEst.usedMB || 0);
+      showToast('Saved locally on your Phone/Browser Storage (Zero Server Load)!');
     } catch (err) {
       showToast('Save failed: ' + err.message, 'error');
     } finally {
@@ -1522,6 +1636,10 @@ export default function App() {
   const handleExportVideo = async () => {
     const canvas = canvasRef.current;
     if (!canvas || !project || isExporting) return;
+    if (currentUser?.permissions?.canExport === false) {
+      showToast('অ্যাডমিন আপনার অ্যাকাউন্টে ভিডিও এক্সপোর্ট সীমাবদ্ধ করেছেন।', 'error');
+      return;
+    }
 
     stopAllAudio();
     setIsExporting(true);
@@ -1677,6 +1795,33 @@ export default function App() {
 
   const activeSceneMeta = sceneMap[project?.sceneId] || catalog.scenes[0];
 
+  const openCharacterImporterGuarded = () => {
+    if (currentUser?.permissions?.canImportChar === false) {
+      showToast('অ্যাডমিন আপনার অ্যাকাউন্টে ক্যারেক্টার ইমপোর্ট সীমাবদ্ধ করেছেন।', 'error');
+      return;
+    }
+    setCharImportOpen(true);
+  };
+
+  const handleEnablePushNotifications = async () => {
+    try {
+      await requestAndRegisterFcmToken();
+      setPushSubscribed(true);
+      showToast('🔔 Firebase Push Notifications সক্রিয় হয়েছে!');
+    } catch (err) {
+      showToast(err.message, 'error');
+    }
+  };
+
+  const handleToggleNotifMenu = () => {
+    const next = !notifMenuOpen;
+    setNotifMenuOpen(next);
+    if (next && unreadNotifCount > 0) {
+      setUnreadNotifCount(0);
+      markNotificationsRead();
+    }
+  };
+
   if (authChecking) {
     return (
       <div className="loading-screen">
@@ -1687,8 +1832,42 @@ export default function App() {
     );
   }
 
+  if (accessDeniedInfo) {
+    return (
+      <div className="auth-gate-screen">
+        <div className="auth-card">
+          <h2 style={{ marginBottom: 10 }}>
+            {accessDeniedInfo.blocked ? '🚫 Account Restricted' : '🛠️ Maintenance Mode'}
+          </h2>
+          <p className="auth-subtitle">{accessDeniedInfo.error}</p>
+          <button
+            type="button"
+            className="btn-primary"
+            onClick={async () => {
+              await logoutUserSession();
+              setAccessDeniedInfo(null);
+            }}
+          >
+            Back to Google Sign-In
+          </button>
+        </div>
+      </div>
+    );
+  }
+
   if (!currentUser) {
-    return <LoginScreen onLoginSuccess={(usr) => setCurrentUser(usr)} />;
+    return (
+      <LoginScreen
+        onLoginSuccess={(usr) => {
+          setAccessDeniedInfo(null);
+          setCurrentUser(usr);
+          // Auto-open Admin Panel immediately when tusharmehmed1@gmail.com logs in!
+          if (usr?.isAdmin) {
+            setAdminModalOpen(true);
+          }
+        }}
+      />
+    );
   }
 
   if (loading || !project) {
@@ -1803,8 +1982,9 @@ export default function App() {
             className="btn-secondary btn-save-hdr"
             onClick={handleSaveProject}
             disabled={isSaving}
+            title="Saves directly into your Phone / Browser IndexedDB Storage"
           >
-            <Save size={15} /> {isSaving ? 'Saving...' : 'Save API'}
+            <Save size={15} /> {isSaving ? 'Saving...' : 'Save'}
           </button>
 
           <button className="btn-secondary" onClick={() => setApiModalOpen(true)}>
@@ -1817,6 +1997,31 @@ export default function App() {
             disabled={isExporting}
           >
             <Download size={15} /> {isExporting ? 'Recording...' : 'Export Video'}
+          </button>
+
+          {/* Super Admin Panel Button (Visible only to tusharmehmed1@gmail.com / Admins) */}
+          {currentUser.isAdmin && (
+            <button
+              type="button"
+              className="btn-admin-hdr"
+              onClick={() => setAdminModalOpen(true)}
+              title="Open Super Admin Control Panel"
+            >
+              <ShieldCheck size={15} /> Admin Panel
+            </button>
+          )}
+
+          {/* Firebase & Live Notification Bell */}
+          <button
+            type="button"
+            className="notif-bell-btn"
+            onClick={handleToggleNotifMenu}
+            title="Notifications"
+          >
+            <Bell size={16} />
+            {unreadNotifCount > 0 && (
+              <span className="notif-unread-badge">{unreadNotifCount}</span>
+            )}
           </button>
 
           <div className="user-profile-chip" title={currentUser.email}>
@@ -1975,7 +2180,7 @@ export default function App() {
                     <button
                       type="button"
                       className="btn-primary btn-xs"
-                      onClick={() => setCharImportOpen(true)}
+                      onClick={openCharacterImporterGuarded}
                     >
                       <UserPlus size={12} /> Import Character
                     </button>
@@ -2004,7 +2209,7 @@ export default function App() {
                     <button
                       type="button"
                       className="btn-primary btn-sm"
-                      onClick={() => setCharImportOpen(true)}
+                      onClick={openCharacterImporterGuarded}
                     >
                       <UserPlus size={14} /> Import PNG / Face / JSON
                     </button>
@@ -2461,7 +2666,7 @@ export default function App() {
                   <button
                     type="button"
                     className="quick-actor-pill add-pill"
-                    onClick={() => setCharImportOpen(true)}
+                    onClick={openCharacterImporterGuarded}
                     title="Import your own custom character"
                   >
                     <UserPlus size={12} /> Import
@@ -3344,7 +3549,10 @@ export default function App() {
           />
           <div className="projects-dropdown">
             <div className="dropdown-head">
-              <span>Saved API Projects</span>
+              <span>
+                <HardDrive size={11} style={{ verticalAlign: 'middle', marginRight: 4 }} />
+                Device Storage ({deviceStorageMB} MB)
+              </span>
               <button
                 type="button"
                 className="icon-danger-sm"
@@ -3519,6 +3727,75 @@ export default function App() {
             </div>
           </div>
         </div>
+      )}
+
+      {/* User Notifications Floating Drawer (Firebase Push + Live Inbox) */}
+      {notifMenuOpen && (
+        <>
+          <div className="dropdown-backdrop" onClick={() => setNotifMenuOpen(false)} />
+          <div className="projects-dropdown notif-dropdown">
+            <div className="dropdown-head">
+              <span>🔔 Notifications ({notifications.length})</span>
+              <button
+                type="button"
+                className="icon-danger-sm"
+                onClick={() => setNotifMenuOpen(false)}
+              >
+                ✕
+              </button>
+            </div>
+
+            {!pushSubscribed &&
+              typeof Notification !== 'undefined' &&
+              Notification.permission !== 'granted' && (
+                <div className="enable-push-banner">
+                  <span>ফোন বা ব্রাউজারে লাইভ Push Notification পেতে চালু করুন:</span>
+                  <button
+                    type="button"
+                    className="btn-primary btn-xs btn-full"
+                    onClick={handleEnablePushNotifications}
+                  >
+                    <Bell size={12} /> Enable Firebase Push
+                  </button>
+                </div>
+              )}
+
+            {siteAnnouncement && (
+              <div className="notif-announcement-card">
+                <strong>📢 Announcement:</strong> {siteAnnouncement}
+              </div>
+            )}
+
+            {notifications.length === 0 ? (
+              <div className="dropdown-empty">এখনো কোনো নোটিফিকেশন আসেনি</div>
+            ) : (
+              notifications.map((n) => (
+                <div key={n.id} className={`user-notif-item type-${n.type || 'info'}`}>
+                  <strong>{n.title}</strong>
+                  <p>{n.body}</p>
+                  <div className="row-between">
+                    <small>{n.createdAt ? new Date(n.createdAt).toLocaleString() : ''}</small>
+                    {n.link && (
+                      <a href={n.link} target="_blank" rel="noreferrer" className="notif-link">
+                        Open →
+                      </a>
+                    )}
+                  </div>
+                </div>
+              ))
+            )}
+          </div>
+        </>
+      )}
+
+      {/* Super Admin Control Panel Modal (Auto-opens on login for tusharmehmed1@gmail.com) */}
+      {currentUser?.isAdmin && (
+        <AdminPanelModal
+          isOpen={adminModalOpen}
+          onClose={() => setAdminModalOpen(false)}
+          currentUser={currentUser}
+          onShowToast={showToast}
+        />
       )}
 
       <CharacterImportModal

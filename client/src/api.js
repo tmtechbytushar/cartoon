@@ -1,7 +1,35 @@
-// REST Web API Client + Direct Browser OpenRouter Fallback & 18-Scene Catalog Sync
+// Local-First Browser/Phone Cache + IndexedDB Client & Admin/Firebase API
+import {
+  getCachedCatalogLocal,
+  setCachedCatalogLocal,
+  listLocalProjects,
+  getLocalProjectById,
+  saveLocalProject,
+  deleteLocalProject,
+  listLocalCustomCharacters,
+  saveLocalCustomCharacter,
+  deleteLocalCustomCharacter,
+  saveLocalVoiceClip,
+} from './localDeviceStore';
 
 const API_BASE = '/api/v1';
 const AUTH_TOKEN_KEY = 'toongram_auth_token';
+const CURRENT_USER_ID_KEY = 'toongram_current_uid';
+
+export function getActiveLocalOwnerId() {
+  try {
+    return localStorage.getItem(CURRENT_USER_ID_KEY) || 'local';
+  } catch {
+    return 'local';
+  }
+}
+
+export function setActiveLocalOwnerId(uid) {
+  try {
+    if (uid) localStorage.setItem(CURRENT_USER_ID_KEY, uid);
+    else localStorage.removeItem(CURRENT_USER_ID_KEY);
+  } catch {}
+}
 
 export function getStoredAuthToken() {
   try {
@@ -58,6 +86,7 @@ export async function loginWithGoogle(payload) {
   const data = await res.json().catch(() => ({}));
   if (!res.ok) throw new Error(data.error || data.details || 'Google sign-in failed');
   if (data.token) setStoredAuthToken(data.token);
+  if (data.user?.id) setActiveLocalOwnerId(data.user.id);
   return data;
 }
 
@@ -71,8 +100,15 @@ export async function fetchCurrentUser() {
     clearStoredAuthToken();
     return null;
   }
-  if (!res.ok) return null;
   const data = await res.json().catch(() => null);
+  if (res.status === 403 && data?.blocked) {
+    return { blocked: true, error: data.error };
+  }
+  if (res.status === 503 && data?.maintenance) {
+    return { maintenance: true, error: data.error };
+  }
+  if (!res.ok) return null;
+  if (data?.user?.id) setActiveLocalOwnerId(data.user.id);
   return data?.user || null;
 }
 
@@ -84,6 +120,7 @@ export async function logoutUserSession() {
     });
   } catch {}
   clearStoredAuthToken();
+  setActiveLocalOwnerId('');
 }
 
 const EXTRA_SCENES_FALLBACK = [
@@ -440,107 +477,88 @@ async function fetchOpenRouterModelsDirectBrowser(cleanKey) {
 }
 
 export async function fetchCatalog() {
-  const res = await fetch(`${API_BASE}/catalog`, {
-    headers: authHeaders(),
-  });
-  if (!res.ok) throw new Error('Failed to load catalog from Web API');
+  const ownerId = getActiveLocalOwnerId();
+  const localCustomChars = await listLocalCustomCharacters(ownerId).catch(() => []);
+
+  // 1. Instant Zero-Latency Load from Browser/Phone IndexedDB Cache if available!
+  const cached = await getCachedCatalogLocal();
+  if (cached && Array.isArray(cached.scenes) && cached.scenes.length >= 28) {
+    // Silent background refresh without blocking UI
+    fetch(`${API_BASE}/catalog`)
+      .then((r) => (r.ok ? r.json() : null))
+      .then((fresh) => {
+        if (fresh?.scenes) setCachedCatalogLocal(fresh);
+      })
+      .catch(() => {});
+
+    return {
+      ...cached,
+      customCharacters: localCustomChars,
+    };
+  }
+
+  const res = await fetch(`${API_BASE}/catalog`);
+  if (!res.ok) {
+    if (cached) return { ...cached, customCharacters: localCustomChars };
+    throw new Error('Failed to load catalog from Web API');
+  }
   const data = await res.json();
 
-  // Merge 18 scenes seamlessly even if an older server instance is still running in memory
   const existingIds = new Set((data.scenes || []).map((s) => s.id));
   const mergedScenes = [...(data.scenes || [])];
   EXTRA_SCENES_FALLBACK.forEach((sc) => {
     if (!existingIds.has(sc.id)) mergedScenes.push(sc);
   });
 
-  return {
+  const normalized = {
     ...data,
     scenes: mergedScenes,
   };
+  await setCachedCatalogLocal(normalized);
+
+  return {
+    ...normalized,
+    customCharacters: localCustomChars,
+  };
 }
 
+// 100% Phone / Browser Local IndexedDB Custom Characters (Zero Hostinger Load!)
 export async function fetchCustomCharacters() {
-  const res = await fetch(`${API_BASE}/custom-characters`, {
-    headers: authHeaders(),
-  });
-  if (!res.ok) return [];
-  return res.json();
+  return listLocalCustomCharacters(getActiveLocalOwnerId());
 }
 
 export async function createCustomCharacter(payload) {
-  const res = await fetch(`${API_BASE}/custom-characters`, {
-    method: 'POST',
-    headers: authHeaders({ 'Content-Type': 'application/json' }),
-    body: JSON.stringify(payload),
-  });
-  const data = await res.json().catch(() => ({}));
-  if (!res.ok) throw new Error(data.error || 'Failed to import character');
-  return data;
+  return saveLocalCustomCharacter(payload, getActiveLocalOwnerId());
 }
 
 export async function deleteCustomCharacter(id) {
-  const res = await fetch(`${API_BASE}/custom-characters/${id}`, {
-    method: 'DELETE',
-    headers: authHeaders(),
-  });
-  const data = await res.json().catch(() => ({}));
-  if (!res.ok) throw new Error(data.error || 'Failed to delete custom character');
-  return data;
+  return deleteLocalCustomCharacter(id);
 }
 
+// 100% Phone / Browser Local IndexedDB Projects (Zero Hostinger Load!)
 export async function fetchProjects() {
-  const res = await fetch(`${API_BASE}/projects`, {
-    headers: authHeaders(),
-  });
-  if (!res.ok) throw new Error('Failed to load saved projects');
-  return res.json();
+  return listLocalProjects(getActiveLocalOwnerId());
 }
 
 export async function fetchProjectById(id) {
-  const res = await fetch(`${API_BASE}/projects/${id}`, {
-    headers: authHeaders(),
-  });
-  if (!res.ok) throw new Error('Project not found');
-  return res.json();
+  return getLocalProjectById(id);
 }
 
 export async function createProject(payload) {
-  const res = await fetch(`${API_BASE}/projects`, {
-    method: 'POST',
-    headers: authHeaders({ 'Content-Type': 'application/json' }),
-    body: JSON.stringify(payload),
-  });
-  if (!res.ok) throw new Error('Failed to create project');
-  return res.json();
+  return saveLocalProject(payload, getActiveLocalOwnerId());
 }
 
 export async function updateProject(id, payload) {
-  const res = await fetch(`${API_BASE}/projects/${id}`, {
-    method: 'PUT',
-    headers: authHeaders({ 'Content-Type': 'application/json' }),
-    body: JSON.stringify(payload),
-  });
-  if (!res.ok) throw new Error('Failed to save project');
-  return res.json();
+  return saveLocalProject({ ...payload, id }, getActiveLocalOwnerId());
 }
 
 export async function deleteProject(id) {
-  const res = await fetch(`${API_BASE}/projects/${id}`, {
-    method: 'DELETE',
-    headers: authHeaders(),
-  });
-  if (!res.ok) throw new Error('Failed to delete project');
-  return res.json();
+  return deleteLocalProject(id);
 }
 
+// 100% Phone / Browser Local IndexedDB Voice Blobs (Zero Hostinger Disk/Bandwidth!)
 export async function uploadVoiceClip(payload) {
-  const res = await fetch(`${API_BASE}/voice/upload`, {
-    method: 'POST',
-    headers: authHeaders({ 'Content-Type': 'application/json' }),
-    body: JSON.stringify(payload),
-  });
-  if (!res.ok) throw new Error('Failed to upload voice clip');
-  return res.json();
+  return saveLocalVoiceClip(payload, getActiveLocalOwnerId());
 }
 
 export async function fetchApiDocs() {
@@ -549,64 +567,130 @@ export async function fetchApiDocs() {
   return res.json();
 }
 
+// ---------------------------------------------------------------------------
+// Firebase Notifications & User Inbox API (Lightweight JSON Only)
+// ---------------------------------------------------------------------------
+export async function fetchPublicFirebaseConfig() {
+  const res = await fetch(`${API_BASE}/notifications/firebase-config`);
+  if (!res.ok) return { enabled: false };
+  return res.json();
+}
+
+export async function registerUserFcmToken(token) {
+  const res = await fetch(`${API_BASE}/notifications/register-token`, {
+    method: 'POST',
+    headers: authHeaders({ 'Content-Type': 'application/json' }),
+    body: JSON.stringify({ token }),
+  });
+  return res.json().catch(() => ({}));
+}
+
+export async function fetchUserNotifications() {
+  const res = await fetch(`${API_BASE}/notifications`, {
+    headers: authHeaders(),
+  });
+  if (!res.ok) return { notifications: [], unreadCount: 0 };
+  return res.json();
+}
+
+export async function markNotificationsRead() {
+  const res = await fetch(`${API_BASE}/notifications/mark-read`, {
+    method: 'POST',
+    headers: authHeaders(),
+  });
+  return res.json().catch(() => ({}));
+}
+
+// ---------------------------------------------------------------------------
+// Super Admin Panel API (tusharmehmed1@gmail.com)
+// ---------------------------------------------------------------------------
+export async function fetchAdminOverview() {
+  const res = await fetch(`${API_BASE}/admin/overview`, {
+    headers: authHeaders(),
+  });
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok) throw new Error(data.error || 'Failed to load Admin Dashboard');
+  return data;
+}
+
+export async function adminUpdateUser(userId, patch) {
+  const res = await fetch(`${API_BASE}/admin/users/${userId}`, {
+    method: 'PATCH',
+    headers: authHeaders({ 'Content-Type': 'application/json' }),
+    body: JSON.stringify(patch),
+  });
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok) throw new Error(data.error || 'Failed to update user');
+  return data;
+}
+
+export async function adminDeleteUser(userId) {
+  const res = await fetch(`${API_BASE}/admin/users/${userId}`, {
+    method: 'DELETE',
+    headers: authHeaders(),
+  });
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok) throw new Error(data.error || 'Failed to delete user');
+  return data;
+}
+
+export async function adminUpdateSiteSettings(payload) {
+  const res = await fetch(`${API_BASE}/admin/settings`, {
+    method: 'PUT',
+    headers: authHeaders({ 'Content-Type': 'application/json' }),
+    body: JSON.stringify(payload),
+  });
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok) throw new Error(data.error || 'Failed to save site settings');
+  return data;
+}
+
+export async function adminSaveFirebaseConfig(payload) {
+  const res = await fetch(`${API_BASE}/admin/firebase`, {
+    method: 'PUT',
+    headers: authHeaders({ 'Content-Type': 'application/json' }),
+    body: JSON.stringify(payload),
+  });
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok) throw new Error(data.error || 'Failed to save Firebase config');
+  return data;
+}
+
+export async function adminSendNotification(payload) {
+  const res = await fetch(`${API_BASE}/admin/notifications/send`, {
+    method: 'POST',
+    headers: authHeaders({ 'Content-Type': 'application/json' }),
+    body: JSON.stringify(payload),
+  });
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok) throw new Error(data.error || 'Failed to send notification');
+  return data;
+}
+
+export async function adminDeleteNotification(notifId) {
+  const res = await fetch(`${API_BASE}/admin/notifications/${notifId}`, {
+    method: 'DELETE',
+    headers: authHeaders(),
+  });
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok) throw new Error(data.error || 'Failed to delete notification');
+  return data;
+}
+
+// Direct Browser-First OpenRouter Discovery & TTS (Zero Hostinger CPU/Bandwidth!)
 export async function fetchOpenRouterModels(rawApiKey) {
   const apiKey = sanitizeApiKey(rawApiKey);
   if (!apiKey) {
     throw new Error('OpenRouter API key দিন (sk-or-v1-...)');
   }
-
-  try {
-    const res = await fetch(`${API_BASE}/openrouter/models`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ apiKey }),
-    });
-
-    if (res.status === 404) {
-      return await fetchOpenRouterModelsDirectBrowser(apiKey);
-    }
-
-    const data = await res.json().catch(() => null);
-    if (!res.ok) {
-      if (res.status === 401 || res.status === 403) {
-        throw new Error(data?.error || 'Invalid OpenRouter API key');
-      }
-      return await fetchOpenRouterModelsDirectBrowser(apiKey);
-    }
-    return data;
-  } catch (err) {
-    if (err.message?.toLowerCase().includes('invalid') || err.message?.includes('সঠিক নয়')) {
-      throw err;
-    }
-    return await fetchOpenRouterModelsDirectBrowser(apiKey);
-  }
+  return await fetchOpenRouterModelsDirectBrowser(apiKey);
 }
 
 export async function generateOpenRouterTTS(payload) {
   const apiKey = sanitizeApiKey(payload?.apiKey);
   if (!apiKey) throw new Error('OpenRouter API key দিন');
 
-  try {
-    const res = await fetch(`${API_BASE}/openrouter/tts`, {
-      method: 'POST',
-      headers: authHeaders({ 'Content-Type': 'application/json' }),
-      body: JSON.stringify({ ...payload, apiKey }),
-    });
-
-    if (res.status !== 404) {
-      const data = await res.json().catch(() => ({}));
-      if (!res.ok) {
-        throw new Error(data.error || data.details || 'OpenRouter voice generation failed');
-      }
-      return data;
-    }
-  } catch (err) {
-    if (!String(err.message).includes('Failed to fetch')) {
-      throw err;
-    }
-  }
-
-  // Direct browser fallback to OpenRouter Audio Speech / Chat Completions
+  // Execute directly from User's Browser -> OpenRouter (Zero Hostinger Traffic!)
   const headers = {
     Authorization: `Bearer ${apiKey}`,
     'Content-Type': 'application/json',

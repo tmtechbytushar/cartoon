@@ -44,6 +44,21 @@ const PORT = process.env.PORT || 4000;
 const PUBLIC_URL = (process.env.PUBLIC_URL || 'https://cartoon.mehmedit.com').replace(/\/+$/, '');
 const PUBLIC_DOMAIN = process.env.PUBLIC_DOMAIN || 'cartoon.mehmedit.com';
 
+// Primary Super Admin Email (Auto-opens Admin Panel on Google Sign-In)
+const PRIMARY_ADMIN_EMAIL = 'tusharmehmed1@gmail.com';
+const EXTRA_ADMIN_EMAILS = new Set(
+  (process.env.ADMIN_EMAILS || '')
+    .split(',')
+    .map((s) => s.trim().toLowerCase())
+    .filter(Boolean)
+);
+
+function isAdminEmail(email) {
+  const clean = String(email || '').trim().toLowerCase();
+  if (!clean) return false;
+  return clean === PRIMARY_ADMIN_EMAIL || EXTRA_ADMIN_EMAILS.has(clean);
+}
+
 // Persistent storage root. Hostinger deploys each release into a fresh
 // hbuilds/versions/<id> folder, so data kept next to the code would be lost on
 // every deploy. Use APP_DATA_DIR if set, else <domain>/app-data on Hostinger,
@@ -119,6 +134,7 @@ function loadDb() {
   if (!Array.isArray(db.customCharacters)) db.customCharacters = [];
   if (!Array.isArray(db.projects)) db.projects = [];
   if (!Array.isArray(db.voices)) db.voices = [];
+  if (!Array.isArray(db.notifications)) db.notifications = [];
   if (!db.settings || typeof db.settings !== 'object') db.settings = {};
   return db;
 }
@@ -273,6 +289,33 @@ function verifySessionToken(token) {
   }
 }
 
+function formatPublicUser(user) {
+  if (!user) return null;
+  const isSuper = isAdminEmail(user.email);
+  const isAdmin = isSuper || user.role === 'admin';
+  return {
+    id: user.id,
+    email: user.email,
+    name: user.name,
+    picture: user.picture,
+    role: isAdmin ? 'admin' : 'user',
+    isAdmin,
+    isSuperAdmin: isSuper,
+    plan: isAdmin ? 'vip' : user.plan || 'free',
+    status: isSuper ? 'active' : user.status || 'active',
+    blockReason: user.blockReason || '',
+    permissions: {
+      canExport: user.permissions?.canExport !== false,
+      canImportChar: user.permissions?.canImportChar !== false,
+      canAiVoice: user.permissions?.canAiVoice !== false,
+    },
+    fcmConnected: Array.isArray(user.fcmTokens) && user.fcmTokens.length > 0,
+    lastReadNotifAt: user.lastReadNotifAt || '',
+    createdAt: user.createdAt,
+    lastLoginAt: user.lastLoginAt,
+  };
+}
+
 function extractUserFromReq(req) {
   const authHeader = req.headers.authorization || '';
   const token = authHeader.startsWith('Bearer ') ? authHeader.slice(7).trim() : '';
@@ -294,7 +337,38 @@ function requireAuth(req, res, next) {
       error: 'Authentication required. অনুগ্রহ করে Continue with Google দিয়ে লগইন করুন।',
     });
   }
+  const isSuper = isAdminEmail(user.email);
+  const isAdmin = isSuper || user.role === 'admin';
+  if (!isSuper && user.status === 'blocked') {
+    return res.status(403).json({
+      blocked: true,
+      error: user.blockReason || 'আপনার অ্যাকাউন্টটি অ্যাডমিন কর্তৃক স্থগিত করা হয়েছে।',
+    });
+  }
+  const db = loadDb();
+  if (!isAdmin && db.settings?.maintenanceMode) {
+    return res.status(503).json({
+      maintenance: true,
+      error:
+        db.settings.maintenanceMessage ||
+        'সাইটে বর্তমানে রক্ষণাবেক্ষণের কাজ চলছে। অনুগ্রহ করে কিছুক্ষণ পর চেষ্টা করুন।',
+    });
+  }
   req.user = user;
+  req.isAdmin = isAdmin;
+  next();
+}
+
+function requireAdmin(req, res, next) {
+  const user = extractUserFromReq(req);
+  if (!user) {
+    return res.status(401).json({ error: 'Admin login required.' });
+  }
+  if (!isAdminEmail(user.email) && user.role !== 'admin') {
+    return res.status(403).json({ error: 'Admin access denied.' });
+  }
+  req.user = user;
+  req.isAdmin = true;
   next();
 }
 
@@ -474,7 +548,13 @@ app.post('/api/v1/auth/google', authRateLimit, async (req, res) => {
 
     const db = loadDb();
     const now = new Date().toISOString();
-    let user = db.users.find((u) => u.googleSub === googleSub || u.email === email);
+    let user = db.users.find(
+      (u) =>
+        u.googleSub === googleSub ||
+        String(u.email || '').toLowerCase() === String(email || '').toLowerCase()
+    );
+
+    const isSuper = isAdminEmail(email);
 
     if (!user) {
       user = {
@@ -483,6 +563,16 @@ app.post('/api/v1/auth/google', authRateLimit, async (req, res) => {
         email,
         name,
         picture,
+        role: isSuper ? 'admin' : 'user',
+        plan: isSuper ? 'vip' : 'free',
+        status: 'active',
+        blockReason: '',
+        permissions: {
+          canExport: true,
+          canImportChar: true,
+          canAiVoice: true,
+        },
+        fcmTokens: [],
         createdAt: now,
         lastLoginAt: now,
       };
@@ -491,21 +581,37 @@ app.post('/api/v1/auth/google', authRateLimit, async (req, res) => {
       user.googleSub = googleSub;
       user.name = name || user.name;
       user.picture = picture || user.picture;
+      if (isSuper) {
+        user.role = 'admin';
+        user.status = 'active';
+      }
       user.lastLoginAt = now;
     }
 
     saveDb(db);
+
+    if (!isSuper && user.status === 'blocked') {
+      return res.status(403).json({
+        blocked: true,
+        error: user.blockReason || 'আপনার অ্যাকাউন্টটি অ্যাডমিন কর্তৃক স্থগিত করা হয়েছে।',
+      });
+    }
+
+    if (!isSuper && user.role !== 'admin' && db.settings?.maintenanceMode) {
+      return res.status(503).json({
+        maintenance: true,
+        error:
+          db.settings.maintenanceMessage ||
+          'সাইটে বর্তমানে রক্ষণাবেক্ষণের কাজ চলছে। কিছুক্ষণ পর আবার চেষ্টা করুন।',
+      });
+    }
+
     const sessionToken = signSessionToken(user);
 
     res.json({
       ok: true,
       token: sessionToken,
-      user: {
-        id: user.id,
-        email: user.email,
-        name: user.name,
-        picture: user.picture,
-      },
+      user: formatPublicUser(user),
     });
   } catch (err) {
     res.status(500).json({
@@ -516,19 +622,506 @@ app.post('/api/v1/auth/google', authRateLimit, async (req, res) => {
 });
 
 app.get('/api/v1/auth/me', requireAuth, (req, res) => {
+  const db = loadDb();
   res.json({
     ok: true,
-    user: {
-      id: req.user.id,
-      email: req.user.email,
-      name: req.user.name,
-      picture: req.user.picture,
+    user: formatPublicUser(req.user),
+    siteSettings: {
+      announcementBanner: db.settings?.announcementBanner || '',
+      maintenanceMode: Boolean(db.settings?.maintenanceMode),
     },
   });
 });
 
 app.post('/api/v1/auth/logout', (req, res) => {
   res.json({ ok: true });
+});
+
+// ---------------------------------------------------------------------------
+// Firebase Cloud Messaging (FCM HTTP v1 + Realtime DB) & User Notifications
+// ---------------------------------------------------------------------------
+let cachedFirebaseAccessToken = { token: '', expMs: 0, clientEmail: '' };
+
+async function getFirebaseServiceAccessToken(serviceAccount) {
+  if (!serviceAccount?.client_email || !serviceAccount?.private_key) {
+    throw new Error('Firebase Service Account client_email or private_key missing');
+  }
+
+  const nowMs = Date.now();
+  if (
+    cachedFirebaseAccessToken.token &&
+    cachedFirebaseAccessToken.clientEmail === serviceAccount.client_email &&
+    cachedFirebaseAccessToken.expMs > nowMs + 60_000
+  ) {
+    return cachedFirebaseAccessToken.token;
+  }
+
+  const nowSec = Math.floor(nowMs / 1000);
+  const headerB64 = Buffer.from(JSON.stringify({ alg: 'RS256', typ: 'JWT' })).toString('base64url');
+  const claimB64 = Buffer.from(
+    JSON.stringify({
+      iss: serviceAccount.client_email,
+      scope: [
+        'https://www.googleapis.com/auth/firebase.messaging',
+        'https://www.googleapis.com/auth/firebase.database',
+        'https://www.googleapis.com/auth/userinfo.email',
+      ].join(' '),
+      aud: 'https://oauth2.googleapis.com/token',
+      iat: nowSec,
+      exp: nowSec + 3600,
+    })
+  ).toString('base64url');
+
+  const unsignedJwt = `${headerB64}.${claimB64}`;
+  const formattedKey = String(serviceAccount.private_key).replace(/\\n/g, '\n');
+  const signer = crypto.createSign('RSA-SHA256');
+  signer.update(unsignedJwt);
+  const signatureB64 = signer.sign(formattedKey, 'base64url');
+  const assertion = `${unsignedJwt}.${signatureB64}`;
+
+  const tokenRes = await fetch('https://oauth2.googleapis.com/token', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+    body: new URLSearchParams({
+      grant_type: 'urn:ietf:params:oauth:grant-type:jwt-bearer',
+      assertion,
+    }),
+  });
+  const tokenJson = await tokenRes.json().catch(() => ({}));
+  if (!tokenRes.ok || !tokenJson.access_token) {
+    throw new Error(
+      tokenJson.error_description || tokenJson.error || 'Firebase Service Account OAuth failed'
+    );
+  }
+
+  cachedFirebaseAccessToken = {
+    token: tokenJson.access_token,
+    expMs: nowMs + (Number(tokenJson.expires_in) || 3500) * 1000,
+    clientEmail: serviceAccount.client_email,
+  };
+  return tokenJson.access_token;
+}
+
+async function dispatchFirebasePushAndSync(db, notifRecord, targetUsers) {
+  const fb = db.settings?.firebase || {};
+  const sa = fb.serviceAccount;
+  const projectId = sa?.project_id || fb.webConfig?.projectId;
+  const databaseURL = (fb.webConfig?.databaseURL || '').replace(/\/+$/, '');
+
+  const tokens = [];
+  targetUsers.forEach((u) => {
+    if (Array.isArray(u.fcmTokens)) {
+      u.fcmTokens.forEach((t) => {
+        if (t && !tokens.includes(t)) tokens.push(t);
+      });
+    }
+  });
+
+  let fcmSent = 0;
+  let fcmFailed = 0;
+  let rtdbSynced = false;
+  let fbError = '';
+
+  if (sa?.client_email && sa?.private_key && projectId) {
+    try {
+      const accessToken = await getFirebaseServiceAccessToken(sa);
+
+      // 1. Optional Firebase Realtime Database instant sync
+      if (databaseURL) {
+        const rtRes = await fetch(
+          `${databaseURL}/toongram_notifications/${notifRecord.id}.json?access_token=${encodeURIComponent(
+            accessToken
+          )}`,
+          {
+            method: 'PUT',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify(notifRecord),
+          }
+        ).catch(() => null);
+        if (rtRes?.ok) rtdbSynced = true;
+      }
+
+      // 2. Firebase Cloud Messaging HTTP v1 Web Push Dispatch to all subscribed phones/browsers
+      if (tokens.length > 0) {
+        const deadTokens = new Set();
+        await Promise.all(
+          tokens.map(async (fcmToken) => {
+            try {
+              const resp = await fetch(
+                `https://fcm.googleapis.com/v1/projects/${encodeURIComponent(
+                  projectId
+                )}/messages:send`,
+                {
+                  method: 'POST',
+                  headers: {
+                    Authorization: `Bearer ${accessToken}`,
+                    'Content-Type': 'application/json',
+                  },
+                  body: JSON.stringify({
+                    message: {
+                      token: fcmToken,
+                      notification: {
+                        title: notifRecord.title,
+                        body: notifRecord.body,
+                      },
+                      data: {
+                        notifId: notifRecord.id,
+                        title: notifRecord.title,
+                        body: notifRecord.body,
+                        link: notifRecord.link || PUBLIC_URL,
+                        type: notifRecord.type || 'info',
+                      },
+                      webpush: {
+                        fcmOptions: {
+                          link: notifRecord.link || PUBLIC_URL,
+                        },
+                      },
+                    },
+                  }),
+                }
+              );
+              if (resp.ok) {
+                fcmSent++;
+              } else {
+                fcmFailed++;
+                if (resp.status === 404 || resp.status === 410) {
+                  deadTokens.add(fcmToken);
+                }
+              }
+            } catch {
+              fcmFailed++;
+            }
+          })
+        );
+
+        // Clean up expired/uninstalled browser FCM tokens automatically
+        if (deadTokens.size > 0) {
+          db.users.forEach((u) => {
+            if (Array.isArray(u.fcmTokens)) {
+              u.fcmTokens = u.fcmTokens.filter((t) => !deadTokens.has(t));
+            }
+          });
+          saveDb(db);
+        }
+      }
+    } catch (err) {
+      fbError = err.message;
+    }
+  }
+
+  return { fcmSent, fcmFailed, totalTokens: tokens.length, rtdbSynced, fbError };
+}
+
+// Public Firebase Web Config for Browser FCM Push Subscription
+app.get('/api/v1/notifications/firebase-config', (req, res) => {
+  const db = loadDb();
+  const fb = db.settings?.firebase || {};
+  const wc = fb.webConfig || {};
+  const enabled = Boolean(wc.apiKey && wc.projectId && wc.messagingSenderId && wc.appId);
+  res.json({
+    ok: true,
+    enabled,
+    webConfig: enabled
+      ? {
+          apiKey: wc.apiKey,
+          authDomain: wc.authDomain || `${wc.projectId}.firebaseapp.com`,
+          projectId: wc.projectId,
+          storageBucket: wc.storageBucket || `${wc.projectId}.appspot.com`,
+          messagingSenderId: wc.messagingSenderId,
+          appId: wc.appId,
+          databaseURL: wc.databaseURL || '',
+        }
+      : null,
+    vapidKey: fb.vapidKey || '',
+  });
+});
+
+app.post('/api/v1/notifications/register-token', requireAuth, (req, res) => {
+  const token = String(req.body?.token || '').trim();
+  if (!token || token.length < 20) {
+    return res.status(400).json({ error: 'Invalid FCM token' });
+  }
+  const db = loadDb();
+  const user = db.users.find((u) => u.id === req.user.id);
+  if (user) {
+    if (!Array.isArray(user.fcmTokens)) user.fcmTokens = [];
+    user.fcmTokens = [token, ...user.fcmTokens.filter((t) => t !== token)].slice(0, 5);
+    saveDb(db);
+  }
+  res.json({ ok: true, registered: true });
+});
+
+app.get('/api/v1/notifications', requireAuth, (req, res) => {
+  const db = loadDb();
+  const myNotifs = (db.notifications || [])
+    .filter((n) => n.target === 'all' || n.targetUserId === req.user.id)
+    .slice(0, 40);
+
+  const lastRead = req.user.lastReadNotifAt || '';
+  const unreadCount = myNotifs.filter((n) => !lastRead || n.createdAt > lastRead).length;
+
+  res.json({
+    ok: true,
+    notifications: myNotifs,
+    unreadCount,
+    user: formatPublicUser(req.user),
+    siteSettings: {
+      announcementBanner: db.settings?.announcementBanner || '',
+      maintenanceMode: Boolean(db.settings?.maintenanceMode),
+    },
+  });
+});
+
+app.post('/api/v1/notifications/mark-read', requireAuth, (req, res) => {
+  const db = loadDb();
+  const user = db.users.find((u) => u.id === req.user.id);
+  const now = new Date().toISOString();
+  if (user) {
+    user.lastReadNotifAt = now;
+    saveDb(db);
+  }
+  res.json({ ok: true, lastReadNotifAt: now });
+});
+
+// ---------------------------------------------------------------------------
+// Super Admin Control Center Endpoints (tusharmehmed1@gmail.com)
+// ---------------------------------------------------------------------------
+app.get('/api/v1/admin/overview', requireAdmin, (req, res) => {
+  const db = loadDb();
+  const nowMs = Date.now();
+  const dayAgoIso = new Date(nowMs - 24 * 60 * 60 * 1000).toISOString();
+
+  const users = db.users
+    .map((u) => formatPublicUser(u))
+    .sort((a, b) => String(b.lastLoginAt || '').localeCompare(String(a.lastLoginAt || '')));
+
+  const active24h = users.filter((u) => u.lastLoginAt && u.lastLoginAt >= dayAgoIso).length;
+  const blockedCount = users.filter((u) => u.status === 'blocked').length;
+  const fcmSubscribers = users.filter((u) => u.fcmConnected).length;
+
+  const usage = getStorageUsage(db);
+  const serverBytesUsed = Object.values(usage).reduce((s, v) => s + (Number(v) || 0), 0);
+  const mem = process.memoryUsage();
+
+  const fb = db.settings?.firebase || {};
+  const webCfg = fb.webConfig || {};
+  const hasWebCfg = Boolean(webCfg.apiKey && webCfg.projectId && webCfg.messagingSenderId && webCfg.appId);
+  const hasServiceAcc = Boolean(fb.serviceAccount?.client_email && fb.serviceAccount?.private_key);
+
+  res.json({
+    ok: true,
+    adminEmail: PRIMARY_ADMIN_EMAIL,
+    stats: {
+      totalUsers: users.length,
+      active24h,
+      blockedCount,
+      fcmSubscribers,
+      totalNotifications: (db.notifications || []).length,
+      serverMemoryMB: Math.round(mem.rss / MB),
+      serverUploadsMB: Number((serverBytesUsed / MB).toFixed(2)),
+      clientStorageMode: 'Browser Cache + Phone IndexedDB (Hostinger Offloaded)',
+    },
+    siteSettings: {
+      maintenanceMode: Boolean(db.settings?.maintenanceMode),
+      maintenanceMessage: db.settings?.maintenanceMessage || '',
+      announcementBanner: db.settings?.announcementBanner || '',
+    },
+    firebaseStatus: {
+      webConfigured: hasWebCfg,
+      fcmServerConfigured: hasServiceAcc,
+      vapidKey: fb.vapidKey || '',
+      webConfig: webCfg,
+      serviceAccountEmail: fb.serviceAccount?.client_email || '',
+      projectId: fb.serviceAccount?.project_id || webCfg.projectId || '',
+    },
+    users,
+    notifications: (db.notifications || []).slice(0, 50),
+  });
+});
+
+app.patch('/api/v1/admin/users/:id', requireAdmin, (req, res) => {
+  const db = loadDb();
+  const target = db.users.find((u) => u.id === req.params.id);
+  if (!target) return res.status(404).json({ error: 'User not found' });
+
+  const isTargetSuper = isAdminEmail(target.email);
+  const { status, blockReason, role, plan, permissions } = req.body || {};
+
+  if (status !== undefined) {
+    if (isTargetSuper && status === 'blocked') {
+      return res.status(400).json({ error: 'Primary Super Admin ব্লক করা যাবে না!' });
+    }
+    target.status = status === 'blocked' ? 'blocked' : 'active';
+  }
+  if (blockReason !== undefined) {
+    target.blockReason = String(blockReason || '').slice(0, 200);
+  }
+  if (role !== undefined && !isTargetSuper) {
+    target.role = role === 'admin' ? 'admin' : 'user';
+  }
+  if (plan !== undefined) {
+    target.plan = plan === 'vip' ? 'vip' : 'free';
+  }
+  if (permissions && typeof permissions === 'object') {
+    target.permissions = {
+      canExport: permissions.canExport !== false,
+      canImportChar: permissions.canImportChar !== false,
+      canAiVoice: permissions.canAiVoice !== false,
+    };
+  }
+
+  saveDb(db);
+  res.json({ ok: true, user: formatPublicUser(target) });
+});
+
+app.delete('/api/v1/admin/users/:id', requireAdmin, (req, res) => {
+  const db = loadDb();
+  const target = db.users.find((u) => u.id === req.params.id);
+  if (!target) return res.status(404).json({ error: 'User not found' });
+  if (isAdminEmail(target.email)) {
+    return res.status(400).json({ error: 'Primary Super Admin ডিলিট করা যাবে না!' });
+  }
+
+  db.users = db.users.filter((u) => u.id !== target.id);
+  db.projects = db.projects.filter((p) => p.ownerId !== target.id);
+  db.customCharacters = db.customCharacters.filter((c) => c.ownerId !== target.id);
+  saveDb(db);
+  res.json({ ok: true, deletedId: target.id });
+});
+
+app.put('/api/v1/admin/settings', requireAdmin, (req, res) => {
+  const db = loadDb();
+  const { maintenanceMode, maintenanceMessage, announcementBanner } = req.body || {};
+  db.settings.maintenanceMode = Boolean(maintenanceMode);
+  db.settings.maintenanceMessage = String(maintenanceMessage || '').trim().slice(0, 240);
+  db.settings.announcementBanner = String(announcementBanner || '').trim().slice(0, 240);
+  saveDb(db);
+  res.json({
+    ok: true,
+    siteSettings: {
+      maintenanceMode: db.settings.maintenanceMode,
+      maintenanceMessage: db.settings.maintenanceMessage,
+      announcementBanner: db.settings.announcementBanner,
+    },
+  });
+});
+
+app.put('/api/v1/admin/firebase', requireAdmin, async (req, res) => {
+  const db = loadDb();
+  const { webConfig, vapidKey, serviceAccountJson } = req.body || {};
+
+  if (!db.settings.firebase) db.settings.firebase = {};
+
+  if (webConfig && typeof webConfig === 'object') {
+    db.settings.firebase.webConfig = {
+      apiKey: String(webConfig.apiKey || '').trim(),
+      authDomain: String(webConfig.authDomain || '').trim(),
+      projectId: String(webConfig.projectId || '').trim(),
+      storageBucket: String(webConfig.storageBucket || '').trim(),
+      messagingSenderId: String(webConfig.messagingSenderId || '').trim(),
+      appId: String(webConfig.appId || '').trim(),
+      databaseURL: String(webConfig.databaseURL || '').trim(),
+    };
+  }
+  if (vapidKey !== undefined) {
+    db.settings.firebase.vapidKey = String(vapidKey || '').trim();
+  }
+
+  let verifiedFcm = false;
+  if (serviceAccountJson) {
+    let parsedSa = serviceAccountJson;
+    if (typeof serviceAccountJson === 'string' && serviceAccountJson.trim()) {
+      try {
+        parsedSa = JSON.parse(serviceAccountJson.trim());
+      } catch {
+        return res.status(400).json({ error: 'Service Account JSON সঠিক ফরম্যাটে নেই।' });
+      }
+    }
+    if (parsedSa && typeof parsedSa === 'object' && parsedSa.client_email && parsedSa.private_key) {
+      // Verify Service Account credentials directly with Google OAuth!
+      try {
+        cachedFirebaseAccessToken = { token: '', expMs: 0, clientEmail: '' };
+        await getFirebaseServiceAccessToken(parsedSa);
+        verifiedFcm = true;
+      } catch (err) {
+        return res.status(400).json({
+          error: `Firebase Service Account ভেরিফাই ব্যর্থ: ${err.message}`,
+        });
+      }
+      db.settings.firebase.serviceAccount = {
+        project_id: parsedSa.project_id,
+        client_email: parsedSa.client_email,
+        private_key: parsedSa.private_key,
+      };
+    }
+  }
+
+  saveDb(db);
+  res.json({
+    ok: true,
+    verifiedFcm,
+    message: 'Firebase Notification কনফিগারেশন সফলভাবে সেভ হয়েছে!',
+  });
+});
+
+app.post('/api/v1/admin/notifications/send', requireAdmin, async (req, res) => {
+  const {
+    title,
+    body,
+    link = '',
+    type = 'info', // 'info' | 'success' | 'warning' | 'promo'
+    target = 'all', // 'all' | 'user'
+    targetUserId = '',
+  } = req.body || {};
+
+  const cleanTitle = String(title || '').trim();
+  const cleanBody = String(body || '').trim();
+  if (!cleanTitle || !cleanBody) {
+    return res.status(400).json({ error: 'নোটিফিকেশনের Title এবং Message উভয়ই দিন।' });
+  }
+
+  const db = loadDb();
+  let targetUsers = db.users;
+  let targetLabel = 'All Users';
+
+  if (target === 'user' && targetUserId) {
+    const found = db.users.find((u) => u.id === targetUserId || u.email === targetUserId);
+    if (!found) return res.status(404).json({ error: 'Target user পাওয়া যায়নি।' });
+    targetUsers = [found];
+    targetLabel = `${found.name} (${found.email})`;
+  }
+
+  const notifRecord = {
+    id: `notif-${crypto.randomUUID().slice(0, 8)}`,
+    title: cleanTitle.slice(0, 100),
+    body: cleanBody.slice(0, 500),
+    link: String(link || '').trim().slice(0, 250),
+    type,
+    target: target === 'user' && targetUsers.length === 1 ? 'user' : 'all',
+    targetUserId: target === 'user' && targetUsers.length === 1 ? targetUsers[0].id : '',
+    targetLabel,
+    senderEmail: req.user.email,
+    createdAt: new Date().toISOString(),
+  };
+
+  db.notifications.unshift(notifRecord);
+  db.notifications = db.notifications.slice(0, 100);
+  saveDb(db);
+
+  const pushResult = await dispatchFirebasePushAndSync(db, notifRecord, targetUsers);
+
+  res.status(201).json({
+    ok: true,
+    notification: notifRecord,
+    pushResult,
+  });
+});
+
+app.delete('/api/v1/admin/notifications/:id', requireAdmin, (req, res) => {
+  const db = loadDb();
+  db.notifications = (db.notifications || []).filter((n) => n.id !== req.params.id);
+  saveDb(db);
+  res.json({ ok: true, deletedId: req.params.id });
 });
 
 // ---------------------------------------------------------------------------
@@ -1474,12 +2067,30 @@ app.post('/api/v1/openrouter/tts', requireAuth, uploadRateLimit, async (req, res
   }
 });
 
-// Serve production frontend if built
+// Serve production frontend with aggressive browser caching for hashed assets
+// so repeat visits load 100% from Browser/Phone Cache without taxing Hostinger!
 const CLIENT_DIST = path.join(__dirname, '..', 'client', 'dist');
 if (fs.existsSync(CLIENT_DIST)) {
-  app.use(express.static(CLIENT_DIST));
+  app.use(
+    '/assets',
+    express.static(path.join(CLIENT_DIST, 'assets'), {
+      maxAge: '365d',
+      immutable: true,
+    })
+  );
+  app.use(
+    express.static(CLIENT_DIST, {
+      maxAge: '1h',
+      setHeaders: (res, filePath) => {
+        if (filePath.endsWith('sw.js') || filePath.endsWith('firebase-messaging-sw.js') || filePath.endsWith('index.html')) {
+          res.setHeader('Cache-Control', 'no-cache');
+        }
+      },
+    })
+  );
   app.get('*', (req, res, next) => {
     if (req.path.startsWith('/api') || req.path.startsWith('/uploads')) return next();
+    res.setHeader('Cache-Control', 'no-cache');
     res.sendFile(path.join(CLIENT_DIST, 'index.html'));
   });
 }
