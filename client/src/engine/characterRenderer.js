@@ -363,14 +363,15 @@ function drawSculptedLeg(ctx, x, y, ang1, ang2, opts) {
     accentColor,
     isFemale,
     isBack = false,
+    keepFootFlat = false,
   } = opts;
 
   const pCol = isBack ? shadeColor(pantsColor, -16) : pantsColor;
   const legSkin = isBack ? shadeColor(skinBase, -12) : skinBase;
   const legSkinDark = isBack ? shadeColor(skinShadow, -14) : skinShadow;
 
-  const rThigh = isFemale ? 6.8 : 7.6;
-  const rKnee = isFemale ? 5.3 : 5.9;
+  const rThigh = isFemale ? 6.9 : 7.8;
+  const rKnee = isFemale ? 5.4 : 6.0;
   const rAnkle = isFemale ? 4.0 : 4.6;
 
   ctx.save();
@@ -383,6 +384,12 @@ function drawSculptedLeg(ctx, x, y, ang1, ang2, opts) {
   drawTaperedSegment(ctx, len1, rThigh, rKnee, thighGrad, shadeColor(pCol, -28));
 
   ctx.translate(0, len1);
+  // Smooth anatomical rounded knee joint cap so bent knees in sitting/running never notch
+  ctx.fillStyle = shadeColor(pCol, -4);
+  ctx.beginPath();
+  ctx.arc(0, 0, rKnee * 0.96, 0, Math.PI * 2);
+  ctx.fill();
+
   ctx.rotate(ang2);
 
   if (pantsType === 'shorts-skirt') {
@@ -399,6 +406,9 @@ function drawSculptedLeg(ctx, x, y, ang1, ang2, opts) {
   }
 
   ctx.translate(0, len2);
+  if (keepFootFlat) {
+    ctx.rotate(-(ang1 + ang2));
+  }
   drawFootwear(ctx, shoeType, legSkin, shadeColor(pCol, -32), accentColor);
   ctx.restore();
 }
@@ -984,7 +994,7 @@ export function computeVisemeForBlock(block, localTime, globalTime, syncOpts = {
     return words.length > 0 ? 'slight' : 'closed';
   }
 
-  if (block.action === 'talk' || block.action === 'phone') {
+  if (block.action === 'talk' || block.action === 'sit-talk' || block.action === 'phone') {
     const cycle = ['closed', 'mm', 'ah', 'slight', 'ee', 'closed', 'oh', 'ah', 'slight'];
     const step = Math.floor(globalTime * 9.5) % cycle.length;
     return cycle[step];
@@ -992,6 +1002,8 @@ export function computeVisemeForBlock(block, localTime, globalTime, syncOpts = {
 
   return 'closed';
 }
+
+const SEATED_ACTIONS = new Set(['sit', 'sit-talk']);
 
 export function evaluateActorAtTime(actor, currentTime) {
   const blocks = Array.isArray(actor.blocks) ? actor.blocks : [];
@@ -1004,10 +1016,22 @@ export function evaluateActorAtTime(actor, currentTime) {
     const pastBlocks = sorted.filter((b) => b.startTime + b.duration <= currentTime);
     if (pastBlocks.length > 0) {
       const last = pastBlocks[pastBlocks.length - 1];
+      if (last.action === 'hide') {
+        return {
+          x: last.toX ?? actor.x,
+          y: last.toY ?? actor.y,
+          action: 'hide',
+          expression: 'neutral',
+          activeBlock: null,
+          localTime: 0,
+          autoFlip: actor.flipX,
+        };
+      }
+      const holdSit = SEATED_ACTIONS.has(last.action);
       return {
         x: last.toX ?? actor.x,
         y: last.toY ?? actor.y,
-        action: 'idle',
+        action: holdSit ? 'sit' : 'idle',
         expression: 'neutral',
         activeBlock: null,
         localTime: 0,
@@ -1015,10 +1039,11 @@ export function evaluateActorAtTime(actor, currentTime) {
       };
     }
     const first = sorted[0];
+    const holdSit = SEATED_ACTIONS.has(first.action);
     return {
       x: first.fromX ?? actor.x,
       y: first.fromY ?? actor.y,
-      action: 'idle',
+      action: holdSit ? 'sit' : 'idle',
       expression: 'neutral',
       activeBlock: null,
       localTime: 0,
@@ -1179,9 +1204,9 @@ function renderCustomSpriteCharacter(ctx, actor, meta, evalState, globalTime, op
     tilt = 0.08;
     stretchY = 0.96;
     squashX = 1.02;
-  } else if (action === 'sit') {
+  } else if (action === 'sit' || action === 'sit-talk') {
     sitOffsetY = 20;
-    bobY = 0;
+    bobY = action === 'sit-talk' ? Math.sin(globalTime * 5.2) * 0.9 : 0;
   }
 
   const targetH = Number(meta?.spriteHeight) || 148;
@@ -1256,6 +1281,7 @@ function renderCustomSpriteCharacter(ctx, actor, meta, evalState, globalTime, op
 }
 
 export function renderCharacter(ctx, actor, charMeta, evalState, globalTime, options = {}) {
+  if (evalState?.action === 'hide') return;
   const effectiveMeta = charMeta || actor?.customCharMeta || {};
   if (effectiveMeta.isCustom && effectiveMeta.importType !== 'head-rig') {
     return renderCustomSpriteCharacter(ctx, actor, effectiveMeta, evalState, globalTime, options);
@@ -1308,23 +1334,34 @@ export function renderCharacter(ctx, actor, charMeta, evalState, globalTime, opt
     pantsType = 'salwar';
   }
 
-  // Smooth Procedural Animation Angles across all 22 Movements
-  let bodyBob = Math.sin(globalTime * 2.8) * 1.3;
+  // Smooth Procedural Animation Angles across all Movements (Feet stay planted on ground!)
+  const phaseSeed = ((actor?.x || 0) * 0.017) % 6.28;
+  const breath = Math.sin(globalTime * 2.3 + phaseSeed);
+  let bodyBob = 0; // Root vertical bounce (only for walk/run/jump/dance/happy — standing feet stay planted!)
+  let torsoBreathY = breath * 0.95; // Subtle upper-body breathing while feet stay locked to ground
   let bodyShiftX = 0;
-  let torsoLean = 0;
-  let headTilt = Math.sin(globalTime * 1.9) * 0.025;
+  let torsoLean = 0.015 + breath * 0.008;
+  let headTilt = Math.sin(globalTime * 1.8 + phaseSeed) * 0.024;
 
-  let fArm1 = 0.16, fArm2 = -0.22;
-  let bArm1 = -0.12, bArm2 = -0.18;
-  let fLeg1 = 0.04, fLeg2 = 0;
-  let bLeg1 = -0.04, bLeg2 = 0;
+  // Natural relaxed 3/4 contrapposto standing stance
+  let fArm1 = 0.11 - breath * 0.02, fArm2 = -0.28;
+  let bArm1 = -0.07 + breath * 0.018, bArm2 = -0.20;
+  let fLeg1 = 0.055, fLeg2 = 0.02;
+  let bLeg1 = -0.055, bLeg2 = 0.025;
   let hipOffsetY = 0;
   let heldItem = null;
 
+  const viseme = liveViseme || computeVisemeForBlock(activeBlock, localTime, globalTime, syncOpts);
+  const isGhost = outfit === 'ghost';
+  const isSeated = action === 'sit' || action === 'sit-talk';
+  const isSpeakingNow =
+    viseme !== 'closed' || Boolean(activeBlock?.dialogue && localTime < activeBlock.duration * 0.92);
+
   if (action === 'walk') {
     const w = globalTime * 8.2;
-    bodyBob = Math.abs(Math.sin(w)) * -3.6;
-    torsoLean = 0.04;
+    bodyBob = Math.abs(Math.sin(w)) * -3.4;
+    torsoBreathY = 0;
+    torsoLean = 0.045;
     fLeg1 = Math.sin(w) * 0.5;
     fLeg2 = Math.max(0, -Math.cos(w) * 0.42);
     bLeg1 = -Math.sin(w) * 0.5;
@@ -1336,6 +1373,7 @@ export function renderCharacter(ctx, actor, charMeta, evalState, globalTime, opt
   } else if (action === 'run') {
     const r = globalTime * 13.8;
     bodyBob = Math.abs(Math.sin(r)) * -7.5;
+    torsoBreathY = 0;
     torsoLean = 0.17;
     fLeg1 = Math.sin(r) * 0.82;
     fLeg2 = 0.42 + Math.max(0, -Math.cos(r) * 0.48);
@@ -1349,6 +1387,7 @@ export function renderCharacter(ctx, actor, charMeta, evalState, globalTime, opt
     const sn = globalTime * 5.6;
     hipOffsetY = 8;
     bodyBob = Math.abs(Math.sin(sn)) * -2.8;
+    torsoBreathY = 0;
     torsoLean = 0.24;
     headTilt = -0.08;
     fLeg1 = -0.25 + Math.sin(sn) * 0.42;
@@ -1363,6 +1402,7 @@ export function renderCharacter(ctx, actor, charMeta, evalState, globalTime, opt
     const phase = (globalTime * 4.8) % Math.PI;
     const air = Math.sin(phase);
     bodyBob = -air * 36;
+    torsoBreathY = 0;
     torsoLean = air > 0.3 ? -0.05 : 0.12;
     fLeg1 = -air * 0.55;
     fLeg2 = air * 0.85;
@@ -1375,6 +1415,7 @@ export function renderCharacter(ctx, actor, charMeta, evalState, globalTime, opt
   } else if (action === 'dance') {
     const d = globalTime * 8.4;
     bodyBob = -Math.abs(Math.sin(d)) * 8.5;
+    torsoBreathY = 0;
     bodyShiftX = Math.cos(d * 0.5) * 6;
     torsoLean = Math.sin(d * 0.5) * 0.14;
     headTilt = -Math.sin(d * 0.5) * 0.12;
@@ -1388,17 +1429,17 @@ export function renderCharacter(ctx, actor, charMeta, evalState, globalTime, opt
     bArm2 = -0.55 - Math.cos(d) * 0.35;
   } else if (action === 'laugh') {
     const lf = globalTime * 15;
-    bodyBob = -Math.abs(Math.sin(lf)) * 3.8;
-    torsoLean = -0.1;
-    headTilt = -0.18 + Math.sin(lf) * 0.05;
+    torsoBreathY = -Math.abs(Math.sin(lf)) * 2.6;
+    torsoLean = -0.09;
+    headTilt = -0.17 + Math.sin(lf) * 0.05;
     fArm1 = -0.35;
     fArm2 = -1.35; // holding belly laughing
     bArm1 = -0.25;
     bArm2 = -1.1;
   } else if (action === 'cry') {
-    const sob = Math.sin(globalTime * 12) * 1.6;
-    bodyBob = Math.abs(sob);
-    torsoLean = 0.15;
+    const sob = Math.sin(globalTime * 12) * 1.4;
+    torsoBreathY = Math.abs(sob);
+    torsoLean = 0.14;
     headTilt = 0.22;
     fArm1 = -1.42 + sob * 0.04;
     fArm2 = -1.32; // wiping tears near eye
@@ -1436,26 +1477,28 @@ export function renderCharacter(ctx, actor, charMeta, evalState, globalTime, opt
     bArm1 = 0.2;
     bArm2 = -1.15;
   } else if (action === 'salute') {
-    torsoLean = 0.05;
-    headTilt = 0.09;
+    torsoLean = 0.04;
+    headTilt = 0.08;
     fArm1 = -1.68;
     fArm2 = -1.45; // crisp salam/salute to forehead
-    bArm1 = 0.1;
-    bArm2 = -0.08;
+    bArm1 = 0.08;
+    bArm2 = -0.12;
+    fLeg1 = 0.02;
+    bLeg1 = -0.02;
   } else if (action === 'shocked') {
     const sh = Math.sin(globalTime * 22) * 0.04;
-    bodyBob = -4;
+    bodyBob = -3;
     torsoLean = -0.14;
     headTilt = -0.12;
     fArm1 = -1.85 + sh;
     fArm2 = -0.45;
     bArm1 = -1.7 - sh;
     bArm2 = -0.45;
-    fLeg1 = -0.12;
-    bLeg1 = 0.12;
+    fLeg1 = -0.1;
+    bLeg1 = 0.1;
   } else if (action === 'sleep') {
     const br = Math.sin(globalTime * 1.5);
-    bodyBob = br * 1.8;
+    torsoBreathY = br * 1.6;
     torsoLean = 0.11;
     headTilt = 0.26 + br * 0.04;
     fArm1 = 0.18;
@@ -1467,29 +1510,48 @@ export function renderCharacter(ctx, actor, charMeta, evalState, globalTime, opt
     fArm2 = Math.sin(globalTime * 9.5) * 0.42 - 0.18;
     headTilt = 0.07;
   } else if (action === 'talk') {
-    const g = globalTime * 5.2;
-    fArm1 = -0.44 + Math.sin(g) * 0.2;
-    fArm2 = -0.84 + Math.cos(g) * 0.18;
-    bArm1 = 0.14;
-    bArm2 = -0.42;
-    headTilt = Math.sin(globalTime * 4.0) * 0.065;
+    const g = globalTime * 5.0 + phaseSeed;
+    torsoLean = 0.028 + Math.sin(g * 0.5) * 0.015;
+    fArm1 = -0.42 + Math.sin(g) * 0.19;
+    fArm2 = -0.86 + Math.cos(g) * 0.17;
+    bArm1 = 0.08 + Math.sin(g * 0.7) * 0.05;
+    bArm2 = -0.38;
+    headTilt = Math.sin(globalTime * 3.8) * 0.058;
   } else if (action === 'teach') {
     fArm1 = -1.36 + Math.sin(globalTime * 4) * 0.11;
     fArm2 = -0.34;
-    bArm1 = 0.18;
-    bArm2 = -0.38;
-  } else if (action === 'sit') {
+    bArm1 = 0.14;
+    bArm2 = -0.36;
+  } else if (isSeated) {
+    // Professional Anatomical Seated Rig:
+    // Hips lowered onto chair/bench surface, 90-deg bent knees in 3/4 depth, feet flat on floor!
     hipOffsetY = 23;
     bodyBob = 0;
-    fLeg1 = -1.35;
-    fLeg2 = 1.35;
-    bLeg1 = -1.3;
-    bLeg2 = 1.3;
-    fArm1 = -0.24;
-    fArm2 = -0.62;
+    torsoBreathY = breath * 0.65;
+    fLeg1 = -1.43;
+    fLeg2 = 1.43;
+    bLeg1 = -1.34;
+    bLeg2 = 1.34;
+
+    if (action === 'sit-talk' || isSpeakingNow) {
+      const g = globalTime * 4.8 + phaseSeed;
+      torsoLean = 0.045 + Math.sin(g * 0.5) * 0.016;
+      headTilt = 0.02 + Math.sin(globalTime * 3.6) * 0.052;
+      fArm1 = -0.58 + Math.sin(g) * 0.18;
+      fArm2 = -0.92 + Math.cos(g) * 0.17;
+      bArm1 = -0.42;
+      bArm2 = -0.62;
+    } else {
+      torsoLean = 0.025;
+      fArm1 = -0.46;
+      fArm2 = -0.74; // forearm resting naturally on lap / armrest / table
+      bArm1 = -0.40;
+      bArm2 = -0.62;
+    }
   } else if (action === 'happy') {
     const j = Math.abs(Math.sin(globalTime * 8));
     bodyBob = -j * 13;
+    torsoBreathY = 0;
     fArm1 = -2.38 + Math.sin(globalTime * 10) * 0.18;
     fArm2 = -0.18;
     bArm1 = -2.2 - Math.sin(globalTime * 10) * 0.18;
@@ -1504,35 +1566,74 @@ export function renderCharacter(ctx, actor, charMeta, evalState, globalTime, opt
   } else if (action === 'sad') {
     torsoLean = 0.12;
     headTilt = 0.21;
-    fArm1 = 0.24;
-    fArm2 = 0.05;
-    bArm1 = 0.18;
-    bArm2 = 0.05;
+    fArm1 = 0.22;
+    fArm2 = -0.05;
+    bArm1 = 0.16;
+    bArm2 = -0.05;
   }
 
-  const viseme = liveViseme || computeVisemeForBlock(activeBlock, localTime, globalTime, syncOpts);
+  if (isGhost) {
+    // Ethereal hovering spectral motion for Ghost / Bhoot characters
+    bodyBob = Math.sin(globalTime * 3.1 + phaseSeed) * 6.5 - 8;
+    bodyShiftX += Math.cos(globalTime * 1.9 + phaseSeed) * 3.5;
+  }
 
   ctx.save();
   ctx.translate(x + bodyShiftX, y);
 
-  // Soft Gradient Contact Ground Shadow
-  const shadowGrad = ctx.createRadialGradient(0, 4, 4, 0, 4, 32 * scale);
-  shadowGrad.addColorStop(0, 'rgba(15, 23, 42, 0.34)');
-  shadowGrad.addColorStop(1, 'rgba(15, 23, 42, 0)');
-  ctx.fillStyle = shadowGrad;
-  ctx.beginPath();
-  ctx.ellipse(0, 4, 32 * scale, 8 * scale, 0, 0, Math.PI * 2);
-  ctx.fill();
+  // Soft Gradient Contact Ground Shadow + Foot/Seat Contact Occlusion
+  if (isGhost) {
+    const glowGrad = ctx.createRadialGradient(0, 4, 2, 0, 4, 34 * scale);
+    glowGrad.addColorStop(0, 'rgba(56, 189, 248, 0.24)');
+    glowGrad.addColorStop(1, 'rgba(15, 23, 42, 0)');
+    ctx.fillStyle = glowGrad;
+    ctx.beginPath();
+    ctx.ellipse(0, 4, 34 * scale, 7 * scale, 0, 0, Math.PI * 2);
+    ctx.fill();
+  } else {
+    const dirSign = autoFlip ? -1 : 1;
+    const shCenterX = isSeated ? 11 * scale * dirSign : 0;
+    const shadowGrad = ctx.createRadialGradient(shCenterX, 4, 3, shCenterX, 4, 33 * scale);
+    shadowGrad.addColorStop(0, 'rgba(15, 23, 42, 0.36)');
+    shadowGrad.addColorStop(0.65, 'rgba(15, 23, 42, 0.16)');
+    shadowGrad.addColorStop(1, 'rgba(15, 23, 42, 0)');
+    ctx.fillStyle = shadowGrad;
+    ctx.beginPath();
+    ctx.ellipse(shCenterX, 4, (isSeated ? 36 : 31) * scale, 7.5 * scale, 0, 0, Math.PI * 2);
+    ctx.fill();
+
+    // Crisp dark shoe-sole contact shadows so standing/seated feet look firmly planted
+    if (bodyBob > -2) {
+      ctx.fillStyle = 'rgba(15, 23, 42, 0.32)';
+      const footBaseX = isSeated ? 24 * scale * dirSign : 2 * scale * dirSign;
+      ctx.beginPath();
+      ctx.ellipse(footBaseX - 5 * scale, 4.5, 9 * scale, 2.8 * scale, 0, 0, Math.PI * 2);
+      ctx.ellipse(footBaseX + 7 * scale, 5.2, 9.5 * scale, 3.0 * scale, 0, 0, Math.PI * 2);
+      ctx.fill();
+    }
+  }
 
   ctx.scale(autoFlip ? -scale : scale, scale);
   ctx.translate(0, hipOffsetY + bodyBob);
 
+  if (isGhost) {
+    ctx.globalAlpha = 0.86 + Math.sin(globalTime * 4.2) * 0.08;
+  }
+
   const hasBangles = outfit === 'saree' || outfit === 'kameez';
   const hasWatch = outfit === 'formal' || outfit === 'casual';
 
-  // 1. Back Arm (Shaded for 2.5D depth)
+  // Seated Cushion / Bench Contact Shadow directly under pelvis & thighs
+  if (isSeated && !isGhost) {
+    ctx.fillStyle = 'rgba(15, 23, 42, 0.28)';
+    ctx.beginPath();
+    ctx.ellipse(11, -44, 19, 4.8, 0, 0, Math.PI * 2);
+    ctx.fill();
+  }
+
+  // 1. Back Arm (Shaded for 2.5D depth — breathes subtly with upper torso)
   ctx.save();
-  ctx.translate(0, -101);
+  ctx.translate(0, -101 + torsoBreathY);
   ctx.rotate(torsoLean);
   drawSculptedArm(ctx, -6, 6, bArm1, bArm2, {
     sleeveType,
@@ -1551,6 +1652,7 @@ export function renderCharacter(ctx, actor, charMeta, evalState, globalTime, opt
   if (outfit === 'saree' || outfit === 'kameez') {
     const breeze = Math.sin(globalTime * 2.4) * 3.5;
     ctx.save();
+    ctx.translate(0, torsoBreathY);
     ctx.fillStyle = outfit === 'saree' ? shadeColor(colors.bottom, -10) : colors.accent || '#fde047';
     ctx.globalAlpha = outfit === 'kameez' ? 0.85 : 0.95;
     ctx.beginPath();
@@ -1563,93 +1665,191 @@ export function renderCharacter(ctx, actor, charMeta, evalState, globalTime, opt
     ctx.restore();
   }
 
-  // 3. Back Leg & Front Leg
-  drawSculptedLeg(ctx, -5.5, -52, bLeg1, bLeg2, {
-    pantsType,
-    pantsColor: colors.bottom,
-    skinBase,
-    skinShadow,
-    shoeType,
-    accentColor: colors.accent,
-    isFemale,
-    isBack: true,
-  });
-
-  drawSculptedLeg(ctx, 5.5, -52, fLeg1, fLeg2, {
-    pantsType,
-    pantsColor: colors.bottom,
-    skinBase,
-    skinShadow,
-    shoeType,
-    accentColor: colors.accent,
-    isFemale,
-    isBack: false,
-  });
-
-  // 4. Lower Drapes: Pleated Saree / Textured Lungi / School Skirt
-  if ((outfit === 'saree' || outfit === 'lungi-fatua' || outfit === 'lungi-vest') && action !== 'sit') {
-    const stride = Math.abs(fLeg1) * 14;
-    const skirtGrad = ctx.createLinearGradient(-16, -54, 18, -54);
-    skirtGrad.addColorStop(0, shadeColor(colors.bottom, -14));
-    skirtGrad.addColorStop(0.5, shadeColor(colors.bottom, 8));
-    skirtGrad.addColorStop(1, shadeColor(colors.bottom, -16));
-
-    ctx.fillStyle = skirtGrad;
+  // 3. Lower Body: Floating Spectral Tail for Ghost OR Sculpted Pelvis + Legs!
+  if (isGhost) {
+    const wisp1 = Math.sin(globalTime * 4.5) * 8;
+    const wisp2 = Math.cos(globalTime * 3.7) * 6;
+    const ghostGrad = ctx.createLinearGradient(0, -56, 0, 10);
+    ghostGrad.addColorStop(0, shadeColor(colors.top || '#cbd5e1', -8));
+    ghostGrad.addColorStop(0.65, colors.bottom || '#64748b');
+    ghostGrad.addColorStop(1, 'rgba(148, 163, 184, 0.05)');
+    ctx.fillStyle = ghostGrad;
     ctx.beginPath();
-    ctx.moveTo(-14.5, -54);
-    ctx.lineTo(14.5, -54);
-    ctx.lineTo(16.5 + stride, -7);
-    ctx.lineTo(-15.5 - stride * 0.6, -7);
+    ctx.moveTo(-15, -54);
+    ctx.lineTo(15, -54);
+    ctx.quadraticCurveTo(19 + wisp2 * 0.4, -22, 8 + wisp1, 6);
+    ctx.quadraticCurveTo(1 + wisp1 * 0.6, -4, -4 + wisp2, 8);
+    ctx.quadraticCurveTo(-16 + wisp1 * 0.5, -18, -15, -54);
     ctx.closePath();
     ctx.fill();
+  } else {
+    // Sculpted Anatomical Pelvis / Hip Bridge so waist-to-leg joint is seamless standing or sitting!
+    const pelvisColor =
+      outfit === 'saree' || outfit === 'lungi-fatua' || outfit === 'lungi-vest'
+        ? colors.bottom
+        : outfit === 'uniform-girl'
+        ? colors.top
+        : colors.bottom;
+    const pelvisGrad = ctx.createLinearGradient(-14, -56, 15, -44);
+    pelvisGrad.addColorStop(0, shadeColor(pelvisColor, -14));
+    pelvisGrad.addColorStop(0.5, shadeColor(pelvisColor, 6));
+    pelvisGrad.addColorStop(1, shadeColor(pelvisColor, -18));
+    ctx.fillStyle = pelvisGrad;
+    ctx.beginPath();
+    if (isSeated) {
+      ctx.roundRect(-14.2, -57, 29.5, 13.5, 6.5);
+    } else {
+      ctx.roundRect(-13.8, -56, 27.6, 11.5, 5.5);
+    }
+    ctx.fill();
 
-    // Realistic vertical pleat folds (Kuchi) or Lungi check lines
-    ctx.strokeStyle = shadeColor(colors.bottom, -24);
-    ctx.lineWidth = 0.9;
-    [-6, -1, 4, 9].forEach((px) => {
-      ctx.beginPath();
-      ctx.moveTo(px * 0.7, -53);
-      ctx.lineTo(px + stride * 0.25, -8);
-      ctx.stroke();
+    // Back Leg & Front Leg (with natural 3/4 hip spacing & flat-planted feet when standing/sitting)
+    const keepFlat =
+      isSeated ||
+      (!MOVABLE_ACTIONS.has(action) && action !== 'dance' && action !== 'happy');
+
+    drawSculptedLeg(ctx, isSeated ? -2.5 : -6.2, isSeated ? -52.5 : -52, bLeg1, bLeg2, {
+      pantsType,
+      pantsColor: colors.bottom,
+      skinBase,
+      skinShadow,
+      shoeType,
+      accentColor: colors.accent,
+      isFemale,
+      isBack: true,
+      keepFootFlat: keepFlat,
     });
 
-    if (outfit === 'lungi-fatua' || outfit === 'lungi-vest') {
-      // Subtle horizontal lungi check pattern + waist knot
-      ctx.strokeStyle = 'rgba(255,255,255,0.16)';
-      [-40, -28, -18].forEach((hy) => {
+    drawSculptedLeg(ctx, isSeated ? 3.2 : 6.0, isSeated ? -50.5 : -52, fLeg1, fLeg2, {
+      pantsType,
+      pantsColor: colors.bottom,
+      skinBase,
+      skinShadow,
+      shoeType,
+      accentColor: colors.accent,
+      isFemale,
+      isBack: false,
+      keepFootFlat: keepFlat,
+    });
+  }
+
+  // 4. Lower Drapes: Pleated Saree / Textured Lungi / School Skirt (BOTH Standing AND Seated!)
+  if (!isGhost && (outfit === 'saree' || outfit === 'lungi-fatua' || outfit === 'lungi-vest')) {
+    if (isSeated) {
+      // Tailored Seated Saree / Lungi Drape: wraps smoothly over lap/thighs and drapes down over shins!
+      const lapGrad = ctx.createLinearGradient(-14, -55, 34, -18);
+      lapGrad.addColorStop(0, shadeColor(colors.bottom, -12));
+      lapGrad.addColorStop(0.45, shadeColor(colors.bottom, 10));
+      lapGrad.addColorStop(1, shadeColor(colors.bottom, -16));
+
+      ctx.fillStyle = lapGrad;
+      ctx.beginPath();
+      ctx.moveTo(-13.8, -54);
+      ctx.quadraticCurveTo(10, -56, 30.5, -52);
+      ctx.quadraticCurveTo(34.5, -50, 34.0, -44);
+      ctx.lineTo(33.2, -23);
+      ctx.lineTo(15.5, -23);
+      ctx.quadraticCurveTo(13.5, -39, -6.5, -42.5);
+      ctx.quadraticCurveTo(-14.2, -43.5, -13.8, -54);
+      ctx.closePath();
+      ctx.fill();
+
+      // Seated Pleat Folds (Kuchi) along shin drape & lap
+      ctx.strokeStyle = shadeColor(colors.bottom, -24);
+      ctx.lineWidth = 0.9;
+      [20, 24.5, 29].forEach((px) => {
         ctx.beginPath();
-        ctx.moveTo(-14, hy);
-        ctx.lineTo(15, hy);
+        ctx.moveTo(px - 2, -49);
+        ctx.lineTo(px, -24);
         ctx.stroke();
       });
-    }
 
-    // Ornamental lower border (Paar)
-    ctx.fillStyle = colors.accent || '#facc15';
-    ctx.fillRect(-15.2 - stride * 0.5, -12.5, 31.5 + stride * 1.4, 5.2);
-  } else if (outfit === 'uniform-girl' && action !== 'sit') {
-    // Pleated school skirt
+      if (outfit === 'lungi-fatua' || outfit === 'lungi-vest') {
+        ctx.strokeStyle = 'rgba(255,255,255,0.16)';
+        [-38, -31].forEach((hy) => {
+          ctx.beginPath();
+          ctx.moveTo(16.5, hy);
+          ctx.lineTo(32.8, hy);
+          ctx.stroke();
+        });
+      }
+
+      // Ornamental lower border (Paar) at seated ankle hem
+      ctx.fillStyle = colors.accent || '#facc15';
+      ctx.fillRect(15.5, -27.2, 18.0, 4.4);
+    } else {
+      const stride = Math.abs(fLeg1) * 14;
+      const skirtGrad = ctx.createLinearGradient(-16, -54, 18, -54);
+      skirtGrad.addColorStop(0, shadeColor(colors.bottom, -14));
+      skirtGrad.addColorStop(0.5, shadeColor(colors.bottom, 8));
+      skirtGrad.addColorStop(1, shadeColor(colors.bottom, -16));
+
+      ctx.fillStyle = skirtGrad;
+      ctx.beginPath();
+      ctx.moveTo(-14.5, -54);
+      ctx.lineTo(14.5, -54);
+      ctx.lineTo(16.5 + stride, -7);
+      ctx.lineTo(-15.5 - stride * 0.6, -7);
+      ctx.closePath();
+      ctx.fill();
+
+      // Realistic vertical pleat folds (Kuchi) or Lungi check lines
+      ctx.strokeStyle = shadeColor(colors.bottom, -24);
+      ctx.lineWidth = 0.9;
+      [-6, -1, 4, 9].forEach((px) => {
+        ctx.beginPath();
+        ctx.moveTo(px * 0.7, -53);
+        ctx.lineTo(px + stride * 0.25, -8);
+        ctx.stroke();
+      });
+
+      if (outfit === 'lungi-fatua' || outfit === 'lungi-vest') {
+        // Subtle horizontal lungi check pattern + waist knot
+        ctx.strokeStyle = 'rgba(255,255,255,0.16)';
+        [-40, -28, -18].forEach((hy) => {
+          ctx.beginPath();
+          ctx.moveTo(-14, hy);
+          ctx.lineTo(15, hy);
+          ctx.stroke();
+        });
+      }
+
+      // Ornamental lower border (Paar)
+      ctx.fillStyle = colors.accent || '#facc15';
+      ctx.fillRect(-15.2 - stride * 0.5, -12.5, 31.5 + stride * 1.4, 5.2);
+    }
+  } else if (!isGhost && outfit === 'uniform-girl') {
+    // Pleated school skirt (standing or draped across lap when seated)
     ctx.fillStyle = colors.top;
     ctx.beginPath();
-    ctx.moveTo(-14, -54);
-    ctx.lineTo(14, -54);
-    ctx.lineTo(18, -26);
-    ctx.lineTo(-18, -26);
+    if (isSeated) {
+      ctx.moveTo(-13.5, -54);
+      ctx.lineTo(25.5, -52);
+      ctx.lineTo(27.5, -40);
+      ctx.lineTo(-12.5, -43);
+    } else {
+      ctx.moveTo(-14, -54);
+      ctx.lineTo(14, -54);
+      ctx.lineTo(18, -26);
+      ctx.lineTo(-18, -26);
+    }
     ctx.closePath();
     ctx.fill();
     ctx.strokeStyle = shadeColor(colors.top, -24);
     ctx.lineWidth = 1;
-    [-8, 0, 8].forEach((px) => {
-      ctx.beginPath();
-      ctx.moveTo(px * 0.7, -53);
-      ctx.lineTo(px * 1.1, -26);
-      ctx.stroke();
-    });
+    if (!isSeated) {
+      [-8, 0, 8].forEach((px) => {
+        ctx.beginPath();
+        ctx.moveTo(px * 0.7, -53);
+        ctx.lineTo(px * 1.1, -26);
+        ctx.stroke();
+      });
+    }
   }
 
-  // 5. Torso & Tailored Upper Clothing
+  // 5. Torso & Tailored Upper Clothing (with subtle natural breathing!)
   ctx.save();
-  ctx.translate(0, -52);
+  ctx.translate(0, -52 + torsoBreathY);
   ctx.rotate(torsoLean);
 
   const torsoGrad = ctx.createLinearGradient(-17, -50, 17, -50);
@@ -1704,13 +1904,21 @@ export function renderCharacter(ctx, actor, charMeta, evalState, globalTime, opt
     ctx.lineTo(14.2, -2);
     ctx.stroke();
   } else if (outfit === 'kameez') {
-    // Long Kameez skirt + embroidered neckline + draped Dupatta
+    // Long Kameez skirt (drapes smoothly across lap when seated!) + embroidered neckline + draped Dupatta
     ctx.fillStyle = torsoGrad;
     ctx.beginPath();
-    ctx.moveTo(-14.5, 0);
-    ctx.lineTo(14.5, 0);
-    ctx.lineTo(17, 25);
-    ctx.lineTo(-17, 25);
+    if (isSeated) {
+      ctx.moveTo(-14.5, 0);
+      ctx.lineTo(14.5, 0);
+      ctx.lineTo(28.5, 4);
+      ctx.lineTo(26.5, 13);
+      ctx.lineTo(-12.5, 9);
+    } else {
+      ctx.moveTo(-14.5, 0);
+      ctx.lineTo(14.5, 0);
+      ctx.lineTo(17, 25);
+      ctx.lineTo(-17, 25);
+    }
     ctx.closePath();
     ctx.fill();
 
@@ -1720,8 +1928,10 @@ export function renderCharacter(ctx, actor, charMeta, evalState, globalTime, opt
     ctx.beginPath();
     ctx.arc(1, -47, 7, 0.15, Math.PI - 0.15);
     ctx.stroke();
-    ctx.fillStyle = colors.accent || '#fef08a';
-    ctx.fillRect(-17, 22, 34, 3);
+    if (!isSeated) {
+      ctx.fillStyle = colors.accent || '#fef08a';
+      ctx.fillRect(-17, 22, 34, 3);
+    }
 
     // Draped Dupatta U-fold across chest
     ctx.fillStyle = colors.accent || '#fef08a';
@@ -1780,13 +1990,21 @@ export function renderCharacter(ctx, actor, charMeta, evalState, globalTime, opt
     ctx.closePath();
     ctx.fill();
 
-    // Long Coat Lower Skirt
+    // Long Coat Lower Skirt (curves naturally over lap when seated)
     ctx.fillStyle = torsoGrad;
     ctx.beginPath();
-    ctx.moveTo(-14.5, 0);
-    ctx.lineTo(14.5, 0);
-    ctx.lineTo(16.5, 22);
-    ctx.lineTo(-16.5, 22);
+    if (isSeated) {
+      ctx.moveTo(-14.5, 0);
+      ctx.lineTo(14.5, 0);
+      ctx.lineTo(27.5, 4);
+      ctx.lineTo(25.5, 12);
+      ctx.lineTo(-12.5, 8);
+    } else {
+      ctx.moveTo(-14.5, 0);
+      ctx.lineTo(14.5, 0);
+      ctx.lineTo(16.5, 22);
+      ctx.lineTo(-16.5, 22);
+    }
     ctx.closePath();
     ctx.fill();
 
@@ -1795,7 +2013,7 @@ export function renderCharacter(ctx, actor, charMeta, evalState, globalTime, opt
     ctx.lineWidth = 1.3;
     ctx.beginPath();
     ctx.moveTo(1, -20);
-    ctx.lineTo(1, 22);
+    ctx.lineTo(1, isSeated ? 8 : 22);
     ctx.stroke();
 
     ctx.fillStyle = '#ef4444';
@@ -1834,13 +2052,21 @@ export function renderCharacter(ctx, actor, charMeta, evalState, globalTime, opt
     ctx.fillStyle = '#facc15';
     ctx.fillRect(-1.5, -2.5, 4.5, 4.2);
   } else if (outfit === 'panjabi-pajama') {
-    // Traditional Long Embroidered Bangladeshi Panjabi / Sherwani
+    // Traditional Long Embroidered Bangladeshi Panjabi / Sherwani (drapes over lap when seated)
     ctx.fillStyle = torsoGrad;
     ctx.beginPath();
-    ctx.moveTo(-14.5, 0);
-    ctx.lineTo(14.5, 0);
-    ctx.lineTo(16.5, 24);
-    ctx.lineTo(-16.5, 24);
+    if (isSeated) {
+      ctx.moveTo(-14.5, 0);
+      ctx.lineTo(14.5, 0);
+      ctx.lineTo(28.0, 4);
+      ctx.lineTo(26.0, 12.5);
+      ctx.lineTo(-12.5, 8.5);
+    } else {
+      ctx.moveTo(-14.5, 0);
+      ctx.lineTo(14.5, 0);
+      ctx.lineTo(16.5, 24);
+      ctx.lineTo(-16.5, 24);
+    }
     ctx.closePath();
     ctx.fill();
 
@@ -1851,8 +2077,10 @@ export function renderCharacter(ctx, actor, charMeta, evalState, globalTime, opt
     ctx.moveTo(1.5, -49);
     ctx.lineTo(1.5, -24);
     ctx.stroke();
-    ctx.fillStyle = colors.accent || '#facc15';
-    ctx.fillRect(-16.5, 21.5, 33, 2.5);
+    if (!isSeated) {
+      ctx.fillStyle = colors.accent || '#facc15';
+      ctx.fillRect(-16.5, 21.5, 33, 2.5);
+    }
   } else if (outfit === 'uniform-boy') {
     // School collar, tie & pocket badge
     ctx.fillStyle = colors.accent || '#ef4444';
@@ -2027,9 +2255,29 @@ export function renderCharacter(ctx, actor, charMeta, evalState, globalTime, opt
     ctx.quadraticCurveTo(10.0, 5.8, 7.6, 5.2);
     ctx.stroke();
 
-    // Realistic Almond Eyes + Glossy Catchlights + Eyebrows (Closed when sleeping!)
+    // Realistic Almond Eyes + Glossy Catchlights + Eyebrows (Glowing Spectral Eyes for Ghost!)
     const isBlinking = action === 'sleep' || (globalTime * 10) % 39 < 1.3;
-    drawRealisticEyes(ctx, isBlinking, expression, isFemale, colors.hair);
+    if (isGhost) {
+      ctx.save();
+      [
+        { x: 2.2, y: -2.2, rx: 3.8, ry: 2.9 },
+        { x: 13.6, y: -2.2, rx: 3.5, ry: 2.8 },
+      ].forEach((ep) => {
+        ctx.fillStyle = '#090d16';
+        ctx.beginPath();
+        ctx.ellipse(ep.x, ep.y, ep.rx + 1.2, ep.ry + 1.1, 0, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.fillStyle = colors.accent || '#22d3ee';
+        ctx.shadowColor = colors.accent || '#22d3ee';
+        ctx.shadowBlur = 10;
+        ctx.beginPath();
+        ctx.ellipse(ep.x + 0.3, ep.y, ep.rx * 0.72, ep.ry * 0.72, 0, 0, Math.PI * 2);
+        ctx.fill();
+      });
+      ctx.restore();
+    } else {
+      drawRealisticEyes(ctx, isBlinking, expression, isFemale, colors.hair);
+    }
 
     // Falling Teardrops when Crying!
     if (action === 'cry') {

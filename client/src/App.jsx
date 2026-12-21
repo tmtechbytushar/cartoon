@@ -131,7 +131,36 @@ const MOOD_TINTS = [
   { id: 'vibrant', label: 'Vibrant Pop' },
 ];
 
+const VEHICLE_OPTIONS = [
+  { id: 'auto', label: '✨ Auto (Scene)' },
+  { id: 'micro', label: '🚐 মাইক্রো (Micro)' },
+  { id: 'bus', label: '🚌 বাস (Bus)' },
+  { id: 'truck', label: '🚚 ট্রাক (Truck)' },
+  { id: 'train', label: '🚆 ট্রেন (Train)' },
+  { id: 'road-mix', label: '🚌+🚐 বাস ও মাইক্রো' },
+  { id: 'none', label: '🚫 গাড়ি নেই' },
+];
+
 const MAX_VIDEO_DURATION = 180; // 3 Minutes
+
+function connectVoiceNodeWithFx(audioCtx, srcNode, destNode, clip, characterId) {
+  srcNode.connect(destNode);
+  if (clip?.voiceFx === 'ghost-echo' || characterId === 'nishir-bhoot') {
+    try {
+      const delay = audioCtx.createDelay(0.5);
+      delay.delayTime.value = 0.14;
+      const fb = audioCtx.createGain();
+      fb.gain.value = 0.32;
+      const wet = audioCtx.createGain();
+      wet.gain.value = 0.38;
+      srcNode.connect(delay);
+      delay.connect(fb);
+      fb.connect(delay);
+      delay.connect(wet);
+      wet.connect(destNode);
+    } catch {}
+  }
+}
 
 function getNormalizedSceneClips(proj) {
   if (Array.isArray(proj?.sceneClips) && proj.sceneClips.length > 0) return proj.sceneClips;
@@ -186,7 +215,7 @@ export default function App() {
   // Studio Navigation State
   const [leftTab, setLeftTab] = useState('templates');
   const [inspectorTab, setInspectorTab] = useState('character'); // 'character' | 'scene'
-  const [mobilePanel, setMobilePanel] = useState('character'); // 'assets' | 'timeline' | 'character' | 'scene' | 'preview'
+  const [mobilePanel, setMobilePanel] = useState('timeline'); // 'assets' | 'timeline' | 'character' | 'scene' | 'preview'
   const [mobileStageCompact, setMobileStageCompact] = useState(false);
   const [voiceTab, setVoiceTab] = useState('browser-tts'); // 'browser-tts' | 'openrouter' | 'mic'
   const [sceneCategory, setSceneCategory] = useState('All');
@@ -200,11 +229,17 @@ export default function App() {
   const projectRef = useRef(null);
   projectRef.current = project;
 
-  // Playback State
+  // Playback State (ambientClock kept in ref so idle canvas never triggers 60fps React DOM re-renders on mobile!)
   const [isPlaying, setIsPlaying] = useState(false);
   const [loopPlayback, setLoopPlayback] = useState(true);
   const [currentTime, setCurrentTime] = useState(0);
-  const [ambientClock, setAmbientClock] = useState(0);
+  const ambientClockRef = useRef(0);
+  const currentTimeRef = useRef(0);
+  const lastUiTimeCommitRef = useRef(0);
+  const sharedAudioCtxRef = useRef(null);
+  const audioBufferCacheRef = useRef(new Map());
+  const audioBufferLoadingRef = useRef(new Set());
+  const drawStageFrameRef = useRef(null);
 
   // Modals, Notifications, Export
   const [apiModalOpen, setApiModalOpen] = useState(false);
@@ -450,23 +485,93 @@ export default function App() {
     );
   }, [selectedActor, selectedBlockId]);
 
+  const activeSceneClip = useMemo(
+    () => (project ? getActiveSceneClipAtTime(project, currentTime) : null),
+    [project, currentTime]
+  );
+
+  const effectiveTimeOfDay = activeSceneClip?.timeOfDay || project?.timeOfDay || 'day';
+
   const currentSceneSettings = useMemo(
     () => ({
       ...DEFAULT_SCENE_SETTINGS,
       ...(project?.sceneSettings || {}),
+      ...(activeSceneClip?.sceneSettings || {}),
     }),
-    [project?.sceneSettings]
+    [project?.sceneSettings, activeSceneClip]
   );
 
   const updateSceneSettings = (patch) => {
-    setProject((prev) => ({
-      ...prev,
-      sceneSettings: {
+    setProject((prev) => {
+      if (!prev) return prev;
+      const clips = Array.isArray(prev.sceneClips) ? prev.sceneClips : [];
+      if (clips.length > 1) {
+        const target =
+          clips.find((c) => c.id === selectedSceneClipId) ||
+          getActiveSceneClipAtTime(prev, currentTimeRef.current);
+        const nextClips = clips.map((c) =>
+          c.id === target?.id
+            ? {
+                ...c,
+                sceneSettings: {
+                  ...DEFAULT_SCENE_SETTINGS,
+                  ...(prev.sceneSettings || {}),
+                  ...(c.sceneSettings || {}),
+                  ...patch,
+                },
+              }
+            : c
+        );
+        return {
+          ...prev,
+          sceneClips: nextClips,
+          ...(target?.id === nextClips[0]?.id
+            ? {
+                sceneSettings: {
+                  ...DEFAULT_SCENE_SETTINGS,
+                  ...(prev.sceneSettings || {}),
+                  ...patch,
+                },
+              }
+            : {}),
+        };
+      }
+      const nextBase = {
         ...DEFAULT_SCENE_SETTINGS,
         ...(prev.sceneSettings || {}),
         ...patch,
-      },
-    }));
+      };
+      return {
+        ...prev,
+        sceneSettings: nextBase,
+        ...(clips.length === 1
+          ? { sceneClips: [{ ...clips[0], sceneSettings: { ...(clips[0].sceneSettings || {}), ...patch } }] }
+          : {}),
+      };
+    });
+  };
+
+  const handleSetTimeOfDay = (tod) => {
+    setProject((prev) => {
+      if (!prev) return prev;
+      const clips = Array.isArray(prev.sceneClips) ? prev.sceneClips : [];
+      if (clips.length > 1) {
+        const target =
+          clips.find((c) => c.id === selectedSceneClipId) ||
+          getActiveSceneClipAtTime(prev, currentTimeRef.current);
+        const nextClips = clips.map((c) => (c.id === target?.id ? { ...c, timeOfDay: tod } : c));
+        return {
+          ...prev,
+          sceneClips: nextClips,
+          ...(target?.id === nextClips[0]?.id ? { timeOfDay: tod } : {}),
+        };
+      }
+      return {
+        ...prev,
+        timeOfDay: tod,
+        ...(clips.length === 1 ? { sceneClips: [{ ...clips[0], timeOfDay: tod }] } : {}),
+      };
+    });
   };
 
   // Auto-select sensible Browser TTS voice & OpenRouter voice persona per character
@@ -497,10 +602,69 @@ export default function App() {
     setTtsRate(1.0);
   }, [selectedActor?.instanceId, selectedBlock?.id, browserVoices, characterMap]);
 
+  const ensureUnlockedAudioCtx = () => {
+    const AudioCtx = window.AudioContext || window.webkitAudioContext;
+    if (!AudioCtx) return null;
+    if (!sharedAudioCtxRef.current || sharedAudioCtxRef.current.state === 'closed') {
+      sharedAudioCtxRef.current = new AudioCtx();
+    }
+    if (sharedAudioCtxRef.current.state === 'suspended') {
+      sharedAudioCtxRef.current.resume().catch(() => {});
+    }
+    return sharedAudioCtxRef.current;
+  };
+
+  // Preload & Decode Project Voice Clips into Memory Cache for Instant Mobile Multi-Clip Playback & Export
+  useEffect(() => {
+    if (!project?.actors) return;
+    let cancelled = false;
+    const urls = [];
+    project.actors.forEach((act) => {
+      (act.blocks || []).forEach((blk) => {
+        const src = blk.voiceClip?.audioUrl || blk.voiceClip?.audioBase64;
+        if (src && blk.voiceClip?.mode !== 'browser-tts') {
+          urls.push(src);
+        }
+      });
+    });
+
+    (async () => {
+      for (const src of urls) {
+        if (cancelled) break;
+        if (audioBufferCacheRef.current.has(src) || audioBufferLoadingRef.current.has(src)) continue;
+        audioBufferLoadingRef.current.add(src);
+        try {
+          const resp = await fetch(src);
+          if (!resp.ok) continue;
+          const arr = await resp.arrayBuffer();
+          const ctx = ensureUnlockedAudioCtx();
+          if (ctx) {
+            const decoded = await ctx.decodeAudioData(arr.slice(0));
+            audioBufferCacheRef.current.set(src, decoded);
+          }
+        } catch {
+        } finally {
+          audioBufferLoadingRef.current.delete(src);
+        }
+      }
+    })();
+
+    return () => {
+      cancelled = true;
+    };
+  }, [project]);
+
   const stopAllAudio = () => {
-    activeAudioMapRef.current.forEach((audio) => {
+    activeAudioMapRef.current.forEach((entry) => {
       try {
-        audio.pause();
+        if (entry?.kind === 'webaudio') {
+          entry.source?.stop?.();
+          entry.source?.disconnect?.();
+        } else if (entry?.audio) {
+          entry.audio.pause();
+        } else if (entry?.pause) {
+          entry.pause();
+        }
       } catch {}
     });
     activeAudioMapRef.current.clear();
@@ -510,99 +674,100 @@ export default function App() {
     }
   };
 
-  // Playback & Ambient Animation Loop (60fps)
   useEffect(() => {
-    let rafId;
-    let lastTs = performance.now();
+    currentTimeRef.current = currentTime;
+  }, [currentTime]);
 
-    const loop = (now) => {
-      const dt = Math.min(0.08, (now - lastTs) / 1000);
-      lastTs = now;
-
-      setAmbientClock((prev) => prev + dt);
-
-      if (isPlaying && project) {
-        setCurrentTime((prev) => {
-          const total = Math.min(MAX_VIDEO_DURATION, Math.max(5, Number(project.duration) || 12));
-          const next = prev + dt;
-          if (next >= total) {
-            stopAllAudio();
-            if (isExporting && exportRecorderRef.current) {
-              if (exportRecorderRef.current.state !== 'inactive') {
-                exportRecorderRef.current.stop();
-              }
-              setIsPlaying(false);
-              return total;
-            }
-            if (loopPlayback) {
-              return 0;
-            }
-            setIsPlaying(false);
-            return total;
-          }
-          return next;
-        });
-      }
-
-      rafId = requestAnimationFrame(loop);
-    };
-
-    rafId = requestAnimationFrame(loop);
-    return () => cancelAnimationFrame(rafId);
-  }, [isPlaying, loopPlayback, project, isExporting]);
-
-  // Sync Recorded/OpenRouter Audio AND Browser Free TTS during Timeline Playback
-  useEffect(() => {
-    if (!isPlaying || !project) {
-      if (!isPlaying) stopAllAudio();
-      return;
-    }
-
+  const syncAudioAtTime = (playTime, proj, exporting) => {
+    if (!proj) return;
     let currentActiveTTSKey = null;
     let currentActiveTTSClip = null;
     let currentActiveTTSOffset = 0;
 
-    (project.actors || []).forEach((actor) => {
+    (proj.actors || []).forEach((actor) => {
       (actor.blocks || []).forEach((blk) => {
         const clip = blk.voiceClip;
         if (!clip) return;
 
         const key = `${actor.instanceId}:${blk.id}`;
-        const inWindow =
-          currentTime >= blk.startTime && currentTime < blk.startTime + blk.duration;
+        const inWindow = playTime >= blk.startTime && playTime < blk.startTime + blk.duration;
 
         if (clip.mode === 'browser-tts') {
           if (inWindow && !currentActiveTTSKey) {
             currentActiveTTSKey = key;
             currentActiveTTSClip = clip;
-            currentActiveTTSOffset = Math.max(0, currentTime - blk.startTime);
+            currentActiveTTSOffset = Math.max(0, playTime - blk.startTime);
           }
           return;
         }
 
-        if (isExporting) return;
-        if (!clip.audioUrl && !clip.audioBase64) return;
+        if (exporting) return;
+        const srcUrl = clip.audioUrl || clip.audioBase64;
+        if (!srcUrl) return;
 
         if (inWindow) {
           if (!activeAudioMapRef.current.has(key)) {
-            const src = clip.audioUrl || clip.audioBase64;
-            const audio = new Audio(src);
             const rate = Number(clip.pitchRate) || 1.0;
-            audio.preservesPitch = false;
-            audio.mozPreservesPitch = false;
-            audio.webkitPreservesPitch = false;
-            audio.playbackRate = rate;
-            const offset = Math.max(0, (currentTime - blk.startTime) * rate);
+            const offset = Math.max(0, (playTime - blk.startTime) * rate);
+            const cachedBuf = audioBufferCacheRef.current.get(srcUrl);
+            const audioCtx = sharedAudioCtxRef.current;
+
+            if (cachedBuf && audioCtx && audioCtx.state === 'running') {
+              if (offset < cachedBuf.duration - 0.04) {
+                try {
+                  const srcNode = audioCtx.createBufferSource();
+                  srcNode.buffer = cachedBuf;
+                  srcNode.playbackRate.value = rate;
+                  connectVoiceNodeWithFx(
+                    audioCtx,
+                    srcNode,
+                    audioCtx.destination,
+                    clip,
+                    actor.characterId
+                  );
+                  const entry = {
+                    kind: 'webaudio',
+                    source: srcNode,
+                    audioCtx,
+                    startedAtCtx: audioCtx.currentTime,
+                    startOffset: offset,
+                    rate,
+                    duration: cachedBuf.duration,
+                    ended: false,
+                  };
+                  srcNode.onended = () => {
+                    entry.ended = true;
+                  };
+                  srcNode.start(0, offset);
+                  activeAudioMapRef.current.set(key, entry);
+                  return;
+                } catch {}
+              } else {
+                return;
+              }
+            }
+
+            // Fallback to HTML5 Audio element if buffer not yet decoded
             if (offset < (clip.duration || blk.duration)) {
+              const audio = new Audio(srcUrl);
+              audio.preservesPitch = false;
+              audio.mozPreservesPitch = false;
+              audio.webkitPreservesPitch = false;
+              audio.playbackRate = rate;
               audio.currentTime = offset;
               audio.play().catch(() => {});
-              activeAudioMapRef.current.set(key, audio);
+              activeAudioMapRef.current.set(key, { kind: 'html5', audio, rate });
             }
           }
         } else if (activeAudioMapRef.current.has(key)) {
           const existing = activeAudioMapRef.current.get(key);
           try {
-            existing.pause();
+            if (existing?.kind === 'webaudio') {
+              existing.source?.stop?.();
+              existing.source?.disconnect?.();
+            } else if (existing?.audio) {
+              existing.audio.pause();
+            }
           } catch {}
           activeAudioMapRef.current.delete(key);
         }
@@ -621,35 +786,37 @@ export default function App() {
       stopBrowserTTS();
       activeTTSKeyRef.current = null;
     }
-  }, [currentTime, isPlaying, project, isExporting]);
+  };
 
-  // Render 2D Stage Canvas (with Camera Framing, Rich Background, Characters & Foreground Weather/Atmosphere)
-  useEffect(() => {
+  // Direct Canvas Renderer Function (Updated with latest studio state, invoked by 60fps RAF without React re-renders!)
+  drawStageFrameRef.current = (renderTime, ambTime) => {
     const canvas = canvasRef.current;
-    if (!canvas || !project) return;
+    const proj = projectRef.current;
+    if (!canvas || !proj) return;
     const ctx = canvas.getContext('2d');
 
-    const activeClip = getActiveSceneClipAtTime(project, currentTime);
-    const scene = sceneMap[activeClip?.sceneId] || sceneMap[project.sceneId] || catalog.scenes[0];
-    const animT = isPlaying ? currentTime : ambientClock;
+    const activeClip = getActiveSceneClipAtTime(proj, renderTime);
+    const scene = sceneMap[activeClip?.sceneId] || sceneMap[proj.sceneId] || catalog.scenes[0];
+    const frameTimeOfDay = activeClip?.timeOfDay || proj.timeOfDay || 'day';
+    const frameSceneSettings = {
+      ...DEFAULT_SCENE_SETTINGS,
+      ...(proj.sceneSettings || {}),
+      ...(activeClip?.sceneSettings || {}),
+    };
+    const animT = isPlaying ? renderTime : ambTime;
+
     ctx.clearRect(0, 0, STAGE_WIDTH, STAGE_HEIGHT);
 
     // Apply Camera Zoom & Pan
     ctx.save();
-    const zoom = Number(currentSceneSettings.cameraZoom) || 1.0;
-    const panX = Number(currentSceneSettings.cameraPanX) || 0;
+    const zoom = Number(frameSceneSettings.cameraZoom) || 1.0;
+    const panX = Number(frameSceneSettings.cameraPanX) || 0;
     ctx.translate(STAGE_WIDTH / 2, STAGE_HEIGHT / 2);
     ctx.scale(zoom, zoom);
     ctx.translate(-STAGE_WIDTH / 2 - panX, -STAGE_HEIGHT / 2);
 
-    // 1. Rich Background Scene (18 Customizable Scenes)
-    renderSceneBackground(
-      ctx,
-      scene,
-      project.timeOfDay || 'day',
-      animT,
-      currentSceneSettings
-    );
+    // 1. Rich Background Scene + Controllable Vehicles + Calibrated Furniture
+    renderSceneBackground(ctx, scene, frameTimeOfDay, animT, frameSceneSettings);
 
     // 2. Movement Path Preview in Edit Mode
     if (!isPlaying && selectedActor && selectedBlock) {
@@ -691,14 +858,17 @@ export default function App() {
       }
     }
 
-    // 3. Props
-    (project.props || []).forEach((prop) => {
-      renderProp(ctx, prop, propsMap, !isPlaying && selectedPropId === prop.instanceId);
-    });
+    // 3. Furniture Props (Behind characters so characters sit naturally on draggable benches/chairs!)
+    const allProps = proj.props || [];
+    allProps
+      .filter((p) => p.propId?.startsWith('wooden-'))
+      .forEach((prop) => {
+        renderProp(ctx, prop, propsMap, !isPlaying && selectedPropId === prop.instanceId);
+      });
 
     // 4. Lifelike Rigged Characters
-    const evaluatedActors = (project.actors || []).map((actor) => {
-      const evalState = evaluateActorAtTime(actor, currentTime);
+    const evaluatedActors = (proj.actors || []).map((actor) => {
+      const evalState = evaluateActorAtTime(actor, renderTime);
       return { actor, evalState };
     });
     evaluatedActors.sort((a, b) => a.evalState.y - b.evalState.y);
@@ -706,29 +876,41 @@ export default function App() {
     const activeDialogues = [];
 
     evaluatedActors.forEach(({ actor, evalState }) => {
+      if (evalState.action === 'hide') return;
       const charMeta = characterMap[actor.characterId];
       const isSel = !isPlaying && !isExporting && actor.instanceId === selectedActorId;
       const liveViseme =
         isRecordingMic && actor.instanceId === selectedActorId ? liveMicFrame.viseme : null;
 
-      // Real-Time Zero-Drift Audio & Word-Locked Browser TTS Lip-Sync Options
       const blkId = evalState.activeBlock?.id;
       const clipKey = blkId ? `${actor.instanceId}:${blkId}` : '';
-      const activeAudio =
+      const activeEntry =
         !isExporting && clipKey ? activeAudioMapRef.current.get(clipKey) : null;
-      const liveTtsViseme =
-        isPlaying && clipKey ? getLiveBrowserTTSViseme(clipKey) : null;
+      const liveTtsViseme = isPlaying && clipKey ? getLiveBrowserTTSViseme(clipKey) : null;
+
+      let hasAudioElement = false;
+      let audioPlaying = false;
+      let exactAudioTime = 0;
+
+      if (activeEntry?.kind === 'webaudio') {
+        hasAudioElement = true;
+        const elapsed =
+          activeEntry.startOffset +
+          (activeEntry.audioCtx.currentTime - activeEntry.startedAtCtx) * activeEntry.rate;
+        audioPlaying = !activeEntry.ended && elapsed < activeEntry.duration;
+        exactAudioTime = elapsed;
+      } else if (activeEntry?.kind === 'html5' && activeEntry.audio) {
+        hasAudioElement = true;
+        const a = activeEntry.audio;
+        audioPlaying = Boolean(!a.paused && !a.ended && a.readyState >= 2);
+        exactAudioTime = a.currentTime;
+      }
 
       const syncOpts = {
         liveTtsViseme,
-        hasAudioElement: Boolean(activeAudio),
-        audioPlaying: Boolean(
-          activeAudio &&
-            !activeAudio.paused &&
-            !activeAudio.ended &&
-            activeAudio.readyState >= 2
-        ),
-        exactAudioTime: activeAudio ? activeAudio.currentTime : 0,
+        hasAudioElement,
+        audioPlaying,
+        exactAudioTime,
       };
 
       renderCharacter(ctx, actor, charMeta, evalState, animT, {
@@ -748,24 +930,24 @@ export default function App() {
       }
     });
 
-    // 5. Foreground Parallax Layer, Weather (Rain / Fog / Fireflies / Petals) & Mood Tint
-    renderSceneForegroundAndAtmosphere(
-      ctx,
-      scene,
-      project.timeOfDay || 'day',
-      animT,
-      currentSceneSettings
-    );
+    //Handheld / Tabletop Foreground Props
+    allProps
+      .filter((p) => !p.propId?.startsWith('wooden-'))
+      .forEach((prop) => {
+        renderProp(ctx, prop, propsMap, !isPlaying && selectedPropId === prop.instanceId);
+      });
 
-    ctx.restore(); // end camera transform
+    // 5. Foreground Parallax Layer, Weather & Mood Tint
+    renderSceneForegroundAndAtmosphere(ctx, scene, frameTimeOfDay, animT, frameSceneSettings);
 
-    // 6. Screen-Space Progressive 2-Line Cinema Subtitles (Never squishes long paragraphs!)
-    if (project.showSubtitles !== false && activeDialogues.length > 0) {
+    ctx.restore();
+
+    // 6. Screen-Space Progressive 2-Line Cinema Subtitles
+    if (proj.showSubtitles !== false && activeDialogues.length > 0) {
       const latest = activeDialogues[activeDialogues.length - 1];
       const allWords = String(latest.text || '').trim().split(/\s+/).filter(Boolean);
 
       if (allWords.length > 0) {
-        // Split long stories into ~14-word readable screen chunks synced to block progress
         const wordsPerChunk = 14;
         const chunks = [];
         for (let i = 0; i < allWords.length; i += wordsPerChunk) {
@@ -781,7 +963,6 @@ export default function App() {
         ctx.font = '600 16.5px "Hind Siliguri", Inter, sans-serif';
         const maxLineW = 780;
 
-        // Word-wrap active chunk into at most 2 crisp lines
         const chunkWords = chunkText.split(' ');
         const lines = [];
         let curLine = '';
@@ -797,9 +978,7 @@ export default function App() {
         if (curLine) lines.push(curLine);
         const visibleLines = lines.slice(0, 2);
 
-        const widestLine = Math.max(
-          ...visibleLines.map((ln) => ctx.measureText(ln).width)
-        );
+        const widestLine = Math.max(...visibleLines.map((ln) => ctx.measureText(ln).width));
         const boxW = Math.min(860, widestLine + 38);
         const lineH = 23;
         const boxH = visibleLines.length * lineH + 16;
@@ -815,32 +994,104 @@ export default function App() {
         ctx.textAlign = 'center';
         ctx.textBaseline = 'middle';
         visibleLines.forEach((ln, idx) => {
-          ctx.fillText(
-            ln,
-            STAGE_WIDTH / 2,
-            boxY + 10 + idx * lineH + lineH / 2 - 2
-          );
+          ctx.fillText(ln, STAGE_WIDTH / 2, boxY + 10 + idx * lineH + lineH / 2 - 2);
         });
         ctx.restore();
       }
+    }
+  };
+
+  // Immediate canvas paint when user edits state while paused
+  useEffect(() => {
+    if (!isPlaying) {
+      drawStageFrameRef.current?.(currentTimeRef.current, ambientClockRef.current);
     }
   }, [
     project,
     currentSceneSettings,
     currentTime,
-    ambientClock,
     isPlaying,
-    isExporting,
     selectedActorId,
     selectedBlock,
     selectedPropId,
-    sceneMap,
-    characterMap,
-    propsMap,
-    catalog.scenes,
     isRecordingMic,
     liveMicFrame,
   ]);
+
+  // Ultra-Smooth Mobile-Optimized 60FPS Engine Loop (Zero React Re-renders When Idle!)
+  useEffect(() => {
+    if (!isPlaying) stopAllAudio();
+    let rafId;
+    let lastTs = performance.now();
+    let idleAccum = 0;
+
+    const loop = (now) => {
+      const dt = Math.min(0.08, (now - lastTs) / 1000);
+      lastTs = now;
+
+      if (document.hidden && !isExporting) {
+        rafId = requestAnimationFrame(loop);
+        return;
+      }
+
+      ambientClockRef.current += dt;
+      const proj = projectRef.current;
+
+      if (isPlaying && proj) {
+        const total = Math.min(MAX_VIDEO_DURATION, Math.max(5, Number(proj.duration) || 12));
+        let next = currentTimeRef.current + dt;
+
+        if (next >= total) {
+          stopAllAudio();
+          if (isExporting && exportRecorderRef.current) {
+            currentTimeRef.current = total;
+            setCurrentTime(total);
+            drawStageFrameRef.current?.(total, ambientClockRef.current);
+            if (exportRecorderRef.current.state !== 'inactive') {
+              exportRecorderRef.current.stop();
+            }
+            setIsPlaying(false);
+            return;
+          }
+          if (loopPlayback) {
+            next = 0;
+            currentTimeRef.current = 0;
+            setCurrentTime(0);
+          } else {
+            currentTimeRef.current = total;
+            setCurrentTime(total);
+            drawStageFrameRef.current?.(total, ambientClockRef.current);
+            setIsPlaying(false);
+            return;
+          }
+        } else {
+          currentTimeRef.current = next;
+          // Throttle React DOM timeline updates to ~20fps on mobile/desktop while keeping Canvas & Audio at full 60fps!
+          if (now - lastUiTimeCommitRef.current >= 48) {
+            lastUiTimeCommitRef.current = now;
+            setCurrentTime(next);
+          }
+        }
+
+        syncAudioAtTime(currentTimeRef.current, proj, isExporting);
+        drawStageFrameRef.current?.(currentTimeRef.current, ambientClockRef.current);
+      } else {
+        // Paused / Idle mode: zero React setState calls! Gentle ~25fps ambient canvas draw on mobile to save battery
+        const isBusy = Boolean(dragStateRef.current) || isRecordingMic;
+        idleAccum += dt;
+        const targetIdleStep = isBusy ? 0.016 : window.innerWidth <= 900 ? 0.04 : 0.025;
+        if (idleAccum >= targetIdleStep) {
+          idleAccum = 0;
+          drawStageFrameRef.current?.(currentTimeRef.current, ambientClockRef.current);
+        }
+      }
+
+      rafId = requestAnimationFrame(loop);
+    };
+
+    rafId = requestAnimationFrame(loop);
+    return () => cancelAnimationFrame(rafId);
+  }, [isPlaying, loopPlayback, isExporting, isRecordingMic]);
 
   // Camera-aware Canvas Pointer/Touch/Mouse Coordinates
   const getCanvasCoords = (e) => {
@@ -997,9 +1248,10 @@ export default function App() {
   };
 
   // Project & Actor Mutation Helpers
-  const handleLoadTemplate = (tpl) => {
+  const handleLoadTemplate = (tpl, opts = {}) => {
     stopAllAudio();
     setIsPlaying(false);
+    currentTimeRef.current = 0;
     setCurrentTime(0);
     const copy = JSON.parse(JSON.stringify(tpl));
     copy.id = null;
@@ -1009,10 +1261,18 @@ export default function App() {
       ...(copy.sceneSettings || {}),
     };
     setProject(copy);
+    setSelectedSceneClipId(copy.sceneClips?.[0]?.id || null);
     const first = copy.actors?.[0];
     setSelectedActorId(first?.instanceId || null);
     setSelectedBlockId(first?.blocks?.[0]?.id || null);
-    showToast(`Loaded default animation: ${tpl.title}`);
+    if (opts.openTimeline) {
+      setMobilePanel('timeline');
+    }
+    if (opts.autoPlay) {
+      ensureUnlockedAudioCtx();
+      setTimeout(() => setIsPlaying(true), 60);
+    }
+    showToast(`Loaded: ${tpl.title}`);
   };
 
   const handleAddCharacterToScene = (charMeta, startAt = 0) => {
@@ -1665,7 +1925,7 @@ export default function App() {
   };
 
   // -------------------------------------------------------------------------
-  // Video Export (.webm Canvas + Mixed Audio Tracks up to 3 Minutes)
+  // Video Export (.webm / .mp4 Canvas + Mixed AI Audio Tracks up to 3 Minutes)
   // -------------------------------------------------------------------------
   const handleExportVideo = async () => {
     const canvas = canvasRef.current;
@@ -1674,28 +1934,51 @@ export default function App() {
       showToast('অ্যাডমিন আপনার অ্যাকাউন্টে ভিডিও এক্সপোর্ট সীমাবদ্ধ করেছেন।', 'error');
       return;
     }
+    if (typeof MediaRecorder === 'undefined' || !canvas.captureStream) {
+      showToast('এই ব্রাউজারে সরাসরি ভিডিও রেকর্ডিং সাপোর্টেড নয় — Chrome বা Edge ব্যবহার করুন।', 'error');
+      return;
+    }
 
     stopAllAudio();
+    setIsPlaying(false);
     setIsExporting(true);
+    currentTimeRef.current = 0;
     setCurrentTime(0);
 
     try {
-      const canvasStream = canvas.captureStream(30);
+      const isMobileDevice =
+        window.innerWidth <= 900 || /Android|iPhone|iPad|iPod/i.test(navigator.userAgent);
+      const canvasStream = canvas.captureStream(isMobileDevice ? 25 : 30);
       const AudioCtx = window.AudioContext || window.webkitAudioContext;
       const audioCtx = new AudioCtx();
+      if (audioCtx.state === 'suspended') {
+        await audioCtx.resume().catch(() => {});
+      }
       const dest = audioCtx.createMediaStreamDestination();
+      // Silent keepalive oscillator ensures MediaRecorder audio track stays clocked from 0.0s
+      const keepAliveGain = audioCtx.createGain();
+      keepAliveGain.gain.value = 0.00001;
+      const keepAliveOsc = audioCtx.createOscillator();
+      keepAliveOsc.connect(keepAliveGain);
+      keepAliveGain.connect(dest);
+      keepAliveOsc.start();
 
       for (const actor of project.actors || []) {
         for (const blk of actor.blocks || []) {
-          if (blk.voiceClip?.audioUrl) {
+          const clipSrc = blk.voiceClip?.audioUrl || blk.voiceClip?.audioBase64;
+          if (clipSrc && blk.voiceClip?.mode !== 'browser-tts') {
             try {
-              const resp = await fetch(blk.voiceClip.audioUrl);
-              const arr = await resp.arrayBuffer();
-              const decoded = await audioCtx.decodeAudioData(arr);
+              let decoded = audioBufferCacheRef.current.get(clipSrc);
+              if (!decoded) {
+                const resp = await fetch(clipSrc);
+                const arr = await resp.arrayBuffer();
+                decoded = await audioCtx.decodeAudioData(arr.slice(0));
+                audioBufferCacheRef.current.set(clipSrc, decoded);
+              }
               const src = audioCtx.createBufferSource();
               src.buffer = decoded;
               src.playbackRate.value = Number(blk.voiceClip.pitchRate) || 1.0;
-              src.connect(dest);
+              connectVoiceNodeWithFx(audioCtx, src, dest, blk.voiceClip, actor.characterId);
               src.start(audioCtx.currentTime + blk.startTime);
             } catch {}
           }
@@ -1708,32 +1991,57 @@ export default function App() {
       ];
       const combinedStream = new MediaStream(combinedTracks);
 
-      const mimeType = MediaRecorder.isTypeSupported('video/webm;codecs=vp9,opus')
-        ? 'video/webm;codecs=vp9,opus'
-        : 'video/webm';
+      // Pick hardware-accelerated mobile-friendly codec first on phones, high-quality VP9 on desktop, MP4 fallback on Safari
+      const candidates = isMobileDevice
+        ? [
+            'video/webm;codecs=vp8,opus',
+            'video/webm',
+            'video/mp4',
+            'video/webm;codecs=vp9,opus',
+          ]
+        : [
+            'video/webm;codecs=vp9,opus',
+            'video/webm;codecs=vp8,opus',
+            'video/webm',
+            'video/mp4',
+          ];
+      const mimeType = candidates.find((m) => MediaRecorder.isTypeSupported(m)) || '';
 
-      const recorder = new MediaRecorder(combinedStream, { mimeType });
+      const recorder = mimeType
+        ? new MediaRecorder(combinedStream, { mimeType })
+        : new MediaRecorder(combinedStream);
       const chunks = [];
       recorder.ondataavailable = (ev) => {
         if (ev.data && ev.data.size > 0) chunks.push(ev.data);
       };
 
       recorder.onstop = () => {
+        try {
+          keepAliveOsc.stop();
+        } catch {}
         audioCtx.close().catch(() => {});
-        const blob = new Blob(chunks, { type: 'video/webm' });
+        const finalMime = recorder.mimeType || mimeType || 'video/webm';
+        const ext = finalMime.includes('mp4') ? 'mp4' : 'webm';
+        const blob = new Blob(chunks, { type: finalMime });
         const url = URL.createObjectURL(blob);
         const a = document.createElement('a');
         a.href = url;
-        a.download = `${(project.title || 'animation').replace(/\s+/g, '-').toLowerCase()}.webm`;
+        const safeName =
+          (project.title || 'toongram-story')
+            .replace(/[^\u0980-\u09FFa-zA-Z0-9\s\-]/g, '')
+            .trim()
+            .replace(/\s+/g, '-')
+            .toLowerCase() || 'toongram-story';
+        a.download = `${safeName}.${ext}`;
         a.click();
-        URL.revokeObjectURL(url);
+        setTimeout(() => URL.revokeObjectURL(url), 5000);
         setIsExporting(false);
         exportRecorderRef.current = null;
-        showToast('Video exported & downloaded!');
+        showToast(`✅ ভিডিও ও AI ভয়েস এক্সপোর্ট সম্পন্ন হয়েছে (.${ext})!`);
       };
 
       exportRecorderRef.current = recorder;
-      recorder.start(100);
+      recorder.start(150);
       setIsPlaying(true);
     } catch (err) {
       setIsExporting(false);
@@ -1827,7 +2135,6 @@ export default function App() {
     return allCharacters.filter((c) => c.gender === genderFilter);
   }, [allCharacters, customCharacters, genderFilter]);
 
-  const activeSceneClip = project ? getActiveSceneClipAtTime(project, currentTime) : null;
   const activeSceneMeta =
     sceneMap[activeSceneClip?.sceneId] || sceneMap[project?.sceneId] || catalog.scenes[0];
 
@@ -2135,20 +2442,20 @@ export default function App() {
         <div className="header-controls">
           <div className="segmented-ctrl" title="Scene Lighting / Time of Day">
             <button
-              className={project?.timeOfDay === 'day' ? 'active' : ''}
-              onClick={() => setProject((p) => ({ ...p, timeOfDay: 'day' }))}
+              className={effectiveTimeOfDay === 'day' ? 'active' : ''}
+              onClick={() => handleSetTimeOfDay('day')}
             >
               <Sun size={14} /> Day
             </button>
             <button
-              className={project?.timeOfDay === 'sunset' ? 'active' : ''}
-              onClick={() => setProject((p) => ({ ...p, timeOfDay: 'sunset' }))}
+              className={effectiveTimeOfDay === 'sunset' ? 'active' : ''}
+              onClick={() => handleSetTimeOfDay('sunset')}
             >
               <Sunset size={14} /> Bikel
             </button>
             <button
-              className={project?.timeOfDay === 'night' ? 'active' : ''}
-              onClick={() => setProject((p) => ({ ...p, timeOfDay: 'night' }))}
+              className={effectiveTimeOfDay === 'night' ? 'active' : ''}
+              onClick={() => handleSetTimeOfDay('night')}
             >
               <Moon size={14} /> Night
             </button>
@@ -2315,33 +2622,66 @@ export default function App() {
             {leftTab === 'templates' && (
               <div className="asset-list">
                 <div className="panel-section-head">
-                  <h4>Ready Default Animations</h4>
-                  <p>1-click load kore 3 minute porjonto extend o customize korun</p>
+                  <h4>🎬 ১ মিনিটের রেডি স্টোরি ও টেমপ্লেট</h4>
+                  <p>AI ভয়েসসহ গ্রামের, শহরের ও ভূতের ১ মিনিটের ফুল স্টোরি প্লে, এডিট ও এক্সপোর্ট করুন</p>
                 </div>
-                {catalog.templates.map((tpl) => (
-                  <div key={tpl.id} className="template-card">
-                    <ScenePreviewCanvas
-                      scene={sceneMap[tpl.sceneId]}
-                      timeOfDay={tpl.timeOfDay}
-                      width={224}
-                      height={110}
-                    />
-                    <div className="template-card-body">
-                      <h5>{tpl.title}</h5>
-                      <p>{tpl.description}</p>
-                      <div className="template-meta">
-                        <span>{tpl.actors?.length || 0} Characters</span>
-                        <span>{formatTimeMMSS(tpl.duration)}</span>
+                {catalog.templates.map((tpl) => {
+                  const sceneCount = Array.isArray(tpl.sceneClips) ? tpl.sceneClips.length : 1;
+                  return (
+                    <div
+                      key={tpl.id}
+                      className={`template-card ${tpl.isReadyStory ? 'ready-story-card' : ''}`}
+                    >
+                      <div className="template-thumb-wrap">
+                        <ScenePreviewCanvas
+                          scene={sceneMap[tpl.sceneId]}
+                          timeOfDay={tpl.timeOfDay}
+                          sceneSettings={tpl.sceneClips?.[0]?.sceneSettings || tpl.sceneSettings}
+                          width={224}
+                          height={110}
+                        />
+                        {tpl.storyBadge && (
+                          <span className="ready-story-badge">{tpl.storyBadge}</span>
+                        )}
                       </div>
-                      <button
-                        className="btn-primary btn-full btn-sm"
-                        onClick={() => handleLoadTemplate(tpl)}
-                      >
-                        Use & Customize
-                      </button>
+                      <div className="template-card-body">
+                        <h5>{tpl.title}</h5>
+                        <p>{tpl.description}</p>
+                        <div className="template-meta">
+                          <span>{sceneCount} Scenes • {tpl.actors?.length || 0} Chars</span>
+                          <span>{formatTimeMMSS(tpl.duration)}</span>
+                        </div>
+                        {tpl.isReadyStory ? (
+                          <div className="ready-story-actions">
+                            <button
+                              type="button"
+                              className="btn-primary btn-sm"
+                              onClick={() => handleLoadTemplate(tpl, { autoPlay: true })}
+                            >
+                              <Play size={13} /> Play Story
+                            </button>
+                            <button
+                              type="button"
+                              className="btn-secondary btn-sm"
+                              onClick={() => handleLoadTemplate(tpl, { openTimeline: true })}
+                              title="Load & view full 60s editing tracks on timeline"
+                            >
+                              <Clock size={13} /> Timeline
+                            </button>
+                          </div>
+                        ) : (
+                          <button
+                            type="button"
+                            className="btn-primary btn-full btn-sm"
+                            onClick={() => handleLoadTemplate(tpl)}
+                          >
+                            Use & Customize
+                          </button>
+                        )}
+                      </div>
                     </div>
-                  </div>
-                ))}
+                  );
+                })}
               </div>
             )}
 
@@ -2554,6 +2894,35 @@ export default function App() {
             }}
             onDrop={handleStageDrop}
           >
+            {isExporting && (
+              <div className="live-mic-banner export-progress-banner">
+                <span className="rec-dot" />
+                <span>
+                  🎬 ভিডিও ও AI ভয়েস এক্সপোর্ট হচ্ছে:{' '}
+                  <strong>
+                    {Math.min(
+                      100,
+                      Math.round((currentTime / Math.max(1, project?.duration || 60)) * 100)
+                    )}
+                    %
+                  </strong>{' '}
+                  ({formatTimeMMSS(currentTime)} / {formatTimeMMSS(project?.duration || 60)})
+                </span>
+                <button
+                  type="button"
+                  className="btn-secondary btn-xs"
+                  onClick={() => {
+                    stopAllAudio();
+                    if (exportRecorderRef.current?.state !== 'inactive') {
+                      exportRecorderRef.current?.stop();
+                    }
+                    setIsPlaying(false);
+                  }}
+                >
+                  Save Now
+                </button>
+              </div>
+            )}
             {isRecordingMic && (
               <div className="live-mic-banner">
                 <span className="rec-dot" />
@@ -2588,6 +2957,7 @@ export default function App() {
                 title="Restart from 0s"
                 onClick={() => {
                   stopAllAudio();
+                  currentTimeRef.current = 0;
                   setCurrentTime(0);
                 }}
               >
@@ -2596,7 +2966,9 @@ export default function App() {
               <button
                 className="play-main-btn"
                 onClick={() => {
-                  if (!isPlaying && currentTime >= (project?.duration || 12)) {
+                  ensureUnlockedAudioCtx();
+                  if (!isPlaying && currentTimeRef.current >= (project?.duration || 12)) {
+                    currentTimeRef.current = 0;
                     setCurrentTime(0);
                   }
                   if (isPlaying) {
@@ -2623,7 +2995,9 @@ export default function App() {
               onChange={(e) => {
                 stopAllAudio();
                 setIsPlaying(false);
-                setCurrentTime(Number(e.target.value));
+                const nextT = Number(e.target.value);
+                currentTimeRef.current = nextT;
+                setCurrentTime(nextT);
               }}
             />
 
@@ -2648,6 +3022,37 @@ export default function App() {
               )}
             </div>
           </div>
+
+          {/* 1-Click 1-Minute Ready Stories Quick Bar (Visible on Mobile & Desktop!) */}
+          {(catalog.templates || []).some((t) => t.isReadyStory) && (
+            <div className="ready-stories-quickbar">
+              <span className="rs-quick-label">🎬 ১ মিনিট স্টোরি:</span>
+              {catalog.templates
+                .filter((t) => t.isReadyStory)
+                .map((st) => {
+                  const isActiveStory = project?.title === st.title;
+                  const shortIcon =
+                    st.storyCategory === 'ভূতের গল্প'
+                      ? '👻'
+                      : st.storyCategory === 'শহরের গল্প'
+                      ? '🏙️'
+                      : '🌾';
+                  return (
+                    <button
+                      key={st.id}
+                      type="button"
+                      className={`rs-quick-pill ${isActiveStory ? 'active' : ''}`}
+                      onClick={() => handleLoadTemplate(st)}
+                      title={`${st.title} — টাইমলাইনে এডিট দেখুন ও প্লে করুন`}
+                    >
+                      <span>{shortIcon}</span>
+                      <span>{st.storyCategory || st.title}</span>
+                      <small>1:00</small>
+                    </button>
+                  );
+                })}
+            </div>
+          )}
         </main>
 
         {/* RIGHT INSPECTOR: Dual Mode (Character & Voice  |  Scene Customizer) */}
@@ -2705,6 +3110,61 @@ export default function App() {
                 <small className="helper-note">
                   Scene-er signboard, station name, chalkboard ba wooden signpost-e live dekhabe!
                 </small>
+              </section>
+
+              <section className="inspector-card">
+                <div className="inspector-card-head">
+                  <h5>🚐 যানবাহন ও আসবাব (Vehicles & Furniture)</h5>
+                </div>
+
+                <label className="field-label">
+                  সিনারিতে গাড়ি বা ট্রেন নির্বাচন করুন (Micro / Bus / Truck / Train)
+                </label>
+                <div className="actions-grid">
+                  {VEHICLE_OPTIONS.map((v) => (
+                    <button
+                      key={v.id}
+                      type="button"
+                      className={`action-chip ${
+                        (currentSceneSettings.vehicleType || 'auto') === v.id ? 'active-sky' : ''
+                      }`}
+                      onClick={() => updateSceneSettings({ vehicleType: v.id })}
+                    >
+                      {v.label}
+                    </button>
+                  ))}
+                </div>
+
+                <label className="field-label" style={{ marginTop: 8 }}>
+                  গাড়ি বা ট্রেন চলবে নাকি থেমে থাকবে? (Motion State)
+                </label>
+                <div className="vehicle-motion-toggle">
+                  <button
+                    type="button"
+                    className={currentSceneSettings.vehicleMotion !== 'stopped' ? 'active' : ''}
+                    onClick={() => updateSceneSettings({ vehicleMotion: 'moving' })}
+                  >
+                    🟢 চলমান (Moving)
+                  </button>
+                  <button
+                    type="button"
+                    className={currentSceneSettings.vehicleMotion === 'stopped' ? 'active' : ''}
+                    onClick={() => updateSceneSettings({ vehicleMotion: 'stopped' })}
+                  >
+                    🟠 থেমে থাকা (Stopped)
+                  </button>
+                </div>
+
+                <div className="toggle-list" style={{ marginTop: 8 }}>
+                  <label className="toggle-row">
+                    <input
+                      type="checkbox"
+                      checked={currentSceneSettings.showFurniture !== false}
+                      onChange={(e) => updateSceneSettings({ showFurniture: e.target.checked })}
+                    />
+                    <span>🪑 সিনারির টেবিল, চেয়ার ও বেঞ্চি (Tables, Chairs & Benches)</span>
+                  </label>
+                </div>
               </section>
 
               <section className="inspector-card">
@@ -3723,11 +4183,13 @@ export default function App() {
       <TimelinePanel
         project={project}
         sceneMap={sceneMap}
+        isPlaying={isPlaying}
         selectedSceneClipId={selectedSceneClipId}
         onSelectSceneClip={(id, t) => {
           setSelectedSceneClipId(id);
           stopAllAudio();
           setIsPlaying(false);
+          currentTimeRef.current = t;
           setCurrentTime(t);
         }}
         onAddSceneClipBtn={() =>
@@ -3740,6 +4202,7 @@ export default function App() {
         onSeek={(t) => {
           stopAllAudio();
           setIsPlaying(false);
+          currentTimeRef.current = t;
           setCurrentTime(t);
         }}
         selectedActorId={selectedActorId}

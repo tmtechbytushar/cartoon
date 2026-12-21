@@ -3,10 +3,23 @@ import ReactDOM from 'react-dom/client';
 import App from './App';
 import './styles.css';
 
-// Register PWA & Local Cache Service Worker so repeat loads come 100% from phone/browser cache
+// Register PWA & Local Cache Service Worker with instant update activation on new deploys
 if (typeof window !== 'undefined' && 'serviceWorker' in navigator) {
   window.addEventListener('load', () => {
-    navigator.serviceWorker.register('/sw.js').catch(() => {});
+    let refreshing = false;
+    const hadController = Boolean(navigator.serviceWorker.controller);
+    navigator.serviceWorker.addEventListener('controllerchange', () => {
+      if (hadController && !refreshing) {
+        refreshing = true;
+        window.location.reload();
+      }
+    });
+    navigator.serviceWorker
+      .register('/sw.js')
+      .then((reg) => {
+        reg.update().catch(() => {});
+      })
+      .catch(() => {});
   });
 }
 

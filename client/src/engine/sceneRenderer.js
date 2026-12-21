@@ -12,6 +12,9 @@ export const DEFAULT_SCENE_SETTINGS = {
   showForeground: true,
   showWildlife: true,
   extraDetails: true,
+  showFurniture: true,
+  vehicleType: 'auto', // 'auto' | 'none' | 'micro' | 'bus' | 'truck' | 'train' | 'road-mix'
+  vehicleMotion: 'moving', // 'moving' | 'stopped'
   cloudSpeed: 1.0,
 };
 
@@ -267,6 +270,866 @@ function drawRoundTree(ctx, x, y, scale, t) {
 }
 
 // ---------------------------------------------------------------------------
+// Professional Calibrated 2.5D Furniture (Chairs, Tables, Benches)
+// Exact Seat Height: seatTop = floorY - 23 (matches seated character thigh/pelvis at actor.y = floorY - 2)
+// Exact Table Height: tableTop = floorY - 45 (matches seated character forearm/elbow height)
+// ---------------------------------------------------------------------------
+
+function drawProBench(ctx, cx, floorY, width = 165, opts = {}) {
+  const {
+    hasBackrest = true,
+    hasArmrests = true,
+    woodMain = '#92400e',
+    woodLight = '#b45309',
+    woodDark = '#451a03',
+    frameCol = '#334155',
+    ironFrame = false,
+  } = opts;
+
+  const halfW = width / 2;
+  const seatY = floorY - 24;
+  const legCol = ironFrame ? frameCol : woodDark;
+
+  ctx.save();
+  ctx.translate(cx, floorY);
+
+  // Ground shadow under bench
+  ctx.fillStyle = 'rgba(15, 23, 42, 0.24)';
+  ctx.beginPath();
+  ctx.ellipse(0, 3, halfW + 8, 6.5, 0, 0, Math.PI * 2);
+  ctx.fill();
+
+  // Back & Front Legs + Cross Stretcher
+  const legInset = halfW - 14;
+  ctx.fillStyle = legCol;
+  ctx.fillRect(-legInset - 4, -23, 7, 25);
+  ctx.fillRect(legInset - 3, -23, 7, 25);
+  ctx.fillStyle = ironFrame ? '#1e293b' : '#3b1502';
+  ctx.fillRect(-legInset + 8, -24, 6, 22);
+  ctx.fillRect(legInset - 14, -24, 6, 22);
+  // Lower support stretcher bar
+  ctx.fillRect(-legInset, -10, legInset * 2, 3.5);
+
+  // Slatted Backrest
+  if (hasBackrest) {
+    ctx.fillStyle = legCol;
+    ctx.fillRect(-legInset, -58, 6, 36);
+    ctx.fillRect(legInset - 6, -58, 6, 36);
+    if (width > 135) {
+      ctx.fillRect(-3, -57, 6, 35);
+    }
+
+    // Two sculpted horizontal backrest slats with top bevel highlight
+    [-55, -42].forEach((sy) => {
+      ctx.fillStyle = woodMain;
+      ctx.beginPath();
+      ctx.roundRect(-halfW + 3, sy, width - 6, 9.5, 3);
+      ctx.fill();
+      ctx.fillStyle = woodLight;
+      ctx.fillRect(-halfW + 5, sy + 1, width - 10, 2.5);
+    });
+  }
+
+  // Beveled Seat Surface (seatY = -24 relative to floorY)
+  ctx.fillStyle = woodDark;
+  ctx.beginPath();
+  ctx.roundRect(-halfW - 2, -23, width + 4, 8, 3);
+  ctx.fill();
+
+  ctx.fillStyle = woodLight;
+  ctx.beginPath();
+  ctx.roundRect(-halfW, -25.5, width, 6, 2.5);
+  ctx.fill();
+
+  // Optional side armrests
+  if (hasArmrests && hasBackrest) {
+    ctx.strokeStyle = legCol;
+    ctx.lineWidth = 4;
+    ctx.lineCap = 'round';
+    [-halfW + 4, halfW - 4].forEach((ax) => {
+      ctx.beginPath();
+      ctx.moveTo(ax, -37);
+      ctx.lineTo(ax, -23);
+      ctx.stroke();
+      ctx.fillStyle = woodDark;
+      ctx.beginPath();
+      ctx.roundRect(ax - 5, -39, 10, 4, 2);
+      ctx.fill();
+    });
+  }
+
+  ctx.restore();
+}
+
+function drawProChair(ctx, cx, floorY, opts = {}) {
+  const {
+    facing = 'right', // 'right' | 'left' | 'front'
+    woodCol = '#78350f',
+    cushionCol = '#dc2626',
+    modern = false,
+  } = opts;
+
+  const dir = facing === 'left' ? -1 : 1;
+  ctx.save();
+  ctx.translate(cx, floorY);
+
+  // Contact floor shadow
+  ctx.fillStyle = 'rgba(15, 23, 42, 0.22)';
+  ctx.beginPath();
+  ctx.ellipse(0, 3, 22, 5.5, 0, 0, Math.PI * 2);
+  ctx.fill();
+
+  if (facing === 'front') {
+    // Front-facing chair (character sits in front of backrest)
+    ctx.fillStyle = modern ? '#334155' : woodCol;
+    ctx.beginPath();
+    ctx.roundRect(-17, -60, 34, 36, 7);
+    ctx.fill();
+    ctx.fillStyle = cushionCol;
+    ctx.beginPath();
+    ctx.roundRect(-13, -56, 26, 28, 5);
+    ctx.fill();
+
+    if (modern) {
+      ctx.fillStyle = '#475569';
+      ctx.fillRect(-3, -22, 6, 19);
+      ctx.fillRect(-16, -3, 32, 4);
+    } else {
+      ctx.fillStyle = woodCol;
+      ctx.fillRect(-15, -22, 5, 24);
+      ctx.fillRect(10, -22, 5, 24);
+    }
+    ctx.fillStyle = cushionCol;
+    ctx.beginPath();
+    ctx.roundRect(-18, -26, 36, 6, 3);
+    ctx.fill();
+  } else {
+    ctx.scale(dir, 1);
+    // Side/3-4 perspective chair facing +X
+    if (modern) {
+      // Ergonomic Office Swivel Chair
+      ctx.fillStyle = '#334155';
+      ctx.fillRect(-3, -22, 6, 18);
+      ctx.fillStyle = '#1e293b';
+      ctx.beginPath();
+      ctx.moveTo(-16, 1);
+      ctx.lineTo(0, -4);
+      ctx.lineTo(16, 1);
+      ctx.lineWidth = 4;
+      ctx.strokeStyle = '#334155';
+      ctx.stroke();
+      // Caster wheels
+      [-15, 0, 15].forEach((wx) => {
+        ctx.beginPath();
+        ctx.arc(wx, 2.5, 2.5, 0, Math.PI * 2);
+        ctx.fill();
+      });
+      // Backrest spine + mesh cushion
+      ctx.strokeStyle = '#1e293b';
+      ctx.lineWidth = 4.5;
+      ctx.beginPath();
+      ctx.moveTo(-8, -23);
+      ctx.quadraticCurveTo(-18, -32, -16, -60);
+      ctx.stroke();
+      ctx.fillStyle = cushionCol;
+      ctx.beginPath();
+      ctx.roundRect(-20, -62, 10, 32, 5);
+      ctx.fill();
+    } else {
+      // Classic Sculpted Wooden Chair
+      ctx.fillStyle = '#451a03';
+      ctx.fillRect(-15, -59, 5.5, 61); // continuous rear post + backrest upright
+      ctx.fillRect(10, -22, 5.5, 24); // front leg
+      ctx.fillStyle = woodCol;
+      ctx.fillRect(-13, -11, 24, 3.2); // side stretcher
+      // Backrest slat
+      ctx.beginPath();
+      ctx.roundRect(-16, -57, 8, 22, 3);
+      ctx.fill();
+    }
+
+    // Seat Base & Plush Top Cushion at y = -25..-20
+    ctx.fillStyle = modern ? '#1e293b' : woodCol;
+    ctx.beginPath();
+    ctx.roundRect(-16, -23, 33, 5.5, 2.5);
+    ctx.fill();
+    ctx.fillStyle = cushionCol;
+    ctx.beginPath();
+    ctx.roundRect(-15, -26, 31, 4.2, 2);
+    ctx.fill();
+  }
+
+  ctx.restore();
+}
+
+function drawProTable(ctx, cx, floorY, width = 112, opts = {}) {
+  const {
+    topCol = '#b45309',
+    edgeCol = '#78350f',
+    legCol = '#451a03',
+    clothCol = null,
+    pedestal = false,
+    items = 'none', // 'tea' | 'cafe' | 'books' | 'none'
+    t = 0,
+  } = opts;
+
+  const halfW = width / 2;
+  const topY = -46; // Table surface right at comfortable seated waist/elbow height!
+
+  ctx.save();
+  ctx.translate(cx, floorY);
+
+  // Floor shadow
+  ctx.fillStyle = 'rgba(15, 23, 42, 0.24)';
+  ctx.beginPath();
+  ctx.ellipse(0, 3, halfW * 0.9, 6, 0, 0, Math.PI * 2);
+  ctx.fill();
+
+  if (pedestal) {
+    ctx.fillStyle = legCol;
+    ctx.fillRect(-5, topY + 6, 10, -topY - 6);
+    ctx.beginPath();
+    ctx.roundRect(-24, -4, 48, 6, 3);
+    ctx.fill();
+  } else {
+    const lx = halfW - 12;
+    ctx.fillStyle = legCol;
+    ctx.fillRect(-lx - 3, topY + 6, 6.5, -topY - 4);
+    ctx.fillRect(lx - 3.5, topY + 6, 6.5, -topY - 4);
+    // Apron rail under tabletop
+    ctx.fillStyle = edgeCol;
+    ctx.fillRect(-lx, topY + 6, lx * 2, 5.5);
+  }
+
+  // Tabletop plank with 2.5D bevel
+  ctx.fillStyle = edgeCol;
+  ctx.beginPath();
+  ctx.roundRect(-halfW, topY, width, 8, 3.5);
+  ctx.fill();
+
+  ctx.fillStyle = topCol;
+  ctx.beginPath();
+  ctx.roundRect(-halfW + 1, topY - 2, width - 2, 5.5, 3);
+  ctx.fill();
+
+  if (clothCol) {
+    ctx.fillStyle = clothCol;
+    ctx.beginPath();
+    ctx.roundRect(-halfW + 10, topY - 2, width - 20, 11, 3);
+    ctx.fill();
+  }
+
+  // Optional Tabletop Items
+  if (items === 'tea') {
+    [-18, 16].forEach((tx, i) => {
+      ctx.fillStyle = '#fef3c7';
+      ctx.strokeStyle = '#d97706';
+      ctx.lineWidth = 1;
+      ctx.beginPath();
+      ctx.roundRect(tx - 4.5, topY - 11, 9, 9.5, 2);
+      ctx.fill();
+      ctx.stroke();
+      const st = Math.sin(t * 5 + i) * 2;
+      ctx.strokeStyle = 'rgba(255,255,255,0.55)';
+      ctx.beginPath();
+      ctx.moveTo(tx, topY - 13);
+      ctx.quadraticCurveTo(tx + st, topY - 19, tx, topY - 24);
+      ctx.stroke();
+    });
+  } else if (items === 'cafe') {
+    ctx.fillStyle = '#fef08a';
+    ctx.fillRect(-4, topY - 15, 8, 13);
+    ctx.fillStyle = '#f43f5e';
+    ctx.beginPath();
+    ctx.arc(0, topY - 18, 5.5, 0, Math.PI * 2);
+    ctx.fill();
+  } else if (items === 'books') {
+    ctx.fillStyle = '#2563eb';
+    ctx.fillRect(-20, topY - 8, 22, 6);
+    ctx.fillStyle = '#facc15';
+    ctx.fillRect(-18, topY - 13, 19, 5);
+  }
+
+  ctx.restore();
+}
+
+// ---------------------------------------------------------------------------
+// Controllable 2.5D Vehicles: Microbus, Bus, Truck & Intercity Train
+// Supports vehicleMotion: 'moving' | 'stopped'
+// ---------------------------------------------------------------------------
+
+function drawVehicleWheel(ctx, x, y, radius, angle, hubCol = '#cbd5e1') {
+  ctx.save();
+  ctx.translate(x, y);
+  // Rubber tire
+  ctx.fillStyle = '#0f172a';
+  ctx.beginPath();
+  ctx.arc(0, 0, radius, 0, Math.PI * 2);
+  ctx.fill();
+  // Alloy rim
+  ctx.fillStyle = hubCol;
+  ctx.beginPath();
+  ctx.arc(0, 0, radius * 0.56, 0, Math.PI * 2);
+  ctx.fill();
+  // Rotating spokes
+  ctx.rotate(angle);
+  ctx.strokeStyle = '#334155';
+  ctx.lineWidth = 1.8;
+  for (let i = 0; i < 4; i++) {
+    const a = (i * Math.PI) / 2;
+    ctx.beginPath();
+    ctx.moveTo(Math.cos(a) * -radius * 0.5, Math.sin(a) * -radius * 0.5);
+    ctx.lineTo(Math.cos(a) * radius * 0.5, Math.sin(a) * radius * 0.5);
+    ctx.stroke();
+  }
+  ctx.restore();
+}
+
+function drawMicrobus(ctx, x, groundY, t, isMoving, timeOfDay, dir = 1, scale = 1) {
+  const wheelSpin = isMoving ? t * 8.5 * dir : 0;
+  const bounce = isMoving ? Math.sin(t * 17) * 0.9 : 0;
+
+  ctx.save();
+  ctx.translate(x, groundY);
+  ctx.scale(dir * scale, scale);
+
+  // Road shadow
+  ctx.fillStyle = 'rgba(15, 23, 42, 0.32)';
+  ctx.beginPath();
+  ctx.ellipse(0, 2, 92, 8, 0, 0, Math.PI * 2);
+  ctx.fill();
+
+  ctx.save();
+  ctx.translate(0, bounce);
+
+  // Pearl-White Noah / Hiace Microbus Body
+  const bodyGrad = ctx.createLinearGradient(0, -76, 0, -14);
+  bodyGrad.addColorStop(0, '#f8fafc');
+  bodyGrad.addColorStop(0.65, '#e2e8f0');
+  bodyGrad.addColorStop(1, '#cbd5e1');
+  ctx.fillStyle = bodyGrad;
+  ctx.strokeStyle = '#64748b';
+  ctx.lineWidth = 1.5;
+
+  ctx.beginPath();
+  ctx.moveTo(-84, -15);
+  ctx.lineTo(-84, -66);
+  ctx.quadraticCurveTo(-82, -76, -68, -76);
+  ctx.lineTo(44, -76);
+  ctx.quadraticCurveTo(64, -75, 76, -48);
+  ctx.lineTo(85, -38);
+  ctx.quadraticCurveTo(88, -28, 86, -15);
+  ctx.closePath();
+  ctx.fill();
+  ctx.stroke();
+
+  // Stylish blue-teal side decal stripe
+  ctx.fillStyle = '#0284c7';
+  ctx.fillRect(-82, -33, 152, 5);
+  ctx.fillStyle = '#38bdf8';
+  ctx.fillRect(-82, -28, 142, 2.5);
+
+  // Tinted Panoramic Passenger Windows & Windshield
+  const glassCol = timeOfDay === 'night' ? '#fde68a' : '#1e293b';
+  ctx.fillStyle = glassCol;
+  ctx.globalAlpha = timeOfDay === 'night' ? 0.82 : 0.88;
+  ctx.beginPath();
+  ctx.roundRect(-75, -68, 38, 24, 4);
+  ctx.roundRect(-33, -68, 42, 24, 4);
+  ctx.fill();
+  // Front driver window + sloped windshield
+  ctx.beginPath();
+  ctx.moveTo(14, -68);
+  ctx.lineTo(46, -68);
+  ctx.lineTo(68, -45);
+  ctx.lineTo(14, -44);
+  ctx.closePath();
+  ctx.fill();
+  ctx.globalAlpha = 1;
+
+  // Sliding door rail & chrome handles
+  ctx.strokeStyle = '#475569';
+  ctx.lineWidth = 1.4;
+  ctx.beginPath();
+  ctx.moveTo(-74, -39);
+  ctx.lineTo(8, -39);
+  ctx.moveTo(10, -68);
+  ctx.lineTo(10, -17);
+  ctx.stroke();
+
+  // Bumpers, Headlight & Taillight
+  ctx.fillStyle = '#334155';
+  ctx.beginPath();
+  ctx.roundRect(-87, -22, 14, 9, 3);
+  ctx.roundRect(75, -22, 14, 9, 3);
+  ctx.fill();
+
+  // Taillight
+  ctx.fillStyle = !isMoving && Math.floor(t * 2.5) % 2 === 0 ? '#f59e0b' : '#ef4444';
+  ctx.fillRect(-85, -45, 5, 14);
+
+  // Headlight + Night/Sunset Beam
+  ctx.fillStyle = '#fef08a';
+  ctx.beginPath();
+  ctx.roundRect(78, -35, 8, 8, 2);
+  ctx.fill();
+  if (timeOfDay !== 'day') {
+    const beam = ctx.createLinearGradient(86, -30, 190, -10);
+    beam.addColorStop(0, 'rgba(254, 240, 138, 0.36)');
+    beam.addColorStop(1, 'rgba(254, 240, 138, 0)');
+    ctx.fillStyle = beam;
+    ctx.beginPath();
+    ctx.moveTo(86, -34);
+    ctx.lineTo(195, -52);
+    ctx.lineTo(195, 2);
+    ctx.lineTo(86, -26);
+    ctx.closePath();
+    ctx.fill();
+  }
+
+  ctx.restore();
+
+  // Front & Rear Alloy Wheels
+  drawVehicleWheel(ctx, -52, -14, 14.5, wheelSpin);
+  drawVehicleWheel(ctx, 52, -14, 14.5, wheelSpin);
+  ctx.restore();
+}
+
+function drawBanglaBus(ctx, x, groundY, t, isMoving, timeOfDay, dir = 1, scale = 1) {
+  const wheelSpin = isMoving ? t * 7.2 * dir : 0;
+  const bounce = isMoving ? Math.sin(t * 14) * 1.1 : 0;
+
+  ctx.save();
+  ctx.translate(x, groundY);
+  ctx.scale(dir * scale, scale);
+
+  // Shadow
+  ctx.fillStyle = 'rgba(15, 23, 42, 0.35)';
+  ctx.beginPath();
+  ctx.ellipse(0, 3, 136, 9, 0, 0, Math.PI * 2);
+  ctx.fill();
+
+  ctx.save();
+  ctx.translate(0, bounce);
+
+  // Roof Luggage Carrier Rack
+  ctx.strokeStyle = '#475569';
+  ctx.lineWidth = 2;
+  ctx.strokeRect(-95, -104, 165, 7);
+
+  // Main Bangladeshi Green-Cream-Red Passenger Bus Body
+  const busGrad = ctx.createLinearGradient(0, -97, 0, -16);
+  busGrad.addColorStop(0, '#059669');
+  busGrad.addColorStop(0.46, '#10b981');
+  busGrad.addColorStop(0.48, '#fef3c7');
+  busGrad.addColorStop(0.62, '#fde68a');
+  busGrad.addColorStop(0.64, '#dc2626');
+  busGrad.addColorStop(1, '#991b1b');
+
+  ctx.fillStyle = busGrad;
+  ctx.strokeStyle = '#064e3b';
+  ctx.lineWidth = 1.8;
+  ctx.beginPath();
+  ctx.roundRect(-126, -97, 250, 80, [10, 18, 5, 5]);
+  ctx.fill();
+  ctx.stroke();
+
+  // Destination Forehead Board
+  ctx.fillStyle = '#0f172a';
+  ctx.fillRect(62, -93, 48, 12);
+  ctx.fillStyle = '#fde047';
+  ctx.font = 'bold 8.5px "Hind Siliguri", Inter, sans-serif';
+  ctx.textAlign = 'center';
+  ctx.fillText('ঢাকা মেট্রো', 86, -84);
+
+  // Passenger Windows Row + Passenger Door
+  const winCol = timeOfDay === 'night' ? '#fef08a' : '#bae6fd';
+  for (let wx = -114; wx <= 36; wx += 32) {
+    ctx.fillStyle = winCol;
+    ctx.beginPath();
+    ctx.roundRect(wx, -83, 25, 25, 3.5);
+    ctx.fill();
+    // Little window curtain accent
+    ctx.fillStyle = 'rgba(225, 29, 72, 0.55)';
+    ctx.fillRect(wx + 1, -82, 6, 23);
+  }
+
+  // Folding Passenger Door & Front Windshield
+  ctx.fillStyle = '#1e293b';
+  ctx.fillRect(68, -80, 22, 58);
+  ctx.fillStyle = winCol;
+  ctx.fillRect(71, -76, 16, 28);
+  // Sloped front glass
+  ctx.beginPath();
+  ctx.moveTo(96, -82);
+  ctx.lineTo(122, -80);
+  ctx.lineTo(124, -48);
+  ctx.lineTo(96, -48);
+  ctx.closePath();
+  ctx.fill();
+
+  // Headlight + Beam
+  ctx.fillStyle = '#fef08a';
+  ctx.fillRect(118, -34, 7, 9);
+  ctx.fillStyle = '#ef4444';
+  ctx.fillRect(-127, -38, 5, 14);
+  if (timeOfDay !== 'day') {
+    const beam = ctx.createLinearGradient(125, -30, 235, -10);
+    beam.addColorStop(0, 'rgba(254, 240, 138, 0.34)');
+    beam.addColorStop(1, 'rgba(254, 240, 138, 0)');
+    ctx.fillStyle = beam;
+    ctx.beginPath();
+    ctx.moveTo(125, -34);
+    ctx.lineTo(240, -54);
+    ctx.lineTo(240, 4);
+    ctx.lineTo(125, -24);
+    ctx.closePath();
+    ctx.fill();
+  }
+
+  ctx.restore();
+
+  // Heavy Bus Wheels
+  drawVehicleWheel(ctx, -76, -16, 17, wheelSpin, '#e2e8f0');
+  drawVehicleWheel(ctx, 74, -16, 17, wheelSpin, '#e2e8f0');
+  ctx.restore();
+}
+
+function drawBanglaTruck(ctx, x, groundY, t, isMoving, timeOfDay, dir = 1, scale = 1) {
+  const wheelSpin = isMoving ? t * 7.0 * dir : 0;
+  const bounce = isMoving ? Math.sin(t * 15) * 1.2 : 0;
+
+  ctx.save();
+  ctx.translate(x, groundY);
+  ctx.scale(dir * scale, scale);
+
+  // Shadow
+  ctx.fillStyle = 'rgba(15, 23, 42, 0.35)';
+  ctx.beginPath();
+  ctx.ellipse(0, 3, 122, 9, 0, 0, Math.PI * 2);
+  ctx.fill();
+
+  // Exhaust smoke puffs when moving
+  if (isMoving) {
+    for (let s = 0; s < 3; s++) {
+      const p = (t * 1.6 + s * 0.33) % 1;
+      ctx.fillStyle = `rgba(148, 163, 184, ${(1 - p) * 0.38})`;
+      ctx.beginPath();
+      ctx.arc(-118 - p * 34, -16 - p * 18, 5 + p * 8, 0, Math.PI * 2);
+      ctx.fill();
+    }
+  }
+
+  ctx.save();
+  ctx.translate(0, bounce);
+
+  // Cargo Bed (Wooden Side Planks + Blue Tarpaulin Goods Load)
+  ctx.fillStyle = '#0284c7';
+  ctx.beginPath();
+  ctx.roundRect(-108, -94, 134, 38, [12, 12, 0, 0]);
+  ctx.fill();
+  // Rope lashings over cargo tarpaulin
+  ctx.strokeStyle = '#fde047';
+  ctx.lineWidth = 1.6;
+  [-85, -55, -25, 5].forEach((rx) => {
+    ctx.beginPath();
+    ctx.moveTo(rx, -93);
+    ctx.lineTo(rx, -56);
+    ctx.stroke();
+  });
+
+  // Painted Wooden Truck Bed Planks
+  ctx.fillStyle = '#b45309';
+  ctx.strokeStyle = '#78350f';
+  ctx.lineWidth = 1.8;
+  ctx.fillRect(-112, -62, 142, 42);
+  ctx.strokeRect(-112, -62, 142, 42);
+  // Decorative Bangladeshi Truck Art Panels
+  ['#ef4444', '#eab308', '#22c55e', '#ec4899'].forEach((col, idx) => {
+    ctx.fillStyle = col;
+    ctx.fillRect(-104 + idx * 33, -54, 26, 16);
+  });
+
+  // Steel Chassis Rail
+  ctx.fillStyle = '#1e293b';
+  ctx.fillRect(-114, -22, 222, 7);
+
+  // Colorful Decorated Driver Cabin + Crown Taj Visor
+  ctx.fillStyle = '#eab308';
+  ctx.beginPath();
+  ctx.moveTo(30, -86);
+  ctx.lineTo(52, -104);
+  ctx.lineTo(84, -86);
+  ctx.closePath();
+  ctx.fill();
+  ctx.fillStyle = '#be123c';
+  ctx.beginPath();
+  ctx.arc(54, -93, 6, 0, Math.PI * 2);
+  ctx.fill();
+
+  // Driver Cabin
+  ctx.fillStyle = '#ea580c';
+  ctx.beginPath();
+  ctx.moveTo(30, -86);
+  ctx.lineTo(82, -86);
+  ctx.lineTo(96, -56);
+  ctx.lineTo(110, -52);
+  ctx.lineTo(110, -20);
+  ctx.lineTo(30, -20);
+  ctx.closePath();
+  ctx.fill();
+
+  // Cabin window & grille
+  ctx.fillStyle = timeOfDay === 'night' ? '#fef08a' : '#bae6fd';
+  ctx.beginPath();
+  ctx.moveTo(42, -78);
+  ctx.lineTo(78, -78);
+  ctx.lineTo(90, -55);
+  ctx.lineTo(42, -55);
+  ctx.closePath();
+  ctx.fill();
+
+  ctx.fillStyle = '#fde047';
+  ctx.fillRect(104, -36, 7, 9);
+  if (timeOfDay !== 'day') {
+    const beam = ctx.createLinearGradient(111, -32, 215, -10);
+    beam.addColorStop(0, 'rgba(254, 240, 138, 0.35)');
+    beam.addColorStop(1, 'rgba(254, 240, 138, 0)');
+    ctx.fillStyle = beam;
+    ctx.beginPath();
+    ctx.moveTo(111, -35);
+    ctx.lineTo(220, -52);
+    ctx.lineTo(220, 4);
+    ctx.lineTo(111, -26);
+    ctx.closePath();
+    ctx.fill();
+  }
+
+  ctx.restore();
+
+  // Dual Rear Heavy Truck Tires & Front Steering Tire
+  drawVehicleWheel(ctx, -80, -16, 16.5, wheelSpin, '#facc15');
+  drawVehicleWheel(ctx, -44, -16, 16.5, wheelSpin, '#facc15');
+  drawVehicleWheel(ctx, 78, -16, 16.5, wheelSpin, '#facc15');
+  ctx.restore();
+}
+
+function drawBanglaTrain(ctx, x, trackY, t, isMoving, timeOfDay) {
+  const wheelSpin = isMoving ? t * 11 : 0;
+  const sway = isMoving ? Math.sin(t * 18) * 0.6 : 0;
+
+  ctx.save();
+  ctx.translate(x, trackY + sway);
+
+  // Coupled Intercity Coaches + Lead Locomotive (Green-Red-Yellow Bangladesh Railway Livery!)
+  const cars = [
+    { ox: -470, w: 205, isLoco: false },
+    { ox: -252, w: 205, isLoco: false },
+    { ox: -34, w: 195, isLoco: true },
+  ];
+
+  // Couplers between cars
+  ctx.fillStyle = '#0f172a';
+  ctx.fillRect(-268, -24, 20, 8);
+  ctx.fillRect(-50, -24, 20, 8);
+
+  cars.forEach((car) => {
+    ctx.save();
+    ctx.translate(car.ox, 0);
+
+    // Bogie wheel frames
+    ctx.fillStyle = '#1e293b';
+    ctx.fillRect(18, -14, 46, 8);
+    ctx.fillRect(car.w - 66, -14, 46, 8);
+    [28, 54, car.w - 56, car.w - 30].forEach((wx) => {
+      drawVehicleWheel(ctx, wx, -8, 8.5, wheelSpin, '#94a3b8');
+    });
+
+    if (car.isLoco) {
+      // Bangladesh Railway Diesel-Electric Locomotive
+      ctx.fillStyle = '#065f46';
+      ctx.beginPath();
+      ctx.moveTo(0, -14);
+      ctx.lineTo(0, -76);
+      ctx.lineTo(car.w - 28, -76);
+      ctx.lineTo(car.w, -46);
+      ctx.lineTo(car.w, -14);
+      ctx.closePath();
+      ctx.fill();
+
+      // Crimson & Yellow Nose Stripes
+      ctx.fillStyle = '#dc2626';
+      ctx.fillRect(0, -42, car.w - 2, 13);
+      ctx.fillStyle = '#facc15';
+      ctx.fillRect(0, -46, car.w - 8, 4);
+      ctx.fillRect(0, -29, car.w, 3.5);
+
+      // Cowcatcher
+      ctx.fillStyle = '#334155';
+      ctx.beginPath();
+      ctx.moveTo(car.w - 10, -14);
+      ctx.lineTo(car.w + 12, -4);
+      ctx.lineTo(car.w - 14, -4);
+      ctx.closePath();
+      ctx.fill();
+
+      // Cab windshield
+      ctx.fillStyle = timeOfDay === 'night' ? '#fef08a' : '#bae6fd';
+      ctx.beginPath();
+      ctx.moveTo(car.w - 52, -70);
+      ctx.lineTo(car.w - 26, -70);
+      ctx.lineTo(car.w - 8, -50);
+      ctx.lineTo(car.w - 52, -50);
+      ctx.closePath();
+      ctx.fill();
+
+      // Side engine vents
+      ctx.fillStyle = '#022c22';
+      for (let vx = 22; vx < 115; vx += 24) {
+        ctx.fillRect(vx, -64, 16, 14);
+      }
+
+      // Bright Locomotive Headlamp
+      ctx.fillStyle = '#fef08a';
+      ctx.beginPath();
+      ctx.arc(car.w - 6, -42, 5, 0, Math.PI * 2);
+      ctx.fill();
+
+      if (timeOfDay !== 'day' || isMoving) {
+        const beam = ctx.createLinearGradient(car.w, -42, car.w + 170, -25);
+        beam.addColorStop(0, 'rgba(254, 240, 138, 0.42)');
+        beam.addColorStop(1, 'rgba(254, 240, 138, 0)');
+        ctx.fillStyle = beam;
+        ctx.beginPath();
+        ctx.moveTo(car.w, -46);
+        ctx.lineTo(car.w + 175, -72);
+        ctx.lineTo(car.w + 175, -6);
+        ctx.lineTo(car.w, -38);
+        ctx.closePath();
+        ctx.fill();
+      }
+    } else {
+      // Intercity Green & Red Passenger Coach
+      ctx.fillStyle = '#047857';
+      ctx.beginPath();
+      ctx.roundRect(0, -75, car.w, 61, [8, 8, 2, 2]);
+      ctx.fill();
+      // Roof arch
+      ctx.fillStyle = '#475569';
+      ctx.beginPath();
+      ctx.roundRect(2, -80, car.w - 4, 7, [6, 6, 0, 0]);
+      ctx.fill();
+      // Red & Gold Waistband
+      ctx.fillStyle = '#dc2626';
+      ctx.fillRect(0, -40, car.w, 12);
+      ctx.fillStyle = '#facc15';
+      ctx.fillRect(0, -43, car.w, 3);
+
+      // Coach Doors & Glowing Windows
+      ctx.fillStyle = '#064e3b';
+      ctx.fillRect(8, -68, 16, 52);
+      ctx.fillRect(car.w - 24, -68, 16, 52);
+
+      const wCol = timeOfDay === 'night' ? '#fef08a' : '#e0f2fe';
+      for (let wx = 32; wx < car.w - 36; wx += 28) {
+        ctx.fillStyle = wCol;
+        ctx.beginPath();
+        ctx.roundRect(wx, -66, 20, 18, 3);
+        ctx.fill();
+      }
+    }
+
+    ctx.restore();
+  });
+
+  ctx.restore();
+}
+
+function resolveEffectiveVehicleType(sceneId, vehicleType) {
+  if (vehicleType && vehicleType !== 'auto') return vehicleType;
+  switch (sceneId) {
+    case 'railway-station':
+      return 'train';
+    case 'town':
+      return 'road-mix';
+    case 'rickshaw-street':
+      return 'micro';
+    case 'bazar':
+      return 'truck';
+    case 'forest':
+      return 'micro';
+    case 'airport':
+      return 'bus';
+    default:
+      return 'none';
+  }
+}
+
+function renderRoadVehiclesForScene(ctx, scene, timeOfDay, t, cfg) {
+  const id = scene?.id || 'village';
+  const vType = resolveEffectiveVehicleType(id, cfg.vehicleType);
+  if (vType === 'none') return;
+
+  // Train in railway-station is rendered directly on the station tracks behind the platform!
+  if (id === 'railway-station' && vType === 'train') return;
+
+  const isMoving = cfg.vehicleMotion !== 'stopped';
+  const roadY =
+    id === 'town'
+      ? 426
+      : id === 'village'
+      ? 434
+      : id === 'bazar'
+      ? 424
+      : id === 'rickshaw-street'
+      ? 428
+      : id === 'forest'
+      ? 418
+      : id === 'airport'
+      ? 392
+      : (scene?.groundY || 436) - 12;
+
+  if (vType === 'train') {
+    // Draw railway track embankment when user adds Train to any outdoor scene
+    const trY = Math.min(392, roadY - 24);
+    ctx.fillStyle = '#64748b';
+    ctx.fillRect(0, trY - 10, STAGE_WIDTH, 16);
+    ctx.strokeStyle = '#cbd5e1';
+    ctx.lineWidth = 2.5;
+    ctx.beginPath();
+    ctx.moveTo(0, trY - 4);
+    ctx.lineTo(STAGE_WIDTH, trY - 4);
+    ctx.moveTo(0, trY + 2);
+    ctx.lineTo(STAGE_WIDTH, trY + 2);
+    ctx.stroke();
+    const trainX = isMoving ? ((t * 145) % (STAGE_WIDTH + 860)) - 220 : 620;
+    drawBanglaTrain(ctx, trainX, trY + 2, t, isMoving, timeOfDay);
+    return;
+  }
+
+  if (vType === 'micro') {
+    const vx = isMoving ? ((t * 110 + 180) % (STAGE_WIDTH + 320)) - 160 : 735;
+    drawMicrobus(ctx, vx, roadY, t, isMoving, timeOfDay, 1, 0.92);
+  } else if (vType === 'bus') {
+    const vx = isMoving ? ((t * 95 + 80) % (STAGE_WIDTH + 420)) - 210 : 700;
+    drawBanglaBus(ctx, vx, roadY, t, isMoving, timeOfDay, 1, 0.9);
+  } else if (vType === 'truck') {
+    const vx = isMoving ? ((t * 88 + 260) % (STAGE_WIDTH + 400)) - 200 : 745;
+    drawBanglaTruck(ctx, vx, roadY, t, isMoving, timeOfDay, 1, 0.88);
+  } else if (vType === 'road-mix') {
+    if (isMoving) {
+      const busX = STAGE_WIDTH + 220 - ((t * 88 + 120) % (STAGE_WIDTH + 480));
+      const microX = ((t * 118 + 60) % (STAGE_WIDTH + 360)) - 180;
+      drawBanglaBus(ctx, busX, roadY - 8, t, true, timeOfDay, -1, 0.84);
+      drawMicrobus(ctx, microX, roadY + 6, t, true, timeOfDay, 1, 0.9);
+    } else {
+      drawBanglaBus(ctx, 255, roadY - 6, t, false, timeOfDay, 1, 0.84);
+      drawMicrobus(ctx, 765, roadY + 4, t, false, timeOfDay, -1, 0.88);
+    }
+  }
+}
+
+// ---------------------------------------------------------------------------
 // 18 Detailed Background Scene Renderers
 // ---------------------------------------------------------------------------
 
@@ -412,6 +1275,14 @@ function renderVillage(ctx, scene, timeOfDay, t, cfg) {
   ctx.moveTo(0, 462);
   ctx.quadraticCurveTo(480, 442, 960, 468);
   ctx.stroke();
+
+  if (cfg.showFurniture !== false) {
+    drawProBench(ctx, 725, 405, 138, {
+      hasBackrest: true,
+      woodMain: '#92400e',
+      woodLight: '#b45309',
+    });
+  }
 
   if (cfg.customSignText) {
     drawWoodenSignpost(ctx, 535, 402, cfg.customSignText);
@@ -561,6 +1432,14 @@ function renderRiver(ctx, scene, timeOfDay, t, cfg) {
     ctx.fill();
   });
 
+  if (cfg.showFurniture !== false) {
+    drawProBench(ctx, 675, 444, 146, {
+      hasBackrest: true,
+      woodMain: '#92400e',
+      woodLight: '#b45309',
+    });
+  }
+
   if (cfg.customSignText) {
     drawWoodenSignpost(ctx, 310, 412, cfg.customSignText);
   }
@@ -656,6 +1535,14 @@ function renderTown(ctx, scene, timeOfDay, t, cfg) {
       ctx.restore();
     }
   });
+
+  if (cfg.showFurniture !== false) {
+    drawProBench(ctx, 375, 399, 132, {
+      ironFrame: true,
+      woodMain: '#92400e',
+      woodLight: '#d97706',
+    });
+  }
 
   // Asphalt Road + Zebra Crossing
   ctx.fillStyle = '#334155';
@@ -817,6 +1704,20 @@ function renderLivingRoom(ctx, scene, timeOfDay, t, cfg) {
   ctx.fill();
   ctx.restore();
 
+  if (cfg.showFurniture !== false) {
+    drawProTable(ctx, 565, 442, 96, {
+      topCol: '#b45309',
+      edgeCol: '#78350f',
+      items: 'tea',
+      t,
+    });
+    drawProChair(ctx, 675, 442, {
+      facing: 'left',
+      woodCol: '#78350f',
+      cushionCol: '#0284c7',
+    });
+  }
+
   // Indoor Potted Plant on right
   if (cfg.extraDetails) {
     ctx.fillStyle = '#c2410c';
@@ -950,14 +1851,21 @@ function renderBazar(ctx, scene, timeOfDay, t, cfg) {
   }
   ctx.restore();
 
-  // Wooden Adda Bench
-  ctx.save();
-  ctx.translate(495, 382);
-  ctx.fillStyle = '#78350f';
-  ctx.fillRect(0, 0, 190, 12);
-  ctx.fillRect(18, 12, 12, 35);
-  ctx.fillRect(160, 12, 12, 35);
-  ctx.restore();
+  // Calibrated Tea-Stall Adda Bench & Wooden Tea Table
+  if (cfg.showFurniture !== false) {
+    drawProTable(ctx, 476, 430, 68, {
+      topCol: '#b45309',
+      edgeCol: '#78350f',
+      items: 'tea',
+      t,
+    });
+    drawProBench(ctx, 600, 430, 178, {
+      hasBackrest: true,
+      hasArmrests: false,
+      woodMain: '#78350f',
+      woodLight: '#b45309',
+    });
+  }
 }
 
 function renderForest(ctx, scene, timeOfDay, t, cfg) {
@@ -1081,13 +1989,29 @@ function renderClassroom(ctx, scene, timeOfDay, t, cfg) {
   ctx.lineWidth = 7;
   ctx.strokeRect(675, 92, 170, 140);
 
-  // Student Wooden Benches
-  [510, 685].forEach((dx) => {
-    ctx.fillStyle = '#92400e';
-    ctx.fillRect(dx, 378, 125, 12);
-    ctx.fillRect(dx + 12, 390, 10, 52);
-    ctx.fillRect(dx + 102, 390, 10, 52);
-  });
+  // Student Wooden Desk & Bench Sets (Calibrated so Rafi & Tania sit squarely on bench behind desk)
+  if (cfg.showFurniture !== false) {
+    drawProChair(ctx, 108, 412, {
+      facing: 'right',
+      woodCol: '#78350f',
+      cushionCol: '#059669',
+    });
+    [515, 685].forEach((dx) => {
+      // Student Bench (right side of unit, facing chalkboard on left)
+      drawProBench(ctx, dx + 52, 436, 98, {
+        hasBackrest: true,
+        hasArmrests: false,
+        woodMain: '#92400e',
+        woodLight: '#b45309',
+      });
+      // Writing Desk in front (left) of bench
+      drawProTable(ctx, dx - 22, 436, 62, {
+        topCol: '#b45309',
+        edgeCol: '#78350f',
+        items: 'books',
+      });
+    });
+  }
 }
 
 function renderPlayground(ctx, scene, timeOfDay, t, cfg) {
@@ -1110,6 +2034,14 @@ function renderPlayground(ctx, scene, timeOfDay, t, cfg) {
     ctx.font = 'bold 13px "Hind Siliguri", Inter, sans-serif';
     ctx.textAlign = 'center';
     ctx.fillText(cfg.customSignText || 'SCORE  2 - 1', 777, 299, 150);
+  }
+
+  if (cfg.showFurniture !== false) {
+    drawProBench(ctx, 777, 368, 146, {
+      ironFrame: true,
+      woodMain: '#b45309',
+      woodLight: '#d97706',
+    });
   }
 
   for (let i = 0; i < 8; i++) {
@@ -1266,6 +2198,13 @@ function renderRailwayStation(ctx, scene, timeOfDay, t, cfg) {
   ctx.lineTo(STAGE_WIDTH, 375);
   ctx.stroke();
 
+  // Controllable Intercity Train on the Station Tracks (Moving or Stopped at Platform!)
+  if (resolveEffectiveVehicleType('railway-station', cfg.vehicleType) === 'train') {
+    const isMoving = cfg.vehicleMotion !== 'stopped';
+    const trainX = isMoving ? ((t * 150) % (STAGE_WIDTH + 860)) - 200 : 665;
+    drawBanglaTrain(ctx, trainX, 374, t, isMoving, timeOfDay);
+  }
+
   // Concrete Station Platform
   ctx.fillStyle = '#94a3b8';
   ctx.fillRect(0, 382, STAGE_WIDTH, 158);
@@ -1311,11 +2250,19 @@ function renderRailwayStation(ctx, scene, timeOfDay, t, cfg) {
   ctx.textAlign = 'center';
   ctx.fillText(cfg.customSignText || 'সোনারগাঁও রেল স্টেশন', 437, 235, 240);
 
-  // Waiting Bench
-  ctx.fillStyle = '#78350f';
-  ctx.fillRect(195, 372, 130, 10);
-  ctx.fillRect(210, 382, 10, 24);
-  ctx.fillRect(305, 382, 10, 24);
+  // Cast-Iron & Wood Platform Waiting Benches (Calibrated to groundY 436)
+  if (cfg.showFurniture !== false) {
+    drawProBench(ctx, 255, 430, 142, {
+      ironFrame: true,
+      woodMain: '#92400e',
+      woodLight: '#d97706',
+    });
+    drawProBench(ctx, 705, 430, 138, {
+      ironFrame: true,
+      woodMain: '#92400e',
+      woodLight: '#d97706',
+    });
+  }
 
   // Signal Post
   ctx.fillStyle = '#1e293b';
@@ -1501,6 +2448,14 @@ function renderOffice(ctx, scene, timeOfDay, t, cfg) {
     // Coffee mug on desk
     ctx.fillStyle = '#f43f5e';
     ctx.fillRect(dx + 150, 333, 10, 12);
+
+    if (cfg.showFurniture !== false) {
+      drawProChair(ctx, dx - 28, 436, {
+        facing: 'right',
+        modern: true,
+        cushionCol: '#2563eb',
+      });
+    }
   });
 
   if (cfg.extraDetails) {
@@ -1577,24 +2532,28 @@ function renderRestaurant(ctx, scene, timeOfDay, t, cfg) {
     ctx.fill();
   });
 
-  // Dining Tables with Vase
-  [250, 560].forEach((tx) => {
-    ctx.fillStyle = '#451a03';
-    ctx.fillRect(tx + 54, 355, 12, 62);
-    ctx.fillRect(tx + 30, 412, 60, 8);
-    ctx.fillStyle = '#e11d48';
-    ctx.beginPath();
-    ctx.roundRect(tx, 342, 120, 18, 6);
-    ctx.fill();
-    if (cfg.extraDetails) {
-      ctx.fillStyle = '#fef08a';
-      ctx.fillRect(tx + 56, 326, 8, 16);
-      ctx.fillStyle = '#f43f5e';
-      ctx.beginPath();
-      ctx.arc(tx + 60, 322, 6, 0, Math.PI * 2);
-      ctx.fill();
-    }
-  });
+  // Dining Tables with Matching Left & Right Cushioned Cafe Chairs
+  if (cfg.showFurniture !== false) {
+    [285, 590].forEach((tx) => {
+      drawProChair(ctx, tx - 66, 442, {
+        facing: 'right',
+        woodCol: '#78350f',
+        cushionCol: '#e11d48',
+      });
+      drawProChair(ctx, tx + 66, 442, {
+        facing: 'left',
+        woodCol: '#78350f',
+        cushionCol: '#e11d48',
+      });
+      drawProTable(ctx, tx, 442, 114, {
+        topCol: '#92400e',
+        edgeCol: '#451a03',
+        clothCol: '#e11d48',
+        pedestal: true,
+        items: cfg.extraDetails ? 'cafe' : 'none',
+      });
+    });
+  }
 }
 
 function renderRooftop(ctx, scene, timeOfDay, t, cfg) {
@@ -1659,6 +2618,26 @@ function renderRooftop(ctx, scene, timeOfDay, t, cfg) {
 
   ctx.fillStyle = '#94a3b8';
   ctx.fillRect(0, 390, STAGE_WIDTH, 150);
+
+  if (cfg.showFurniture !== false) {
+    drawProChair(ctx, 415, 434, {
+      facing: 'right',
+      woodCol: '#451a03',
+      cushionCol: '#9333ea',
+    });
+    drawProChair(ctx, 545, 434, {
+      facing: 'left',
+      woodCol: '#451a03',
+      cushionCol: '#9333ea',
+    });
+    drawProTable(ctx, 480, 434, 96, {
+      topCol: '#78350f',
+      edgeCol: '#451a03',
+      pedestal: true,
+      items: 'tea',
+      t,
+    });
+  }
 
   // Potted Plants
   [110, 205, 755, 855].forEach((px, i) => {
@@ -2887,6 +3866,204 @@ function renderAirport(ctx, scene, timeOfDay, t, cfg) {
   }
 }
 
+// ---------------------------------------------------------------------------
+// 29. Haunted Bari & Bot-Tola (ভূতের বাড়ি ও প্রাচীন বটতলা)
+// ---------------------------------------------------------------------------
+function renderHauntedBari(ctx, scene, timeOfDay, t, cfg) {
+  // Eerie Moonlight / Spooky Twilight Sky
+  const skyGrad = ctx.createLinearGradient(0, 0, 0, 410);
+  if (timeOfDay === 'day') {
+    skyGrad.addColorStop(0, '#334155');
+    skyGrad.addColorStop(1, '#64748b');
+  } else if (timeOfDay === 'sunset') {
+    skyGrad.addColorStop(0, '#3b0764');
+    skyGrad.addColorStop(1, '#9f1239');
+  } else {
+    skyGrad.addColorStop(0, '#050814');
+    skyGrad.addColorStop(0.55, '#0f172a');
+    skyGrad.addColorStop(1, '#1e1b4b');
+  }
+  ctx.fillStyle = skyGrad;
+  ctx.fillRect(0, 0, STAGE_WIDTH, STAGE_HEIGHT);
+
+  // Giant Glowing Full Moon behind drifting clouds
+  ctx.save();
+  ctx.fillStyle = timeOfDay === 'sunset' ? '#fda4af' : '#fef9c3';
+  ctx.shadowColor = '#fde047';
+  ctx.shadowBlur = 46;
+  ctx.beginPath();
+  ctx.arc(735, 108, 44, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.restore();
+
+  // Eerie drifting dark clouds across moon
+  ctx.fillStyle = 'rgba(15, 23, 42, 0.55)';
+  [180, 580].forEach((bx, idx) => {
+    const cx = ((bx + t * (10 + idx * 4)) % (STAGE_WIDTH + 280)) - 140;
+    ctx.beginPath();
+    ctx.ellipse(cx, 104 + idx * 24, 95, 20, 0, 0, Math.PI * 2);
+    ctx.fill();
+  });
+
+  // Flying Bats Silhouette
+  if (cfg.showWildlife !== false) {
+    ctx.strokeStyle = '#020617';
+    ctx.lineWidth = 2.4;
+    for (let i = 0; i < 5; i++) {
+      const bx = ((640 + i * 52 - t * 38) % (STAGE_WIDTH + 120) + STAGE_WIDTH + 120) % (STAGE_WIDTH + 120) - 60;
+      const by = 92 + (i % 3) * 22 + Math.sin(t * 5 + i) * 7;
+      const flap = Math.sin(t * 14 + i * 1.7) * 7;
+      ctx.beginPath();
+      ctx.moveTo(bx - 10, by - flap);
+      ctx.quadraticCurveTo(bx - 4, by - 6, bx, by);
+      ctx.quadraticCurveTo(bx + 4, by - 6, bx + 10, by - flap);
+      ctx.stroke();
+    }
+  }
+
+  // Distant Misty Jungle Silhouette
+  ctx.fillStyle = '#090d16';
+  ctx.beginPath();
+  ctx.moveTo(0, 340);
+  for (let x = 0; x <= STAGE_WIDTH; x += 80) {
+    ctx.quadraticCurveTo(x + 40, 305 + (x % 3) * 10, x + 80, 340);
+  }
+  ctx.lineTo(STAGE_WIDTH, 430);
+  ctx.lineTo(0, 430);
+  ctx.fill();
+
+  // Crumbling Mossy Haunted Zamindar Bari on Right
+  ctx.save();
+  ctx.translate(585, 185);
+  ctx.fillStyle = '#1e293b';
+  ctx.strokeStyle = '#0f172a';
+  ctx.lineWidth = 2;
+  ctx.beginPath();
+  ctx.moveTo(0, 215);
+  ctx.lineTo(0, 24);
+  ctx.lineTo(48, 24);
+  ctx.lineTo(68, 8);
+  ctx.lineTo(185, 8);
+  ctx.lineTo(205, 28);
+  ctx.lineTo(260, 28);
+  ctx.lineTo(260, 215);
+  ctx.closePath();
+  ctx.fill();
+  ctx.stroke();
+
+  // Pillars & Cracked Masonry Lines
+  ctx.fillStyle = '#334155';
+  [14, 88, 162, 232].forEach((px) => {
+    ctx.fillRect(px, 28, 14, 187);
+  });
+
+  // Arched Doorway (Dark abyss) & Flickering Haunted Lantern Window!
+  ctx.fillStyle = '#020617';
+  ctx.beginPath();
+  ctx.roundRect(108, 118, 48, 97, [24, 24, 0, 0]);
+  ctx.fill();
+
+  const flicker = 0.45 + 0.55 * Math.abs(Math.sin(t * 7.5) * Math.cos(t * 3.1));
+  [40, 184].forEach((wx, idx) => {
+    ctx.fillStyle = idx === 1 ? `rgba(250, 204, 21, ${flicker.toFixed(2)})` : 'rgba(34, 211, 238, 0.28)';
+    ctx.shadowColor = idx === 1 ? '#facc15' : '#22d3ee';
+    ctx.shadowBlur = 16;
+    ctx.beginPath();
+    ctx.roundRect(wx, 58, 34, 48, [17, 17, 0, 0]);
+    ctx.fill();
+    ctx.shadowBlur = 0;
+    // Broken window bars
+    ctx.strokeStyle = '#090d16';
+    ctx.lineWidth = 2.5;
+    ctx.beginPath();
+    ctx.moveTo(wx + 17, 58);
+    ctx.lineTo(wx + 17, 106);
+    ctx.moveTo(wx, 82);
+    ctx.lineTo(wx + 34, 82);
+    ctx.stroke();
+  });
+  ctx.restore();
+
+  // Ancient Giant Bot-Gach (Banyan Tree) on Left with Swaying Hanging Jhuri Roots!
+  ctx.save();
+  ctx.translate(165, 405);
+  ctx.fillStyle = '#1c1917';
+  ctx.beginPath();
+  ctx.moveTo(-48, 10);
+  ctx.quadraticCurveTo(-28, -80, -34, -185);
+  ctx.lineTo(36, -185);
+  ctx.quadraticCurveTo(28, -80, 54, 10);
+  ctx.closePath();
+  ctx.fill();
+
+  // Branches
+  ctx.strokeStyle = '#1c1917';
+  ctx.lineWidth = 16;
+  ctx.lineCap = 'round';
+  ctx.beginPath();
+  ctx.moveTo(-12, -165);
+  ctx.quadraticCurveTo(-85, -210, -145, -195);
+  ctx.moveTo(14, -170);
+  ctx.quadraticCurveTo(95, -218, 175, -188);
+  ctx.stroke();
+
+  // Swaying Hanging Aerial Banyan Roots (বটগাছের ঝুরি)
+  ctx.strokeStyle = '#292524';
+  ctx.lineWidth = 3;
+  [-120, -88, -55, 58, 92, 128, 156].forEach((rx, i) => {
+    const sway = Math.sin(t * 1.9 + i) * 7;
+    const len = 85 + (i % 3) * 26;
+    ctx.beginPath();
+    ctx.moveTo(rx, -188);
+    ctx.quadraticCurveTo(rx + sway * 0.5, -188 + len * 0.5, rx + sway, -188 + len);
+    ctx.stroke();
+  });
+
+  // Dark Banyan Canopy
+  ctx.fillStyle = '#052e16';
+  [
+    [-110, -215, 68],
+    [-25, -238, 82],
+    [72, -225, 76],
+    [148, -205, 58],
+  ].forEach(([cx, cy, r]) => {
+    ctx.beginPath();
+    ctx.arc(cx, cy, r, 0, Math.PI * 2);
+    ctx.fill();
+  });
+  ctx.restore();
+
+  // Dark Misty Courtyard Ground & Path
+  const grd = ctx.createLinearGradient(0, 398, 0, STAGE_HEIGHT);
+  grd.addColorStop(0, '#1e293b');
+  grd.addColorStop(1, '#090d16');
+  ctx.fillStyle = grd;
+  ctx.fillRect(0, 398, STAGE_WIDTH, 142);
+
+  // Old Weathered Wooden Bench under Banyan Tree
+  if (cfg.showFurniture !== false) {
+    drawProBench(ctx, 325, 434, 142, {
+      hasBackrest: true,
+      woodMain: '#44403c',
+      woodLight: '#57534e',
+      woodDark: '#1c1917',
+    });
+  }
+
+  // Warning Wooden Signpost
+  drawWoodenSignpost(ctx, 485, 408, cfg.customSignText || 'সাবধান! পুরোনো বটতলা');
+
+  // Low Rolling Eerie Ground Mist
+  for (let m = 0; m < 3; m++) {
+    const mx = ((t * (16 + m * 6) + m * 320) % (STAGE_WIDTH + 360)) - 180;
+    const mg = ctx.createRadialGradient(mx, 445, 15, mx, 445, 220);
+    mg.addColorStop(0, 'rgba(148, 163, 184, 0.22)');
+    mg.addColorStop(1, 'rgba(148, 163, 184, 0)');
+    ctx.fillStyle = mg;
+    ctx.fillRect(0, 360, STAGE_WIDTH, 180);
+  }
+}
+
 export function renderSceneBackground(ctx, scene, timeOfDay = 'day', t = 0, sceneSettings = {}) {
   const cfg = { ...DEFAULT_SCENE_SETTINGS, ...(sceneSettings || {}) };
   const id = scene?.id || 'village';
@@ -2973,11 +4150,17 @@ export function renderSceneBackground(ctx, scene, timeOfDay = 'day', t = 0, scen
     case 'airport':
       renderAirport(ctx, scene, timeOfDay, t, cfg);
       break;
+    case 'haunted-bari':
+      renderHauntedBari(ctx, scene, timeOfDay, t, cfg);
+      break;
     case 'village':
     default:
       renderVillage(ctx, scene, timeOfDay, t, cfg);
       break;
   }
+
+  //Controllable Road Vehicles (Microbus, Bus, Truck, or Train — Moving or Stopped!)
+  renderRoadVehiclesForScene(ctx, scene, timeOfDay, t, cfg);
 
   // Time-of-Day lighting overlay
   if (timeOfDay === 'night') {
@@ -3146,21 +4329,43 @@ export function renderProp(ctx, propInstance, catalogMap, isSelected = false) {
   ctx.translate(x, y);
   ctx.scale(scale, scale);
 
-  ctx.fillStyle = 'rgba(0,0,0,0.22)';
-  ctx.beginPath();
-  ctx.ellipse(0, 14, 18, 5, 0, 0, Math.PI * 2);
-  ctx.fill();
+  if (propInstance.propId === 'wooden-chair') {
+    drawProChair(ctx, 0, 12, {
+      facing: propInstance.flipX ? 'left' : 'right',
+      woodCol: '#78350f',
+      cushionCol: '#dc2626',
+    });
+  } else if (propInstance.propId === 'wooden-table') {
+    drawProTable(ctx, 0, 14, 108, {
+      topCol: '#b45309',
+      edgeCol: '#78350f',
+      items: 'none',
+    });
+  } else if (propInstance.propId === 'wooden-bench') {
+    drawProBench(ctx, 0, 12, 152, {
+      hasBackrest: true,
+      woodMain: '#92400e',
+      woodLight: '#b45309',
+    });
+  } else {
+    ctx.fillStyle = 'rgba(0,0,0,0.22)';
+    ctx.beginPath();
+    ctx.ellipse(0, 14, 18, 5, 0, 0, Math.PI * 2);
+    ctx.fill();
 
-  ctx.font = '34px "Segoe UI Emoji", "Apple Color Emoji", sans-serif';
-  ctx.textAlign = 'center';
-  ctx.textBaseline = 'middle';
-  ctx.fillText(meta.emoji, 0, 0);
+    ctx.font = '34px "Segoe UI Emoji", "Apple Color Emoji", sans-serif';
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillText(meta.emoji, 0, 0);
+  }
 
   if (isSelected) {
+    const bw = propInstance.propId === 'wooden-bench' ? 164 : propInstance.propId === 'wooden-table' ? 120 : 54;
+    const bh = propInstance.propId?.startsWith('wooden-') ? 72 : 46;
     ctx.strokeStyle = '#38bdf8';
     ctx.lineWidth = 2;
     ctx.setLineDash([4, 3]);
-    ctx.strokeRect(-24, -24, 48, 46);
+    ctx.strokeRect(-bw / 2, -bh + 18, bw, bh);
   }
   ctx.restore();
 }

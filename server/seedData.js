@@ -1,6 +1,8 @@
 // Shared Portable Catalog & Default Animation Templates
 // Used by both Web Studio and Mobile Apps consuming /api/v1/catalog
 
+const { READY_STORIES_60S } = require('./readyStories');
+
 const SCENES = [
   {
     id: 'village',
@@ -394,6 +396,20 @@ const SCENES = [
     accentColor: '#2563eb',
     description: 'International airport terminal lounge with panoramic glass wall, taking-off airplane, and flight board.',
   },
+  {
+    id: 'haunted-bari',
+    name: 'Bhooter Bari ও Bot-Tola',
+    nameBn: 'ভূতের বাড়ি ও প্রাচীন বটতলা',
+    category: 'Nature',
+    groundY: 436,
+    skyPalette: {
+      day: ['#334155', '#64748b'],
+      sunset: ['#3b0764', '#9f1239'],
+      night: ['#050814', '#1e1b4b'],
+    },
+    accentColor: '#22d3ee',
+    description: 'Spooky ancient Banyan tree with swaying aerial roots, crumbling Zamindar Bari, glowing lantern window, weathered bench, and rolling mist.',
+  },
 ];
 
 const CHARACTERS = [
@@ -757,6 +773,24 @@ const CHARACTERS = [
     defaultScale: 0.74,
     voicePreset: { pitchRate: 1.36, label: 'Cute Little Girl' },
   },
+  {
+    id: 'nishir-bhoot',
+    name: 'Chhaya Bhoot',
+    role: 'Haunted Spirit (ছায়া ভূত)',
+    gender: 'male',
+    outfitStyle: 'ghost',
+    defaultColors: {
+      skin: '#cbd5e1',
+      hair: '#0f172a',
+      top: '#e2e8f0',
+      bottom: '#64748b',
+      accent: '#22d3ee',
+    },
+    hairStyle: 'modern-spike',
+    accessory: 'none',
+    defaultScale: 1.08,
+    voicePreset: { pitchRate: 0.88, label: 'Eerie Ghost Echo' },
+  },
 ];
 
 const ACTIONS = [
@@ -766,6 +800,7 @@ const ACTIONS = [
   { id: 'talk', label: 'Talk (Kotha Bola)', icon: 'MessageCircle', color: '#8b5cf6', movable: false },
   { id: 'wave', label: 'Wave (Haat Nara)', icon: 'Hand', color: '#14b8a6', movable: false },
   { id: 'sit', label: 'Sit (Bosha)', icon: 'Armchair', color: '#eab308', movable: false },
+  { id: 'sit-talk', label: 'Sit & Talk (বসে কথা)', icon: 'MessageCircle', color: '#b45309', movable: false },
   { id: 'happy', label: 'Happy / Cheer', icon: 'Smile', color: '#22c55e', movable: false },
   { id: 'angry', label: 'Angry (Raag)', icon: 'Flame', color: '#ef4444', movable: false },
   { id: 'sad', label: 'Sad (Mon Kharap)', icon: 'CloudRain', color: '#3b82f6', movable: false },
@@ -782,6 +817,7 @@ const ACTIONS = [
   { id: 'shocked', label: 'Shocked (Obak)', icon: 'AlertTriangle', color: '#e11d48', movable: false },
   { id: 'sleep', label: 'Sleep / Doze (Ghum)', icon: 'Moon', color: '#475569', movable: false },
   { id: 'sneak', label: 'Sneak (Chupichupi)', icon: 'Footprints', color: '#7c3aed', movable: true },
+  { id: 'hide', label: 'Off-Stage / Hide', icon: 'EyeOff', color: '#1e293b', movable: false },
 ];
 
 const EXPRESSIONS = [
@@ -794,6 +830,9 @@ const EXPRESSIONS = [
 ];
 
 const PROPS_CATALOG = [
+  { id: 'wooden-chair', name: 'Wooden Chair (চেয়ার)', emoji: '🪑', defaultScale: 1.0 },
+  { id: 'wooden-table', name: 'Wooden Table (টেবিল)', emoji: '🪵', defaultScale: 1.0 },
+  { id: 'wooden-bench', name: 'Wooden Bench (বেঞ্চি)', emoji: '🛋️', defaultScale: 1.0 },
   { id: 'teacup', name: 'Chayer Cup', emoji: '☕', defaultScale: 1.0 },
   { id: 'football', name: 'Football', emoji: '⚽', defaultScale: 1.0 },
   { id: 'book', name: 'Boi (Book)', emoji: '📘', defaultScale: 1.0 },
@@ -809,6 +848,7 @@ const PROPS_CATALOG = [
 ];
 
 const DEFAULT_TEMPLATES = [
+  ...READY_STORIES_60S,
   {
     id: 'tpl-bazar-adda',
     isTemplate: true,
@@ -901,22 +941,22 @@ const DEFAULT_TEMPLATES = [
             startTime: 4,
             duration: 3.5,
             fromX: 560,
-            fromY: 425,
+            fromY: 428,
             toX: 560,
-            toY: 425,
+            toY: 428,
             dialogue: '',
             voiceClip: null,
           },
           {
             id: 'blk-r3',
-            action: 'talk',
+            action: 'sit-talk',
             expression: 'happy',
             startTime: 7.5,
             duration: 4.5,
             fromX: 560,
-            fromY: 438,
+            fromY: 428,
             toX: 560,
-            toY: 438,
+            toY: 428,
             dialogue: 'Alhamdulillah Chacha! Fosol khub bhalo hoyeche ei bochor!',
             voiceClip: null,
           },
@@ -1317,14 +1357,14 @@ const DEFAULT_TEMPLATES = [
           },
           {
             id: 'blk-dd2',
-            action: 'talk',
+            action: 'sit-talk',
             expression: 'happy',
             startTime: 2,
             duration: 8,
             fromX: 375,
-            fromY: 440,
+            fromY: 424,
             toX: 375,
-            toY: 440,
+            toY: 424,
             dialogue: 'Ek deshe chilo ek rupkothar rajkonna ar ekta shada pakhir bondhu...',
             voiceClip: null,
           },

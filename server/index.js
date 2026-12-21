@@ -2067,6 +2067,17 @@ app.post('/api/v1/openrouter/tts', requireAuth, uploadRateLimit, async (req, res
   }
 });
 
+// Serve pre-generated AI Bangla story voices in both dev & production
+const STORY_VOICES_PUBLIC = path.join(__dirname, '..', 'client', 'public', 'story-voices');
+if (fs.existsSync(STORY_VOICES_PUBLIC)) {
+  app.use(
+    '/story-voices',
+    express.static(STORY_VOICES_PUBLIC, {
+      maxAge: '30d',
+    })
+  );
+}
+
 // Serve production frontend with aggressive browser caching for hashed assets
 // so repeat visits load 100% from Browser/Phone Cache without taxing Hostinger!
 const CLIENT_DIST = path.join(__dirname, '..', 'client', 'dist');

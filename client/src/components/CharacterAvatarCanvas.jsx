@@ -1,7 +1,12 @@
-import React, { useEffect, useRef, useState } from 'react';
+import React, { memo, useEffect, useRef, useState } from 'react';
 import { renderCharacter, subscribeCharacterImageLoad } from '../engine/characterRenderer';
 
-export default function CharacterAvatarCanvas({ character, customColors, width = 76, height = 86 }) {
+const CharacterAvatarCanvas = memo(function CharacterAvatarCanvas({
+  character,
+  customColors,
+  width = 76,
+  height = 86,
+}) {
   const canvasRef = useRef(null);
   const [imgTick, setImgTick] = useState(0);
 
@@ -47,4 +52,6 @@ export default function CharacterAvatarCanvas({ character, customColors, width =
   }, [character, customColors, width, height, imgTick]);
 
   return <canvas ref={canvasRef} width={width} height={height} className="avatar-canvas" />;
-}
+});
+
+export default CharacterAvatarCanvas;

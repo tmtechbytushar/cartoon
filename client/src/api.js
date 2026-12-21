@@ -479,12 +479,20 @@ async function fetchOpenRouterModelsDirectBrowser(cleanKey) {
 export async function fetchCatalog() {
   const ownerId = getActiveLocalOwnerId();
   const localCustomChars = await listLocalCustomCharacters(ownerId).catch(() => []);
+  const CATALOG_URL = `${API_BASE}/catalog?v=5`;
 
-  // 1. Instant Zero-Latency Load from Browser/Phone IndexedDB Cache if available!
+  // 1. Instant Zero-Latency Load from Browser/Phone IndexedDB Cache if up-to-date!
   const cached = await getCachedCatalogLocal();
-  if (cached && Array.isArray(cached.scenes) && cached.scenes.length >= 28) {
+  const isFreshSchema =
+    cached &&
+    Array.isArray(cached.scenes) &&
+    cached.scenes.length >= 29 &&
+    Array.isArray(cached.templates) &&
+    cached.templates.some((t) => t.isReadyStory);
+
+  if (isFreshSchema) {
     // Silent background refresh without blocking UI
-    fetch(`${API_BASE}/catalog`)
+    fetch(CATALOG_URL)
       .then((r) => (r.ok ? r.json() : null))
       .then((fresh) => {
         if (fresh?.scenes) setCachedCatalogLocal(fresh);
@@ -497,7 +505,7 @@ export async function fetchCatalog() {
     };
   }
 
-  const res = await fetch(`${API_BASE}/catalog`);
+  const res = await fetch(CATALOG_URL, { cache: 'no-cache' });
   if (!res.ok) {
     if (cached) return { ...cached, customCharacters: localCustomChars };
     throw new Error('Failed to load catalog from Web API');

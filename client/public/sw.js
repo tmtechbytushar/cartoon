@@ -2,8 +2,8 @@
 // 1. Aggressive Browser/Phone Cache Offload (Zero Hostinger Server Load for static assets, fonts & catalog)
 // 2. Native Web Push & Firebase Cloud Messaging (FCM) Background Notification Handler
 
-const STATIC_CACHE = 'toongram-static-v3';
-const RUNTIME_CACHE = 'toongram-runtime-v3';
+const STATIC_CACHE = 'toongram-static-v4';
+const RUNTIME_CACHE = 'toongram-runtime-v4';
 
 const PRECACHE_URLS = ['/', '/manifest.json'];
 
@@ -44,9 +44,10 @@ self.addEventListener('fetch', (event) => {
     return;
   }
 
-  // 1. Immutable Hashed Vite Assets (/assets/*) & Google Fonts -> Cache-First (Zero Hostinger Hits!)
+  // 1. Immutable Hashed Vite Assets (/assets/*), Story AI Voices (/story-voices/*) & Google Fonts -> Cache-First
   if (
-    (url.origin === self.location.origin && url.pathname.startsWith('/assets/')) ||
+    (url.origin === self.location.origin &&
+      (url.pathname.startsWith('/assets/') || url.pathname.startsWith('/story-voices/'))) ||
     url.hostname.includes('fonts.googleapis.com') ||
     url.hostname.includes('fonts.gstatic.com')
   ) {

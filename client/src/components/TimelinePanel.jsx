@@ -1,4 +1,4 @@
-import React, { useRef, useState } from 'react';
+import React, { memo, useEffect, useRef, useState } from 'react';
 import {
   Plus,
   Mic,
@@ -17,6 +17,7 @@ const ACTION_COLORS = {
   talk: '#7c3aed',
   wave: '#0d9488',
   sit: '#ca8a04',
+  'sit-talk': '#b45309',
   happy: '#16a34a',
   angry: '#dc2626',
   sad: '#2563eb',
@@ -64,10 +65,19 @@ function formatTickLabel(sec) {
   return `${m}:${r < 10 ? '0' : ''}${r}`;
 }
 
-export default function TimelinePanel({
+const VEHICLE_SHORT_ICONS = {
+  micro: '🚐',
+  bus: '🚌',
+  truck: '🚚',
+  train: '🚆',
+  'road-mix': '🚌🚐',
+};
+
+const TimelinePanel = memo(function TimelinePanel({
   project,
   sceneMap = {},
   currentTime,
+  isPlaying = false,
   onSeek,
   selectedSceneClipId,
   onSelectSceneClip,
@@ -83,11 +93,35 @@ export default function TimelinePanel({
   onChangeDuration,
   className = '',
 }) {
+  const trackScrollRef = useRef(null);
   const trackInnerRef = useRef(null);
   const [zoomLevel, setZoomLevel] = useState(1); // 1 = Fit width, 2 = 2x, 4 = 4x, 8 = 8x
   const [isDragOverTimeline, setIsDragOverTimeline] = useState(false);
   const [dropPreviewTime, setDropPreviewTime] = useState(null);
   const totalDuration = Math.min(180, Math.max(5, Number(project?.duration) || 12));
+
+  // Auto-adjust default zoom to 2x on small mobile screens for 60s+ stories so blocks are easy to read & tap!
+  useEffect(() => {
+    if (typeof window !== 'undefined' && window.innerWidth <= 640 && totalDuration >= 45) {
+      setZoomLevel(2);
+    } else if (totalDuration <= 20) {
+      setZoomLevel(1);
+    }
+  }, [project?.title, totalDuration]);
+
+  // Smoothly keep playhead in view during zoomed playback
+  useEffect(() => {
+    if (!isPlaying || zoomLevel <= 1) return;
+    const scroller = trackScrollRef.current;
+    const inner = trackInnerRef.current;
+    if (!scroller || !inner) return;
+    const playX = (currentTime / Math.max(1, totalDuration)) * inner.offsetWidth;
+    const viewLeft = scroller.scrollLeft;
+    const viewW = scroller.clientWidth;
+    if (playX > viewLeft + viewW * 0.85 || playX < viewLeft) {
+      scroller.scrollLeft = Math.max(0, playX - viewW * 0.2);
+    }
+  }, [currentTime, isPlaying, zoomLevel, totalDuration]);
 
   const sceneClips =
     Array.isArray(project?.sceneClips) && project.sceneClips.length > 0
@@ -400,7 +434,7 @@ export default function TimelinePanel({
         </div>
 
         {/* Right Scrollable & Zoomable Time Tracks */}
-        <div className="timeline-tracks-scroll">
+        <div className="timeline-tracks-scroll" ref={trackScrollRef}>
           <div
             className="timeline-tracks-col"
             ref={trackInnerRef}
@@ -447,6 +481,11 @@ export default function TimelinePanel({
                 );
                 const isSel = selectedSceneClipId === scClip.id;
                 const accent = scMeta?.accentColor || '#0284c7';
+                const clipTod = scClip.timeOfDay || project?.timeOfDay || 'day';
+                const todBadge = clipTod === 'night' ? '🌙' : clipTod === 'sunset' ? '🌅' : '☀️';
+                const vType = scClip.sceneSettings?.vehicleType;
+                const vMotion = scClip.sceneSettings?.vehicleMotion;
+                const vIcon = vType && VEHICLE_SHORT_ICONS[vType] ? `${VEHICLE_SHORT_ICONS[vType]}${vMotion === 'stopped' ? '⏸' : '▶'}` : '';
 
                 return (
                   <div
@@ -463,8 +502,9 @@ export default function TimelinePanel({
                     <div className="block-content">
                       <ImageIcon size={11} />
                       <span className="block-action-tag">
-                        {scMeta?.name || scClip.sceneId}
+                        {todBadge} {scMeta?.nameBn || scMeta?.name || scClip.sceneId}
                       </span>
+                      {vIcon && <span className="block-badge voice">{vIcon}</span>}
                       <span className="block-dialogue-snip">
                         ({formatTimeMMSS(scClip.duration)})
                       </span>
@@ -555,4 +595,6 @@ export default function TimelinePanel({
       </div>
     </div>
   );
-}
+});
+
+export default TimelinePanel;

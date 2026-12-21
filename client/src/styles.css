@@ -3242,3 +3242,155 @@ body.asset-dragging .timeline-panel {
 }
 
 .scene-card, .char-card, .prop-tile { -webkit-touch-callout: none; -webkit-user-select: none; user-select: none; }
+
+/* =========================================================================
+   MOBILE SMOOTHNESS, READY 1-MIN STORIES, VEHICLE MOTION & EXPORT POLISH
+   ========================================================================= */
+.stage-canvas {
+  touch-action: none;
+  -webkit-tap-highlight-color: transparent;
+  will-change: contents;
+}
+
+.sidebar-content,
+.inspector-scroll,
+.timeline-tracks-scroll {
+  overscroll-behavior: contain;
+  -webkit-overflow-scrolling: touch;
+}
+
+.playhead-line {
+  will-change: left;
+  pointer-events: none;
+}
+
+/* 1-Minute Ready Story Cards & Quick Switcher */
+.template-thumb-wrap {
+  position: relative;
+}
+
+.ready-story-card {
+  border-color: rgba(250, 204, 21, 0.45);
+  background: linear-gradient(180deg, rgba(30, 41, 59, 0.96), rgba(15, 23, 42, 0.98));
+  box-shadow: 0 6px 18px rgba(0, 0, 0, 0.35);
+}
+
+.ready-story-badge {
+  position: absolute;
+  top: 7px;
+  left: 7px;
+  background: rgba(15, 23, 42, 0.88);
+  border: 1px solid rgba(250, 204, 21, 0.65);
+  color: #fde047;
+  font-size: 10.5px;
+  font-weight: 700;
+  padding: 3px 8px;
+  border-radius: 999px;
+  backdrop-filter: blur(4px);
+}
+
+.ready-story-actions {
+  display: grid;
+  grid-template-columns: 1fr auto;
+  gap: 6px;
+}
+
+.ready-stories-quickbar {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  width: 100%;
+  max-width: 860px;
+  overflow-x: auto;
+  scrollbar-width: none;
+  padding: 2px 2px 0;
+}
+.ready-stories-quickbar::-webkit-scrollbar {
+  display: none;
+}
+
+.rs-quick-label {
+  font-size: 11.5px;
+  font-weight: 700;
+  color: #fde047;
+  white-space: nowrap;
+  flex-shrink: 0;
+}
+
+.rs-quick-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  background: rgba(30, 41, 59, 0.88);
+  border: 1px solid var(--border);
+  color: #e2e8f0;
+  border-radius: 999px;
+  padding: 4px 10px;
+  font-size: 11.5px;
+  font-weight: 600;
+  cursor: pointer;
+  white-space: nowrap;
+  flex-shrink: 0;
+  transition: border-color 0.15s ease, background 0.15s ease;
+}
+.rs-quick-pill:hover {
+  border-color: var(--accent);
+}
+.rs-quick-pill.active {
+  background: rgba(14, 165, 233, 0.2);
+  border-color: #38bdf8;
+  color: #ffffff;
+}
+.rs-quick-pill small {
+  font-size: 10px;
+  color: #94a3b8;
+  background: rgba(15, 23, 42, 0.7);
+  padding: 1px 5px;
+  border-radius: 999px;
+}
+
+/* Vehicle Moving vs Stopped Segmented Toggle */
+.vehicle-motion-toggle {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 6px;
+  background: #0b101c;
+  padding: 4px;
+  border-radius: 8px;
+  border: 1px solid var(--border);
+}
+.vehicle-motion-toggle button {
+  background: transparent;
+  border: 1px solid transparent;
+  color: var(--text-muted);
+  border-radius: 6px;
+  padding: 7px 8px;
+  font-size: 12px;
+  font-weight: 700;
+  cursor: pointer;
+  transition: all 0.15s ease;
+}
+.vehicle-motion-toggle button.active {
+  background: rgba(56, 189, 248, 0.16);
+  border-color: rgba(56, 189, 248, 0.55);
+  color: #ffffff;
+}
+
+.export-progress-banner {
+  background: rgba(15, 23, 42, 0.94);
+  border-color: #38bdf8;
+  z-index: 15;
+}
+
+@media (max-width: 640px) {
+  .ready-stories-quickbar {
+    gap: 5px;
+  }
+  .rs-quick-label {
+    font-size: 10.5px;
+  }
+  .rs-quick-pill {
+    padding: 4px 8px;
+    font-size: 11px;
+  }
+}

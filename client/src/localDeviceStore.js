@@ -62,11 +62,13 @@ function reqToPromise(idbReq) {
 // ---------------------------------------------------------------------------
 // 1. Static Catalog Local Device Cache (Scenes, Characters, Actions, Templates)
 // ---------------------------------------------------------------------------
+const CATALOG_CACHE_KEY = 'catalog_v5';
+
 export async function getCachedCatalogLocal() {
   try {
     const db = await openDeviceDb();
     const tx = db.transaction('kv', 'readonly');
-    const row = await reqToPromise(tx.objectStore('kv').get('catalog_v3'));
+    const row = await reqToPromise(tx.objectStore('kv').get(CATALOG_CACHE_KEY));
     return row?.value || null;
   } catch {
     return null;
@@ -78,7 +80,7 @@ export async function setCachedCatalogLocal(catalogData) {
     const db = await openDeviceDb();
     const tx = db.transaction('kv', 'readwrite');
     tx.objectStore('kv').put({
-      key: 'catalog_v3',
+      key: CATALOG_CACHE_KEY,
       value: catalogData,
       updatedAt: Date.now(),
     });
