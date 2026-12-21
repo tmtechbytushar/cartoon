@@ -1617,6 +1617,50 @@ textarea {
 .prop-tile[draggable='true'] {
   cursor: grab;
 }
+.asset-drag-ghost {
+  position: fixed;
+  z-index: 9999;
+  pointer-events: none;
+  transform: translate(-50%, -120%);
+  background: rgba(15, 23, 42, 0.95);
+  border: 2px dashed #64748b;
+  border-radius: 8px;
+  padding: 6px 10px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  font-size: 11px;
+  color: #e2e8f0;
+  white-space: nowrap;
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.5);
+}
+.asset-drag-ghost.can-drop {
+  border-color: #22d3ee;
+  color: #67e8f9;
+}
+body.asset-dragging,
+body.asset-dragging * {
+  user-select: none;
+  -webkit-user-select: none;
+  cursor: grabbing !important;
+}
+body.asset-dragging .timeline-panel {
+  outline: 2px dashed #22d3ee;
+  outline-offset: -2px;
+}
+@media (max-width: 1024px) {
+  body.asset-dragging .timeline-panel {
+    display: flex !important;
+    flex-direction: column;
+    position: fixed;
+    left: 0;
+    right: 0;
+    bottom: 64px;
+    height: 170px;
+    z-index: 900;
+    box-shadow: 0 -10px 30px rgba(0, 0, 0, 0.6);
+  }
+}
 .drag-hint {
   font-size: 10.5px;
   color: #67e8f9;
@@ -3196,3 +3240,5 @@ textarea {
     width: auto;
   }
 }
+
+.scene-card, .char-card, .prop-tile { -webkit-touch-callout: none; -webkit-user-select: none; user-select: none; }

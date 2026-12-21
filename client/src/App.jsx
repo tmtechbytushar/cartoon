@@ -195,6 +195,10 @@ export default function App() {
   const [selectedBlockId, setSelectedBlockId] = useState(null);
   const [selectedPropId, setSelectedPropId] = useState(null);
   const [selectedSceneClipId, setSelectedSceneClipId] = useState(null);
+  const [assetDrag, setAssetDrag] = useState(null);
+  const justDraggedRef = useRef(false);
+  const projectRef = useRef(null);
+  projectRef.current = project;
 
   // Playback State
   const [isPlaying, setIsPlaying] = useState(false);
@@ -1923,11 +1927,86 @@ export default function App() {
     }
   };
 
-  const makeDragStart = (type, id) => (e) => {
-    const payload = JSON.stringify({ type, id });
-    e.dataTransfer.effectAllowed = 'copy';
-    e.dataTransfer.setData('application/x-toongram-asset', payload);
-    e.dataTransfer.setData('text/plain', payload);
+  // Pointer-based Drag (works with Mouse + Touch, unlike HTML5 drag)
+  const findDropTarget = (x, y) => {
+    const el = document.elementFromPoint(x, y);
+    if (!el) return null;
+    const tl = el.closest('.timeline-panel');
+    if (tl) {
+      const col = tl.querySelector('.timeline-tracks-col');
+      if (!col) return null;
+      const r = col.getBoundingClientRect();
+      const total = Math.min(MAX_VIDEO_DURATION, Math.max(5, Number(projectRef.current?.duration) || 12));
+      const ratio = Math.min(1, Math.max(0, (x - r.left) / Math.max(1, r.width)));
+      return { kind: 'timeline', sec: Number((ratio * total).toFixed(2)) };
+    }
+    if (el.closest('.canvas-frame-wrap')) return { kind: 'stage' };
+    return null;
+  };
+
+  const startAssetDrag = (type, id, label) => (e) => {
+    if (e.button !== undefined && e.button !== 0) return;
+    if (e.target.closest('button')) return;
+    const isTouch = e.pointerType === 'touch' || e.pointerType === 'pen';
+    const sx = e.clientX;
+    const sy = e.clientY;
+    const pid = e.pointerId;
+    let started = false;
+    let timer = null;
+
+    const begin = (x, y) => {
+      started = true;
+      document.body.classList.add('asset-dragging');
+      if (navigator.vibrate) navigator.vibrate(20);
+      setAssetDrag({ type, id, label, x, y, target: findDropTarget(x, y) });
+    };
+    const blockTouchScroll = (ev) => {
+      if (started) ev.preventDefault();
+    };
+    const cleanup = () => {
+      clearTimeout(timer);
+      window.removeEventListener('pointermove', onMove);
+      window.removeEventListener('pointerup', onUp);
+      window.removeEventListener('pointercancel', onCancel);
+      window.removeEventListener('touchmove', blockTouchScroll);
+      document.body.classList.remove('asset-dragging');
+      setAssetDrag(null);
+    };
+    const onMove = (ev) => {
+      if (ev.pointerId !== pid) return;
+      const dist = Math.hypot(ev.clientX - sx, ev.clientY - sy);
+      if (!started) {
+        if (isTouch) {
+          if (dist > 10) cleanup(); // user is scrolling
+          return;
+        }
+        if (dist < 6) return;
+        begin(ev.clientX, ev.clientY);
+      }
+      ev.preventDefault();
+      const target = findDropTarget(ev.clientX, ev.clientY);
+      setAssetDrag((p) => (p ? { ...p, x: ev.clientX, y: ev.clientY, target } : p));
+    };
+    const onUp = (ev) => {
+      if (ev.pointerId !== pid) return;
+      if (started) {
+        justDraggedRef.current = true;
+        setTimeout(() => (justDraggedRef.current = false), 50);
+        const target = findDropTarget(ev.clientX, ev.clientY);
+        if (target?.kind === 'timeline') handleDropAsset({ type, id }, target.sec);
+        else if (target?.kind === 'stage') handleDropAsset({ type, id }, null);
+      }
+      cleanup();
+    };
+    const onCancel = (ev) => {
+      if (ev.pointerId === pid) cleanup();
+    };
+
+    if (isTouch) timer = setTimeout(() => begin(sx, sy), 280);
+    window.addEventListener('pointermove', onMove, { passive: false });
+    window.addEventListener('pointerup', onUp);
+    window.addEventListener('pointercancel', onCancel);
+    window.addEventListener('touchmove', blockTouchScroll, { passive: false });
   };
 
   const handleStageDrop = (e) => {
@@ -2298,9 +2377,10 @@ export default function App() {
                   <div
                     key={sc.id}
                     className={`scene-card ${activeSceneMeta?.id === sc.id ? 'selected' : ''}`}
-                    draggable
-                    onDragStart={makeDragStart('scene', sc.id)}
-                    onClick={() => handleSelectSceneCard(sc.id)}
+                    onPointerDown={startAssetDrag('scene', sc.id, sc.name)}
+                    onClick={() => {
+                      if (!justDraggedRef.current) handleSelectSceneCard(sc.id);
+                    }}
                   >
                     <ScenePreviewCanvas
                       scene={sc}
@@ -2381,8 +2461,7 @@ export default function App() {
                     <div
                       key={ch.id}
                       className={`char-card ${ch.isCustom ? 'is-custom' : ''}`}
-                      draggable
-                      onDragStart={makeDragStart('character', ch.id)}
+                      onPointerDown={startAssetDrag('character', ch.id, ch.name)}
                     >
                       {ch.isCustom && (
                         <div className="custom-char-card-top">
@@ -2435,9 +2514,10 @@ export default function App() {
                     <button
                       key={pr.id}
                       className="prop-tile"
-                      draggable
-                      onDragStart={makeDragStart('prop', pr.id)}
-                      onClick={() => handleAddPropToScene(pr)}
+                      onPointerDown={startAssetDrag('prop', pr.id, `${pr.emoji} ${pr.name}`)}
+                      onClick={() => {
+                        if (!justDraggedRef.current) handleAddPropToScene(pr);
+                      }}
                     >
                       <span className="prop-emoji">{pr.emoji}</span>
                       <span>{pr.name}</span>
@@ -3997,6 +4077,22 @@ export default function App() {
         onClose={() => setApiModalOpen(false)}
         currentProject={project}
       />
+
+      {assetDrag && (
+        <div
+          className={`asset-drag-ghost ${assetDrag.target ? 'can-drop' : ''}`}
+          style={{ left: assetDrag.x, top: assetDrag.y }}
+        >
+          <strong>{assetDrag.label}</strong>
+          <span>
+            {assetDrag.target?.kind === 'timeline'
+              ? `Drop @ ${formatTimeMMSS(assetDrag.target.sec)}`
+              : assetDrag.target?.kind === 'stage'
+              ? 'Drop on Stage'
+              : 'Timeline / Stage-e chharun'}
+          </span>
+        </div>
+      )}
 
       {toast && <div className={`studio-toast ${toast.type}`}>{toast.msg}</div>}
     </div>
