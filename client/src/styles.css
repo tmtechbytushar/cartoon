@@ -1561,6 +1561,68 @@ textarea {
   background: rgba(255, 255, 255, 0.55);
 }
 
+/* Multi-Scene Track & Drag-Drop */
+.timeline-panel.drag-over-active {
+  outline: 2px dashed #22d3ee;
+  outline-offset: -2px;
+  background: #0f1f33;
+}
+.drop-preview-line {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  width: 2px;
+  background: #22d3ee;
+  z-index: 30;
+  pointer-events: none;
+}
+.drop-preview-tag {
+  position: absolute;
+  top: 2px;
+  left: 4px;
+  background: #0891b2;
+  color: #fff;
+  font-size: 10px;
+  font-weight: 700;
+  padding: 1px 6px;
+  border-radius: 4px;
+  white-space: nowrap;
+}
+.scene-track-label,
+.scene-track-row {
+  background: rgba(34, 211, 238, 0.06);
+}
+.scene-clip-block {
+  color: #fff;
+  padding-right: 26px;
+}
+.scene-clip-del-btn {
+  position: absolute;
+  right: 10px;
+  top: 50%;
+  transform: translateY(-50%);
+  background: rgba(15, 23, 42, 0.75);
+  border: none;
+  color: #fecaca;
+  border-radius: 4px;
+  padding: 2px;
+  display: flex;
+  cursor: pointer;
+}
+.scene-card-actions {
+  padding: 0 8px 8px;
+}
+.scene-card[draggable='true'],
+.char-card[draggable='true'],
+.prop-tile[draggable='true'] {
+  cursor: grab;
+}
+.drag-hint {
+  font-size: 10.5px;
+  color: #67e8f9;
+  margin: 0 0 8px;
+}
+
 /* Modal */
 .modal-backdrop {
   position: fixed;

@@ -133,6 +133,29 @@ const MOOD_TINTS = [
 
 const MAX_VIDEO_DURATION = 180; // 3 Minutes
 
+function getNormalizedSceneClips(proj) {
+  if (Array.isArray(proj?.sceneClips) && proj.sceneClips.length > 0) return proj.sceneClips;
+  return [
+    {
+      id: 'sc-clip-main',
+      sceneId: proj?.sceneId || 'village',
+      startTime: 0,
+      duration: Number(proj?.duration) || 12,
+    },
+  ];
+}
+
+function getActiveSceneClipAtTime(proj, t) {
+  const clips = [...getNormalizedSceneClips(proj)].sort((a, b) => a.startTime - b.startTime);
+  let hit = null;
+  for (const c of clips) {
+    if (t >= c.startTime && t < c.startTime + c.duration) hit = c;
+  }
+  if (hit) return hit;
+  const before = clips.filter((c) => c.startTime <= t);
+  return before.length ? before[before.length - 1] : clips[0];
+}
+
 export default function App() {
   // Google Authentication, Admin Panel & Firebase Notification State
   const [currentUser, setCurrentUser] = useState(null);
@@ -171,6 +194,7 @@ export default function App() {
   const [selectedActorId, setSelectedActorId] = useState(null);
   const [selectedBlockId, setSelectedBlockId] = useState(null);
   const [selectedPropId, setSelectedPropId] = useState(null);
+  const [selectedSceneClipId, setSelectedSceneClipId] = useState(null);
 
   // Playback State
   const [isPlaying, setIsPlaying] = useState(false);
@@ -601,7 +625,8 @@ export default function App() {
     if (!canvas || !project) return;
     const ctx = canvas.getContext('2d');
 
-    const scene = sceneMap[project.sceneId] || catalog.scenes[0];
+    const activeClip = getActiveSceneClipAtTime(project, currentTime);
+    const scene = sceneMap[activeClip?.sceneId] || sceneMap[project.sceneId] || catalog.scenes[0];
     const animT = isPlaying ? currentTime : ambientClock;
     ctx.clearRect(0, 0, STAGE_WIDTH, STAGE_HEIGHT);
 
@@ -986,9 +1011,10 @@ export default function App() {
     showToast(`Loaded default animation: ${tpl.title}`);
   };
 
-  const handleAddCharacterToScene = (charMeta) => {
+  const handleAddCharacterToScene = (charMeta, startAt = 0) => {
     if (!project) return;
     const scene = sceneMap[project.sceneId];
+    const blkStart = Math.max(0, Math.min(MAX_VIDEO_DURATION - 2, Number(startAt) || 0));
     const groundY = scene?.groundY || 440;
     const count = project.actors?.length || 0;
     const spawnX = Math.min(820, 240 + (count % 5) * 130);
@@ -1015,8 +1041,8 @@ export default function App() {
           id: blockId,
           action: 'wave',
           expression: 'happy',
-          startTime: 0,
-          duration: Math.min(5, project.duration || 12),
+          startTime: blkStart,
+          duration: 5,
           fromX: spawnX,
           fromY: groundY,
           toX: spawnX,
@@ -1029,6 +1055,10 @@ export default function App() {
 
     setProject((prev) => ({
       ...prev,
+      duration: Math.min(
+        MAX_VIDEO_DURATION,
+        Math.max(Number(prev.duration) || 12, Math.ceil(blkStart + 5))
+      ),
       actors: [...(prev.actors || []), newActor],
     }));
     setSelectedActorId(instanceId);
@@ -1793,7 +1823,122 @@ export default function App() {
     return allCharacters.filter((c) => c.gender === genderFilter);
   }, [allCharacters, customCharacters, genderFilter]);
 
-  const activeSceneMeta = sceneMap[project?.sceneId] || catalog.scenes[0];
+  const activeSceneClip = project ? getActiveSceneClipAtTime(project, currentTime) : null;
+  const activeSceneMeta =
+    sceneMap[activeSceneClip?.sceneId] || sceneMap[project?.sceneId] || catalog.scenes[0];
+
+  // ---------------- Multi-Scene Timeline Helpers ----------------
+  const handleSelectSceneCard = (sceneId) => {
+    setProject((prev) => {
+      const clips = getNormalizedSceneClips(prev);
+      const target =
+        clips.find((c) => c.id === selectedSceneClipId) ||
+        getActiveSceneClipAtTime(prev, currentTime);
+      const next = clips.map((c) => (c.id === target?.id ? { ...c, sceneId } : c));
+      return { ...prev, sceneId: next[0]?.sceneId || sceneId, sceneClips: next };
+    });
+  };
+
+  const handleAddOrDropSceneOnTimeline = (sceneId, dropTimeSec = null) => {
+    const newId = `sc-clip-${Date.now().toString(36)}`;
+    let newStart = 0;
+    setProject((prev) => {
+      const clips = [...getNormalizedSceneClips(prev)]
+        .map((c) => ({ ...c }))
+        .sort((a, b) => a.startTime - b.startTime);
+      let startT;
+      let dur = 5;
+      if (dropTimeSec !== null && dropTimeSec !== undefined) {
+        startT = Math.max(0, Math.min(MAX_VIDEO_DURATION - 1, Number(dropTimeSec)));
+        const inside = clips.find(
+          (c) => startT > c.startTime + 1 && startT < c.startTime + c.duration - 0.5
+        );
+        if (inside) {
+          const end = inside.startTime + inside.duration;
+          inside.duration = Number((startT - inside.startTime).toFixed(2));
+          dur = Math.max(4, end - startT);
+        }
+      } else {
+        const endSec = clips.reduce((m, c) => Math.max(m, c.startTime + c.duration), 0);
+        startT = Math.min(MAX_VIDEO_DURATION - 1, endSec);
+      }
+      dur = Number(Math.min(dur, MAX_VIDEO_DURATION - startT).toFixed(2));
+      newStart = Number(startT.toFixed(2));
+      clips.push({ id: newId, sceneId, startTime: newStart, duration: dur });
+      clips.sort((a, b) => a.startTime - b.startTime);
+      return {
+        ...prev,
+        sceneId: clips[0].sceneId,
+        sceneClips: clips,
+        duration: Math.min(
+          MAX_VIDEO_DURATION,
+          Math.max(Number(prev.duration) || 12, Math.ceil(newStart + dur))
+        ),
+      };
+    });
+    setSelectedSceneClipId(newId);
+    setTimeout(() => setCurrentTime(newStart), 0);
+    showToast('Scene added to timeline!');
+  };
+
+  const handleUpdateSceneClipTiming = (clipId, patch) => {
+    setProject((prev) => {
+      const clips = getNormalizedSceneClips(prev).map((c) =>
+        c.id === clipId ? { ...c, ...patch } : c
+      );
+      const maxEnd = clips.reduce((m, c) => Math.max(m, c.startTime + c.duration), 0);
+      const sorted = [...clips].sort((a, b) => a.startTime - b.startTime);
+      return {
+        ...prev,
+        sceneClips: clips,
+        sceneId: sorted[0]?.sceneId || prev.sceneId,
+        duration: Math.min(
+          MAX_VIDEO_DURATION,
+          Math.max(Number(prev.duration) || 12, Math.ceil(maxEnd))
+        ),
+      };
+    });
+  };
+
+  const handleRemoveSceneClip = (clipId) => {
+    setProject((prev) => {
+      const clips = getNormalizedSceneClips(prev);
+      if (clips.length <= 1) return prev;
+      const next = clips.filter((c) => c.id !== clipId);
+      const sorted = [...next].sort((a, b) => a.startTime - b.startTime);
+      return { ...prev, sceneClips: next, sceneId: sorted[0]?.sceneId || prev.sceneId };
+    });
+    if (selectedSceneClipId === clipId) setSelectedSceneClipId(null);
+  };
+
+  const handleDropAsset = (asset, dropSec = null) => {
+    if (!asset?.id) return;
+    if (asset.type === 'scene') {
+      if (dropSec === null) handleSelectSceneCard(asset.id);
+      else handleAddOrDropSceneOnTimeline(asset.id, dropSec);
+    } else if (asset.type === 'character' && characterMap[asset.id]) {
+      handleAddCharacterToScene(characterMap[asset.id], dropSec || 0);
+    } else if (asset.type === 'prop' && propsMap[asset.id]) {
+      handleAddPropToScene(propsMap[asset.id]);
+    }
+  };
+
+  const makeDragStart = (type, id) => (e) => {
+    const payload = JSON.stringify({ type, id });
+    e.dataTransfer.effectAllowed = 'copy';
+    e.dataTransfer.setData('application/x-toongram-asset', payload);
+    e.dataTransfer.setData('text/plain', payload);
+  };
+
+  const handleStageDrop = (e) => {
+    e.preventDefault();
+    const raw =
+      e.dataTransfer.getData('application/x-toongram-asset') ||
+      e.dataTransfer.getData('text/plain');
+    try {
+      handleDropAsset(JSON.parse(raw), null);
+    } catch {}
+  };
 
   const openCharacterImporterGuarded = () => {
     if (currentUser?.permissions?.canImportChar === false) {
@@ -2148,11 +2293,14 @@ export default function App() {
                     ))}
                   </div>
                 </div>
+                <p className="drag-hint">🎬 Scene টেনে Timeline-এ ছাড়ুন অথবা “+ Timeline” চাপুন</p>
                 {filteredScenes.map((sc) => (
                   <div
                     key={sc.id}
-                    className={`scene-card ${project?.sceneId === sc.id ? 'selected' : ''}`}
-                    onClick={() => setProject((p) => ({ ...p, sceneId: sc.id }))}
+                    className={`scene-card ${activeSceneMeta?.id === sc.id ? 'selected' : ''}`}
+                    draggable
+                    onDragStart={makeDragStart('scene', sc.id)}
+                    onClick={() => handleSelectSceneCard(sc.id)}
                   >
                     <ScenePreviewCanvas
                       scene={sc}
@@ -2166,6 +2314,18 @@ export default function App() {
                         <span className="bn-sub">{sc.nameBn}</span>
                       </div>
                       <span className="cat-tag">{sc.category}</span>
+                    </div>
+                    <div className="scene-card-actions">
+                      <button
+                        type="button"
+                        className="btn-secondary btn-xs btn-full"
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          handleAddOrDropSceneOnTimeline(sc.id, null);
+                        }}
+                      >
+                        <Plus size={12} /> Timeline
+                      </button>
                     </div>
                   </div>
                 ))}
@@ -2218,7 +2378,12 @@ export default function App() {
 
                 <div className="char-grid">
                   {filteredCharacters.map((ch) => (
-                    <div key={ch.id} className={`char-card ${ch.isCustom ? 'is-custom' : ''}`}>
+                    <div
+                      key={ch.id}
+                      className={`char-card ${ch.isCustom ? 'is-custom' : ''}`}
+                      draggable
+                      onDragStart={makeDragStart('character', ch.id)}
+                    >
                       {ch.isCustom && (
                         <div className="custom-char-card-top">
                           <span className="custom-badge">Custom</span>
@@ -2270,6 +2435,8 @@ export default function App() {
                     <button
                       key={pr.id}
                       className="prop-tile"
+                      draggable
+                      onDragStart={makeDragStart('prop', pr.id)}
                       onClick={() => handleAddPropToScene(pr)}
                     >
                       <span className="prop-emoji">{pr.emoji}</span>
@@ -2299,7 +2466,14 @@ export default function App() {
 
         {/* CENTER STAGE */}
         <main className="stage-workspace">
-          <div className="canvas-frame-wrap">
+          <div
+            className="canvas-frame-wrap"
+            onDragOver={(e) => {
+              e.preventDefault();
+              e.dataTransfer.dropEffect = 'copy';
+            }}
+            onDrop={handleStageDrop}
+          >
             {isRecordingMic && (
               <div className="live-mic-banner">
                 <span className="rec-dot" />
@@ -3468,6 +3642,20 @@ export default function App() {
       {/* BOTTOM ZOOMABLE 3-MINUTE TIMELINE */}
       <TimelinePanel
         project={project}
+        sceneMap={sceneMap}
+        selectedSceneClipId={selectedSceneClipId}
+        onSelectSceneClip={(id, t) => {
+          setSelectedSceneClipId(id);
+          stopAllAudio();
+          setIsPlaying(false);
+          setCurrentTime(t);
+        }}
+        onAddSceneClipBtn={() =>
+          handleAddOrDropSceneOnTimeline(activeSceneMeta?.id || project.sceneId, null)
+        }
+        onUpdateSceneClipTiming={handleUpdateSceneClipTiming}
+        onRemoveSceneClip={handleRemoveSceneClip}
+        onDropAssetOnTimeline={handleDropAsset}
         currentTime={currentTime}
         onSeek={(t) => {
           stopAllAudio();

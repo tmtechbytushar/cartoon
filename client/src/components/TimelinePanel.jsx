@@ -1,5 +1,14 @@
 import React, { useRef, useState } from 'react';
-import { Plus, Mic, Volume2, MessageSquare, Clock, ZoomIn } from 'lucide-react';
+import {
+  Plus,
+  Mic,
+  Volume2,
+  MessageSquare,
+  Clock,
+  ZoomIn,
+  Image as ImageIcon,
+  X,
+} from 'lucide-react';
 
 const ACTION_COLORS = {
   idle: '#475569',
@@ -57,8 +66,15 @@ function formatTickLabel(sec) {
 
 export default function TimelinePanel({
   project,
+  sceneMap = {},
   currentTime,
   onSeek,
+  selectedSceneClipId,
+  onSelectSceneClip,
+  onAddSceneClipBtn,
+  onUpdateSceneClipTiming,
+  onRemoveSceneClip,
+  onDropAssetOnTimeline,
   selectedActorId,
   selectedBlockId,
   onSelectActorBlock,
@@ -69,7 +85,21 @@ export default function TimelinePanel({
 }) {
   const trackInnerRef = useRef(null);
   const [zoomLevel, setZoomLevel] = useState(1); // 1 = Fit width, 2 = 2x, 4 = 4x, 8 = 8x
+  const [isDragOverTimeline, setIsDragOverTimeline] = useState(false);
+  const [dropPreviewTime, setDropPreviewTime] = useState(null);
   const totalDuration = Math.min(180, Math.max(5, Number(project?.duration) || 12));
+
+  const sceneClips =
+    Array.isArray(project?.sceneClips) && project.sceneClips.length > 0
+      ? project.sceneClips
+      : [
+          {
+            id: 'sc-clip-default',
+            sceneId: project?.sceneId || 'village',
+            startTime: 0,
+            duration: totalDuration,
+          },
+        ];
 
   // Ensure custom project durations appear in select dropdown
   const hasPreset = DURATION_PRESETS.some((p) => p.sec === totalDuration);
@@ -108,6 +138,94 @@ export default function TimelinePanel({
     window.addEventListener('pointermove', onMove);
     window.addEventListener('pointerup', onUp);
     window.addEventListener('pointercancel', onUp);
+  };
+
+  // Drag & Resize Scene Clip Blocks on the Multi-Scene Track
+  const handleSceneClipPointerDown = (e, clip, mode) => {
+    if (e.button !== undefined && e.button !== 0) return;
+    e.stopPropagation();
+    e.preventDefault();
+    if (onSelectSceneClip) onSelectSceneClip(clip.id, clip.startTime);
+
+    if (!onUpdateSceneClipTiming) return;
+    const el = trackInnerRef.current;
+    if (!el) return;
+    const target = e.currentTarget;
+    const pointerId = e.pointerId;
+    try {
+      target.setPointerCapture?.(pointerId);
+    } catch {}
+
+    const rect = el.getBoundingClientRect();
+    const startClientX = e.clientX;
+    const origStart = Number(clip.startTime) || 0;
+    const origDur = Number(clip.duration) || 5;
+
+    const onMove = (ev) => {
+      if (ev.pointerId !== pointerId) return;
+      const dx = ev.clientX - startClientX;
+      const dt = (dx / Math.max(1, rect.width)) * totalDuration;
+      if (mode === 'move') {
+        const nextStart = Math.max(
+          0,
+          Math.min(179, Number((origStart + dt).toFixed(2)))
+        );
+        onUpdateSceneClipTiming(clip.id, { startTime: nextStart });
+      } else if (mode === 'resize') {
+        const nextDur = Math.max(
+          1.0,
+          Math.min(180 - origStart, Number((origDur + dt).toFixed(2)))
+        );
+        onUpdateSceneClipTiming(clip.id, { duration: nextDur });
+      }
+    };
+
+    const onUp = (ev) => {
+      if (ev.pointerId !== pointerId) return;
+      try {
+        target.releasePointerCapture?.(pointerId);
+      } catch {}
+      window.removeEventListener('pointermove', onMove);
+      window.removeEventListener('pointerup', onUp);
+      window.removeEventListener('pointercancel', onUp);
+    };
+
+    window.addEventListener('pointermove', onMove);
+    window.addEventListener('pointerup', onUp);
+    window.addEventListener('pointercancel', onUp);
+  };
+
+  // HTML5 Drag & Drop of Scenes / Characters from Left Sidebar onto Timeline!
+  const handleTimelineDragOver = (e) => {
+    e.preventDefault();
+    e.dataTransfer.dropEffect = 'copy';
+    if (!isDragOverTimeline) setIsDragOverTimeline(true);
+    setDropPreviewTime(clientXToTime(e.clientX));
+  };
+
+  const handleTimelineDragLeave = (e) => {
+    if (!e.currentTarget.contains(e.relatedTarget)) {
+      setIsDragOverTimeline(false);
+      setDropPreviewTime(null);
+    }
+  };
+
+  const handleTimelineDrop = (e) => {
+    e.preventDefault();
+    setIsDragOverTimeline(false);
+    const dropSec = clientXToTime(e.clientX);
+    setDropPreviewTime(null);
+
+    const raw =
+      e.dataTransfer.getData('application/x-toongram-asset') ||
+      e.dataTransfer.getData('text/plain');
+    if (!raw || !onDropAssetOnTimeline) return;
+    try {
+      const parsed = JSON.parse(raw);
+      if (parsed?.type && parsed?.id) {
+        onDropAssetOnTimeline(parsed, dropSec);
+      }
+    } catch {}
   };
 
   const handleBlockPointerDown = (e, actorId, block, mode) => {
@@ -178,13 +296,20 @@ export default function TimelinePanel({
   const playheadPct = Math.min(100, Math.max(0, (currentTime / totalDuration) * 100));
 
   return (
-    <div className={`timeline-panel ${className}`.trim()}>
+    <div
+      className={`timeline-panel ${className} ${
+        isDragOverTimeline ? 'drag-over-active' : ''
+      }`.trim()}
+      onDragOver={handleTimelineDragOver}
+      onDragLeave={handleTimelineDragLeave}
+      onDrop={handleTimelineDrop}
+    >
       <div className="timeline-topbar">
         <div className="timeline-title">
           <Clock size={15} className="accent-icon" />
-          <span className="timeline-title-text">Multi-Track Timeline (Up to 3 Min / 180s)</span>
+          <span className="timeline-title-text">Multi-Track Scene & Character Timeline</span>
           <span className="timeline-hint">
-            — Drag blocks to move, drag right edge to stretch duration
+            — Drag Scenes or Characters onto timeline, drag right edge to stretch
           </span>
         </div>
 
@@ -223,9 +348,27 @@ export default function TimelinePanel({
       </div>
 
       <div className="timeline-grid">
-        {/* Left Fixed Character Track Headers */}
+        {/* Left Fixed Scene & Character Track Headers */}
         <div className="timeline-labels-col">
-          <div className="timeline-ruler-corner">Characters</div>
+          <div className="timeline-ruler-corner">Tracks</div>
+
+          {/* Dedicated Multi-Scene Track Header */}
+          <div className="timeline-actor-label scene-track-label">
+            <ImageIcon size={13} className="accent-icon" />
+            <span className="actor-label-name">Scenes ({sceneClips.length})</span>
+            {onAddSceneClipBtn && (
+              <button
+                type="button"
+                className="add-block-mini-btn"
+                title="Add another Scene clip to timeline"
+                onClick={onAddSceneClipBtn}
+              >
+                <Plus size={13} />
+                <span className="add-blk-txt">Scene</span>
+              </button>
+            )}
+          </div>
+
           {(project?.actors || []).map((actor) => (
             <div
               key={actor.instanceId}
@@ -268,6 +411,18 @@ export default function TimelinePanel({
               <div className="playhead-cap" />
             </div>
 
+            {/* Live Drag-and-Drop Time Indicator Line */}
+            {isDragOverTimeline && dropPreviewTime !== null && (
+              <div
+                className="drop-preview-line"
+                style={{
+                  left: `${Math.min(100, Math.max(0, (dropPreviewTime / totalDuration) * 100))}%`,
+                }}
+              >
+                <span className="drop-preview-tag">Drop @ {formatTimeMMSS(dropPreviewTime)}</span>
+              </div>
+            )}
+
             {/* Time Ruler */}
             <div className="timeline-ruler" onPointerDown={handleRulerPointerDown}>
               {ticks.map((sec) => (
@@ -279,6 +434,65 @@ export default function TimelinePanel({
                   <span>{formatTickLabel(sec)}</span>
                 </div>
               ))}
+            </div>
+
+            {/* Dedicated Multi-Scene Timeline Track Row */}
+            <div className="timeline-track-row scene-track-row">
+              {sceneClips.map((scClip) => {
+                const scMeta = sceneMap[scClip.sceneId];
+                const leftPct = ((Number(scClip.startTime) || 0) / totalDuration) * 100;
+                const widthPct = Math.max(
+                  1.5,
+                  ((Number(scClip.duration) || 5) / totalDuration) * 100
+                );
+                const isSel = selectedSceneClipId === scClip.id;
+                const accent = scMeta?.accentColor || '#0284c7';
+
+                return (
+                  <div
+                    key={scClip.id}
+                    className={`timeline-block scene-clip-block ${isSel ? 'selected' : ''}`}
+                    style={{
+                      left: `${leftPct}%`,
+                      width: `${widthPct}%`,
+                      background: `linear-gradient(135deg, ${accent}dd, #0f172ae6)`,
+                      borderColor: isSel ? '#ffffff' : accent,
+                    }}
+                    onPointerDown={(e) => handleSceneClipPointerDown(e, scClip, 'move')}
+                  >
+                    <div className="block-content">
+                      <ImageIcon size={11} />
+                      <span className="block-action-tag">
+                        {scMeta?.name || scClip.sceneId}
+                      </span>
+                      <span className="block-dialogue-snip">
+                        ({formatTimeMMSS(scClip.duration)})
+                      </span>
+                    </div>
+
+                    {sceneClips.length > 1 && onRemoveSceneClip && (
+                      <button
+                        type="button"
+                        className="scene-clip-del-btn"
+                        title="Remove scene clip from timeline"
+                        onPointerDown={(e) => e.stopPropagation()}
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          onRemoveSceneClip(scClip.id);
+                        }}
+                      >
+                        <X size={11} />
+                      </button>
+                    )}
+
+                    <div
+                      className="block-resize-handle"
+                      title="Drag to stretch scene duration"
+                      onPointerDown={(e) => handleSceneClipPointerDown(e, scClip, 'resize')}
+                    />
+                  </div>
+                );
+              })}
             </div>
 
             {/* Actor Rows */}
