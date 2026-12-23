@@ -93,7 +93,8 @@ import ApiExplorerModal from './components/ApiExplorerModal';
 import LoginScreen from './components/LoginScreen';
 import CharacterImportModal from './components/CharacterImportModal';
 import AdminPanelModal from './components/AdminPanelModal';
-import { AzureGuide, OpenRouterGuide } from './components/VoiceKeyGuide';
+import { AzureGuide, CartesiaGuide, OpenRouterGuide } from './components/VoiceKeyGuide';
+import { CARTESIA_PREFIX, fetchCartesiaVoices, generateCartesiaVoice } from './cartesia';
 
 const QUICK_COLOR_SWATCHES = [
   '#ef4444',
@@ -169,6 +170,7 @@ function connectVoiceNodeWithFx(audioCtx, srcNode, destNode, clip, characterId) 
   }
 }
 
+const cartesiaKeyStorage = (userId) => `toongram_cartesia_voice:${userId || 'guest'}`;
 const azureKeyStorage = (userId) => `toongram_azure_voice:${userId || 'guest'}`;
 
 function getNormalizedSceneClips(proj) {
@@ -288,7 +290,19 @@ export default function App() {
   const [azureRegionInput, setAzureRegionInput] = useState('centralindia');
   const [azureKeyError, setAzureKeyError] = useState('');
   const [checkingAzureKey, setCheckingAzureKey] = useState(false);
-  const aiVoiceOn = aiVoice.enabled || Boolean(ownAzure);
+  // The user's own Cartesia key with the voices it offers: { key, voices }
+  const [ownCartesia, setOwnCartesia] = useState(null);
+  const [cartesiaKeyInput, setCartesiaKeyInput] = useState('');
+  const [cartesiaKeyError, setCartesiaKeyError] = useState('');
+  const [checkingCartesiaKey, setCheckingCartesiaKey] = useState(false);
+
+  const azureOn = aiVoice.enabled || Boolean(ownAzure);
+  const voiceChoices = useMemo(
+    () => [...(ownCartesia?.voices || []), ...(azureOn ? aiVoice.voices : [])],
+    [ownCartesia, azureOn, aiVoice.voices]
+  );
+  const aiVoiceOn = voiceChoices.length > 0;
+  const isCartesiaVoice = aiVoiceId.startsWith(CARTESIA_PREFIX);
 
   // OpenRouter API Key & Free-First Voice Models State
   const [openRouterKey, setOpenRouterKey] = useState(
@@ -343,6 +357,12 @@ export default function App() {
     } catch {}
     setOwnAzure(saved?.key && saved?.region ? saved : null);
     if (saved?.region) setAzureRegionInput(saved.region);
+
+    let cartesia = null;
+    try {
+      cartesia = JSON.parse(localStorage.getItem(cartesiaKeyStorage(currentUser?.id)));
+    } catch {}
+    setOwnCartesia(cartesia?.key && Array.isArray(cartesia.voices) ? cartesia : null);
   }, [currentUser?.id]);
 
   // Subscribe to Browser Native TTS Voices
@@ -642,7 +662,8 @@ export default function App() {
     if (aiVoiceOn) {
       const clip = selectedBlock?.voiceClip?.mode === 'ai-voice' ? selectedBlock.voiceClip : null;
       const gender = charMeta?.gender === 'female' ? 'female' : 'male';
-      setAiVoiceId(clip?.voiceId || aiVoice.voices.find((v) => v.gender === gender)?.id || '');
+      const known = voiceChoices.find((v) => v.id === clip?.voiceId);
+      setAiVoiceId((known || voiceChoices.find((v) => v.gender === gender) || voiceChoices[0]).id);
       setTtsPitch(clip?.ttsPitch ?? charMeta?.voicePreset?.pitchRate ?? 1.0);
       setTtsRate(clip?.ttsRate ?? 1.0);
       return;
@@ -664,7 +685,7 @@ export default function App() {
     if (best) setSelectedVoiceURI(best.voiceURI);
     setTtsPitch(charMeta?.voicePreset?.pitchRate || 1.0);
     setTtsRate(1.0);
-  }, [selectedActor?.instanceId, selectedBlock?.id, browserVoices, characterMap, aiVoiceOn]);
+  }, [selectedActor?.instanceId, selectedBlock?.id, browserVoices, characterMap, voiceChoices]);
 
   const ensureUnlockedAudioCtx = () => {
     const AudioCtx = window.AudioContext || window.webkitAudioContext;
@@ -1679,14 +1700,27 @@ export default function App() {
 
   // Real audio file: it plays the same on every device and is part of exported videos
   const applyAiVoice = async (finalText) => {
-    const { blob, remainingToday } = await generateAiVoice({
-      text: finalText,
-      voice: aiVoiceId,
-      rate: ttsRate,
-      pitch: ttsPitch,
-      ...(ownAzure ? { azureKey: ownAzure.key, azureRegion: ownAzure.region } : {}),
-    });
-    if (remainingToday !== null) setAiVoice((prev) => ({ ...prev, remainingToday }));
+    let blob;
+    if (isCartesiaVoice) {
+      blob = await generateCartesiaVoice({
+        key: ownCartesia.key,
+        text: finalText,
+        voice: aiVoiceId,
+        rate: ttsRate,
+      });
+    } else {
+      const result = await generateAiVoice({
+        text: finalText,
+        voice: aiVoiceId,
+        rate: ttsRate,
+        pitch: ttsPitch,
+        ...(ownAzure ? { azureKey: ownAzure.key, azureRegion: ownAzure.region } : {}),
+      });
+      blob = result.blob;
+      if (result.remainingToday !== null) {
+        setAiVoice((prev) => ({ ...prev, remainingToday: result.remainingToday }));
+      }
+    }
     const analyzed = await analyzeAudioBlob(blob);
     const saved = await uploadVoiceClip({
       ...analyzed,
@@ -1753,6 +1787,31 @@ export default function App() {
     localStorage.removeItem(azureKeyStorage(currentUser?.id));
     setOwnAzure(null);
     showToast('Azure key সরানো হয়েছে');
+  };
+
+  const handleSaveOwnCartesia = async (e) => {
+    e.preventDefault();
+    const key = cartesiaKeyInput.trim();
+    setCartesiaKeyError('');
+    setCheckingCartesiaKey(true);
+    try {
+      const saved = { key, voices: await fetchCartesiaVoices(key) };
+      localStorage.setItem(cartesiaKeyStorage(currentUser?.id), JSON.stringify(saved));
+      setOwnCartesia(saved);
+      setCartesiaKeyInput('');
+      setVoiceTab('browser-tts');
+      showToast(`Cartesia চালু হয়েছে! ${saved.voices.length}টি ভয়েস পাওয়া গেছে।`);
+    } catch (err) {
+      setCartesiaKeyError(err.message);
+    } finally {
+      setCheckingCartesiaKey(false);
+    }
+  };
+
+  const handleRemoveOwnCartesia = () => {
+    localStorage.removeItem(cartesiaKeyStorage(currentUser?.id));
+    setOwnCartesia(null);
+    showToast('Cartesia key সরানো হয়েছে');
   };
 
   const handleGenerateAiVoice = async () => {
@@ -2717,7 +2776,7 @@ export default function App() {
           </div>
 
           <button
-            className={`btn-secondary or-header-btn ${orConnectedInfo || ownAzure ? 'connected' : ''}`}
+            className={`btn-secondary or-header-btn ${orConnectedInfo || ownAzure || ownCartesia ? 'connected' : ''}`}
             onClick={() => {
               if (!selectedActorId && project?.actors?.length > 0) {
                 setSelectedActorId(project.actors[0].instanceId);
@@ -4112,7 +4171,7 @@ export default function App() {
                           value={aiVoiceId}
                           onChange={(e) => setAiVoiceId(e.target.value)}
                         >
-                          {aiVoice.voices.map((v) => (
+                          {voiceChoices.map((v) => (
                             <option key={v.id} value={v.id}>
                               {v.label}
                             </option>
@@ -4120,17 +4179,19 @@ export default function App() {
                         </select>
 
                         <div className="tts-sliders-row">
-                          <div>
-                            <span>Pitch: {Number(ttsPitch).toFixed(2)}</span>
-                            <input
-                              type="range"
-                              min={0.7}
-                              max={1.4}
-                              step={0.05}
-                              value={ttsPitch}
-                              onChange={(e) => setTtsPitch(Number(e.target.value))}
-                            />
-                          </div>
+                          {!isCartesiaVoice && (
+                            <div>
+                              <span>Pitch: {Number(ttsPitch).toFixed(2)}</span>
+                              <input
+                                type="range"
+                                min={0.7}
+                                max={1.4}
+                                step={0.05}
+                                value={ttsPitch}
+                                onChange={(e) => setTtsPitch(Number(e.target.value))}
+                              />
+                            </div>
+                          )}
                           <div>
                             <span>Speed: {Number(ttsRate).toFixed(2)}x</span>
                             <input
@@ -4145,7 +4206,11 @@ export default function App() {
                         </div>
                         <small className="helper-note">
                           বাংলা হরফে লিখলে উচ্চারণ সবচেয়ে ভালো হয়।{' '}
-                          {ownAzure ? 'আপনার নিজের Azure key চলছে।' : `আজ আর ${aiVoice.remainingToday} অক্ষর বাকি।`}
+                          {isCartesiaVoice
+                            ? 'আপনার নিজের Cartesia key চলছে।'
+                            : ownAzure
+                            ? 'আপনার নিজের Azure key চলছে।'
+                            : `আজ আর ${aiVoice.remainingToday} অক্ষর বাকি।`}
                         </small>
                       </div>
 
@@ -4432,7 +4497,7 @@ export default function App() {
                         </button>
                         <span className="voice-mode-label">
                           {selectedBlock.voiceClip.mode === 'ai-voice'
-                            ? `AI: ${aiVoice.voices.find((v) => v.id === selectedBlock.voiceClip.voiceId)?.label || 'ভয়েস'}`
+                            ? `AI: ${voiceChoices.find((v) => v.id === selectedBlock.voiceClip.voiceId)?.label || 'ভয়েস'}`
                             : selectedBlock.voiceClip.mode === 'openrouter-audio'
                             ? `OR: ${selectedBlock.voiceClip.modelId?.split('/').pop()}`
                             : selectedBlock.voiceClip.mode === 'browser-tts'
@@ -4764,10 +4829,44 @@ export default function App() {
                 </div>
               )}
 
+              <form className="voice-key-section" onSubmit={handleSaveOwnCartesia}>
+                <div className="row-between">
+                  <h4>Cartesia Sonic — AI ভয়েস</h4>
+                  <span className={`admin-tag ${ownCartesia ? 'push' : ''}`}>
+                    {ownCartesia ? '✓ আপনার key চলছে' : 'key নেই'}
+                  </span>
+                </div>
+                <CartesiaGuide />
+                <label className="field-label" htmlFor="own-cartesia-key">
+                  Cartesia API Key (sk_car_...)
+                </label>
+                <input
+                  id="own-cartesia-key"
+                  type="password"
+                  className="studio-input"
+                  autoComplete="new-password"
+                  placeholder={ownCartesia ? 'বদলাতে চাইলে নতুন key পেস্ট করুন' : 'sk_car_...'}
+                  value={cartesiaKeyInput}
+                  onChange={(e) => setCartesiaKeyInput(e.target.value)}
+                  required
+                />
+                <div style={{ display: 'flex', gap: 8, marginTop: 10 }}>
+                  <button type="submit" className="btn-connect-key btn-full" disabled={checkingCartesiaKey}>
+                    <KeyRound size={15} /> {checkingCartesiaKey ? 'Key যাচাই হচ্ছে...' : 'যাচাই করে সেভ করুন'}
+                  </button>
+                  {ownCartesia && (
+                    <button type="button" className="btn-danger" onClick={handleRemoveOwnCartesia}>
+                      সরান
+                    </button>
+                  )}
+                </div>
+                {cartesiaKeyError && <div className="or-error-banner">{cartesiaKeyError}</div>}
+              </form>
+
               <form className="voice-key-section" onSubmit={handleSaveOwnAzure}>
                 <div className="row-between">
                   <h4>Azure — বাংলা AI ভয়েস</h4>
-                  <span className={`admin-tag ${aiVoiceOn ? 'push' : ''}`}>
+                  <span className={`admin-tag ${azureOn ? 'push' : ''}`}>
                     {ownAzure ? '✓ আপনার key চলছে' : aiVoice.enabled ? '✓ সাইটের ভয়েস চলছে' : 'key নেই'}
                   </span>
                 </div>

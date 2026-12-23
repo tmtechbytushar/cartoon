@@ -368,11 +368,7 @@ async function fetchOpenRouterModelsDirectBrowser(cleanKey) {
 
   const keyCheck = await fetch('https://openrouter.ai/api/v1/key', { headers });
   if (keyCheck.status === 401 || keyCheck.status === 403) {
-    const errJson = await keyCheck.json().catch(() => ({}));
-    throw new Error(
-      errJson?.error?.message ||
-        'Invalid OpenRouter API Key! অনুগ্রহ করে সঠিক sk-or-v1-... key দিন।'
-    );
+    throw new Error('OpenRouter এই key মানেনি। sk-or-v1- দিয়ে শুরু পুরো key-টা পেস্ট করুন।');
   }
   const keyInfo = keyCheck.ok ? await keyCheck.json().catch(() => ({})) : {};
 

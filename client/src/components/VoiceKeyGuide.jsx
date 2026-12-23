@@ -63,3 +63,27 @@ export function AzureGuide() {
     </details>
   );
 }
+
+export function CartesiaGuide() {
+  return (
+    <details className="key-guide">
+      <summary>কীভাবে key পাবেন? (ধাপে ধাপে)</summary>
+      <ol>
+        <li>
+          <Link href="https://play.cartesia.ai/keys">play.cartesia.ai/keys</Link> খুলুন, অ্যাকাউন্ট খুলে লগইন
+          করুন।
+        </li>
+        <li>নতুন API key তৈরি করে একটা নাম দিন (যেমন ToonGram)।</li>
+        <li>
+          <code>sk_car_</code> দিয়ে শুরু key-টা কপি করুন।
+        </li>
+        <li>এখানে পেস্ট করে যাচাই করে সেভ করুন।</li>
+        <li>চরিত্রের "AI ভয়েস" তালিকায় Cartesia-র ভয়েসগুলো চলে আসবে।</li>
+      </ol>
+      <p>
+        ফ্রি প্ল্যানে মাসে ২০,০০০ অক্ষর (প্রায় ২৭ মিনিট)। <b>ফ্রি প্ল্যানের ভয়েস ব্যবসার কাজে ব্যবহার করা যায়
+        না</b>, তার জন্য মাসে ৫ ডলার থেকে পেইড প্ল্যান লাগে।
+      </p>
+    </details>
+  );
+}
