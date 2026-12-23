@@ -171,7 +171,7 @@ function drawBody(ctx, kind, x, y, t, moving, tod, dir = 1, scale = 1) {
     poly(ctx, lg(ctx, lx, 0, lx + 180, 0, 'rgba(255,240,180,0.34)', 'rgba(255,240,180,0)'), [[lx, ly - 5], [lx + 180, ly - 26], [lx + 180, 4], [lx, ly + 6]]);
   }
   ctx.restore();
-  b.wheels.forEach(([wx, r]) => wheel(ctx, wx, -r + 1, r, moving ? t * 8 : 0.3, kind === 'truck' ? '#f0c04a' : undefined));
+  b.wheels.forEach(([wx, r]) => wheel(ctx, wx, -r + 1, r, (x * dir) / (r * scale), kind === 'truck' ? '#f0c04a' : undefined));
   ctx.restore();
 }
 
@@ -200,7 +200,7 @@ export const drawCng = (ctx, ...a) => drawBody(ctx, 'cng', ...a);
 export const drawTruck = (ctx, ...a) => drawBody(ctx, 'truck', ...a);
 
 /** Train with its front at x, moving right. */
-export function drawTrain(ctx, x, y, t, moving, tod) {
+export function drawTrain(ctx, x, y, t, moving, tod, ghost = false) {
   const car = (loco) =>
     sprite(`train|${loco}|${tod}`, 340, 176, 2, (g) => {
       g.translate(10, 170);
@@ -243,12 +243,47 @@ export function drawTrain(ctx, x, y, t, moving, tod) {
     if (x + ox > 980 || x + ox < -340) return;
     rect(ctx, '#15161d', ox - 10, -22, 14, 7);
     ctx.drawImage(car(loco), ox - 10, -170, 340, 176);
-    if (tod === 'night' && !loco) for (let i = 0; i < 6; i++) rect(ctx, 'rgba(255,216,130,0.75)', ox + 48 + i * 39, -128, 29, 36, 3);
-    [34, 66, 254, 286].forEach((wx) => wheel(ctx, ox + wx, -11, 12, moving ? t * 12 : 0.4, '#9aa3b2'));
+    if (tod === 'night' && !loco) for (let i = 0; i < 6; i++) rect(ctx, ghost ? 'rgba(150,235,205,0.72)' : 'rgba(255,216,130,0.75)', ox + 48 + i * 39, -128, 29, 36, 3);
+    if (!loco)
+      for (let i = 0; i < 6; i++) {
+        if (!ghost && (i * 7 + ox) % 4 === 0) continue;
+        // Passengers: plain dark shapes, all staring straight ahead on the ghost train
+        const px = ox + 62.5 + i * 39 + (ghost ? 0 : Math.sin(i * 5 + ox) * 4);
+        const c = ghost ? 'rgba(12,26,34,0.94)' : ['#5b3f39', '#3f4a66', '#6a4a5c'][(i * 5) % 3];
+        oval(ctx, c, px, -108, 6.4, 7.8);
+        path(ctx, c, `M${px - 11} -92 Q${px - 10} -101 ${px} -101 Q${px + 10} -101 ${px + 11} -92 Z`);
+      }
+    [34, 66, 254, 286].forEach((wx) => wheel(ctx, ox + wx, -11, 12, (x / 12) % 6.283, '#9aa3b2'));
   });
   if (tod !== 'day') {
     glow(ctx, -22, -86, 34, '255,240,180', 0.9);
     poly(ctx, lg(ctx, -22, 0, 220, 0, 'rgba(255,240,180,0.34)', 'rgba(255,240,180,0)'), [[-22, -90], [220, -120], [220, 6], [-22, -80]]);
   }
   ctx.restore();
+}
+
+/**
+ * Where a vehicle is at this moment of its scene.
+ * vehicleMotion: 'moving' drives past again and again, 'stopped' stands,
+ * 'arrive' comes in and stops, 'depart' leaves, 'visit' comes, waits and leaves before the scene ends.
+ */
+export function travel(cfg, { rest, enter, exit, speed, gap = 160, delay = 0 }) {
+  const { local = 0, length = 0 } = cfg.clock || {};
+  const mode = cfg.vehicleMotion || 'moving';
+  const l = Math.max(0, local - delay);
+  if (mode === 'stopped') return { x: rest, moving: false };
+  if (mode === 'moving') {
+    const way = exit - enter;
+    const run = Math.abs(way) + gap;
+    return { x: enter + Math.sign(way) * ((l * speed) % run), moving: true };
+  }
+  const leave = mode === 'depart' ? Number(cfg.vehicleWait) || 0.8 : mode === 'visit' && length > 9 ? length - 4.6 : Infinity;
+  if (local > leave) {
+    const t = local - leave;
+    return { x: rest + Math.sign(exit - enter) * speed * 0.3 * t * t, moving: true };
+  }
+  if (mode === 'depart') return { x: rest, moving: false };
+  const T = (2 * Math.abs(rest - enter)) / speed;
+  const u = Math.min(1, l / T);
+  return { x: enter + (rest - enter) * (1 - (1 - u) * (1 - u)), moving: u < 1 };
 }
