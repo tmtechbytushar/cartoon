@@ -1,5 +1,24 @@
 // Professional Lifelike 2.5D Illustrated Vector Character Rig, Custom Sprite Importer & Auto Lip-Sync Engine
 
+import {
+  shadeColor,
+  volume,
+  drawTaperedSegment,
+  drawSleeve,
+  drawIllustratedHand,
+  drawFootwear,
+  drawRealisticEyes,
+  drawBackHairLayer,
+  drawFrontHairAndAccessories,
+  traceTorso,
+  finishTorso,
+  drawLongHem,
+  drawStandingDrape,
+  drawSchoolSkirt,
+  drawNeckAndCollar,
+  drawCachedPart,
+} from './characterArt.js';
+
 const CUSTOM_IMAGE_CACHE = new Map();
 const IMAGE_LOAD_SUBSCRIBERS = new Set();
 
@@ -37,178 +56,6 @@ function getCachedCharacterImage(url) {
   return entry;
 }
 
-function shadeColor(hex, percent) {
-  if (!hex || typeof hex !== 'string' || !hex.startsWith('#')) return hex || '#888888';
-  let clean = hex.slice(1);
-  if (clean.length === 3) {
-    clean = clean
-      .split('')
-      .map((c) => c + c)
-      .join('');
-  }
-  const num = parseInt(clean, 16);
-  if (Number.isNaN(num)) return hex;
-  const amt = Math.round(2.55 * percent);
-  const r = Math.min(255, Math.max(0, (num >> 16) + amt));
-  const g = Math.min(255, Math.max(0, ((num >> 8) & 0x00ff) + amt));
-  const b = Math.min(255, Math.max(0, (num & 0x0000ff) + amt));
-  return `#${((1 << 24) + (r << 16) + (g << 8) + b).toString(16).slice(1)}`;
-}
-
-/**
- * Draws a tapered, shaded anatomical segment (e.g. upper arm, forearm, thigh, calf)
- */
-function drawTaperedSegment(ctx, length, rTop, rBottom, fillStyle, strokeColor = null) {
-  ctx.fillStyle = fillStyle;
-  ctx.beginPath();
-  ctx.arc(0, 0, rTop, Math.PI, 0);
-  ctx.lineTo(rBottom, length);
-  ctx.arc(0, length, rBottom, 0, Math.PI);
-  ctx.closePath();
-  ctx.fill();
-  if (strokeColor) {
-    ctx.strokeStyle = strokeColor;
-    ctx.lineWidth = 0.8;
-    ctx.stroke();
-  }
-}
-
-/**
- * Draws an articulated illustrated hand (palm + fingers + thumb)
- */
-function drawIllustratedHand(ctx, skinBase, skinShadow, isFemale, hasBangles, accentColor) {
-  ctx.save();
-
-  // Optional Bangles (Churi) at wrist for traditional female characters
-  if (hasBangles) {
-    ctx.strokeStyle = accentColor || '#eab308';
-    ctx.lineWidth = 2.2;
-    ctx.beginPath();
-    ctx.moveTo(-4.2, -2);
-    ctx.lineTo(4.2, -2);
-    ctx.stroke();
-    ctx.strokeStyle = '#e11d48';
-    ctx.beginPath();
-    ctx.moveTo(-4, -4.5);
-    ctx.lineTo(4, -4.5);
-    ctx.stroke();
-  }
-
-  const scale = isFemale ? 0.92 : 1.0;
-  ctx.scale(scale, scale);
-
-  const grad = ctx.createLinearGradient(-5, 0, 6, 10);
-  grad.addColorStop(0, skinBase);
-  grad.addColorStop(1, skinShadow);
-
-  // Palm + gracefully curved fingers
-  ctx.fillStyle = grad;
-  ctx.strokeStyle = shadeColor(skinShadow, -16);
-  ctx.lineWidth = 0.8;
-
-  ctx.beginPath();
-  ctx.moveTo(-4, 0);
-  ctx.quadraticCurveTo(-5.2, 6, -3.5, 11.5);
-  ctx.quadraticCurveTo(-1, 13.5, 2.2, 12.2);
-  ctx.quadraticCurveTo(4.8, 10.5, 4.5, 5.2);
-  // Thumb bulge on forward side
-  ctx.quadraticCurveTo(7.2, 5.8, 6.6, 2.8);
-  ctx.quadraticCurveTo(5.2, 0.5, 3.6, 0);
-  ctx.closePath();
-  ctx.fill();
-  ctx.stroke();
-
-  // Subtle finger separation creases
-  ctx.strokeStyle = shadeColor(skinShadow, -12);
-  ctx.lineWidth = 0.65;
-  ctx.beginPath();
-  ctx.moveTo(-1.2, 7.5);
-  ctx.lineTo(-1.0, 12.0);
-  ctx.moveTo(1.2, 7.2);
-  ctx.lineTo(1.4, 11.6);
-  ctx.stroke();
-
-  ctx.restore();
-}
-
-/**
- * Draws realistic footwear based on character outfit style
- */
-function drawFootwear(ctx, shoeType, skinColor, primaryShoeColor, accentColor) {
-  ctx.save();
-  if (shoeType === 'sandals') {
-    // Natural foot + traditional leather sandal/chappal straps
-    ctx.fillStyle = skinColor;
-    ctx.beginPath();
-    ctx.ellipse(4.5, 2.5, 9.5, 4, 0, 0, Math.PI * 2);
-    ctx.fill();
-    // Sole
-    ctx.fillStyle = '#451a03';
-    ctx.beginPath();
-    ctx.roundRect(-5.5, 4.2, 20.5, 3.2, 1.5);
-    ctx.fill();
-    // Leather straps
-    ctx.strokeStyle = '#78350f';
-    ctx.lineWidth = 2.2;
-    ctx.beginPath();
-    ctx.moveTo(-1, 1);
-    ctx.quadraticCurveTo(3, -1.5, 6, 4.5);
-    ctx.moveTo(4, 0.5);
-    ctx.quadraticCurveTo(8, -0.5, 10.5, 4.5);
-    ctx.stroke();
-  } else if (shoeType === 'sneakers') {
-    // Sporty sneaker with crisp white rubber midsole
-    ctx.fillStyle = primaryShoeColor || '#1e293b';
-    ctx.beginPath();
-    ctx.moveTo(-5.5, -1);
-    ctx.lineTo(5, -1.5);
-    ctx.quadraticCurveTo(14.5, 0.5, 15.5, 5);
-    ctx.lineTo(-5.5, 5);
-    ctx.closePath();
-    ctx.fill();
-    // White sole
-    ctx.fillStyle = '#f8fafc';
-    ctx.fillRect(-5.8, 4.5, 21.5, 2.8);
-    // Accent stripe
-    ctx.strokeStyle = accentColor || '#38bdf8';
-    ctx.lineWidth = 1.6;
-    ctx.beginPath();
-    ctx.moveTo(-1, 1.5);
-    ctx.lineTo(8, 3.2);
-    ctx.stroke();
-  } else if (shoeType === 'school') {
-    // White sock + polished black school shoe
-    ctx.fillStyle = '#f8fafc';
-    ctx.fillRect(-4.2, -6.5, 8.4, 7);
-    ctx.fillStyle = '#0f172a';
-    ctx.beginPath();
-    ctx.moveTo(-5.2, -0.5);
-    ctx.lineTo(4.5, -1);
-    ctx.quadraticCurveTo(14, 0.5, 14.8, 5.5);
-    ctx.lineTo(-5.2, 5.5);
-    ctx.closePath();
-    ctx.fill();
-  } else {
-    // Polished formal / leather shoe with subtle heel
-    ctx.fillStyle = '#18181b';
-    ctx.beginPath();
-    ctx.moveTo(-5.5, -1);
-    ctx.lineTo(5, -1.2);
-    ctx.quadraticCurveTo(15.5, 1, 16.5, 5.2);
-    ctx.lineTo(-5.5, 5.2);
-    ctx.closePath();
-    ctx.fill();
-    // Subtle leather shine
-    ctx.strokeStyle = 'rgba(255,255,255,0.28)';
-    ctx.lineWidth = 1.2;
-    ctx.beginPath();
-    ctx.moveTo(4, 1);
-    ctx.quadraticCurveTo(10, 1.5, 13, 3.2);
-    ctx.stroke();
-  }
-  ctx.restore();
-}
-
 function drawSculptedArm(ctx, x, y, ang1, ang2, opts) {
   const {
     len1 = 25,
@@ -228,6 +75,7 @@ function drawSculptedArm(ctx, x, y, ang1, ang2, opts) {
 
   const armSkin = isBack ? shadeColor(skinBase, -12) : skinBase;
   const armSkinDark = isBack ? shadeColor(skinShadow, -14) : skinShadow;
+  const armLine = shadeColor(armSkinDark, -18);
   const topCloth = isBack ? shadeColor(sleeveColor, -15) : sleeveColor;
 
   ctx.save();
@@ -239,29 +87,19 @@ function drawSculptedArm(ctx, x, y, ang1, ang2, opts) {
   const rWrist = isFemale ? 3.5 : 4.2;
 
   // Upper Arm base
-  const upperGrad = ctx.createLinearGradient(-rShoulder, 0, rShoulder, 0);
-  upperGrad.addColorStop(0, shadeColor(armSkin, 6));
-  upperGrad.addColorStop(1, armSkinDark);
+  const upperGrad = volume(ctx, -rShoulder, rShoulder, armSkin);
 
   if (sleeveType === 'full') {
-    const clothGrad = ctx.createLinearGradient(-rShoulder, 0, rShoulder, 0);
-    clothGrad.addColorStop(0, shadeColor(topCloth, 10));
-    clothGrad.addColorStop(1, shadeColor(topCloth, -16));
+    const clothGrad = volume(ctx, -rShoulder, rShoulder, topCloth);
     drawTaperedSegment(ctx, len1, rShoulder, rElbow, clothGrad, shadeColor(topCloth, -26));
   } else if (sleeveType === 'sleeveless') {
-    drawTaperedSegment(ctx, len1, rShoulder * 0.92, rElbow, upperGrad, armSkinDark);
+    drawTaperedSegment(ctx, len1, rShoulder * 0.92, rElbow, upperGrad, armLine);
   } else {
     // Skin first, then tailored short/half sleeve cap over upper arm
-    drawTaperedSegment(ctx, len1, rShoulder * 0.92, rElbow, upperGrad, armSkinDark);
+    drawTaperedSegment(ctx, len1, rShoulder * 0.92, rElbow, upperGrad, armLine);
     const sleeveLen = sleeveType === 'three-quarter' ? len1 * 0.95 : len1 * 0.62;
-    const clothGrad = ctx.createLinearGradient(-rShoulder, 0, rShoulder, 0);
-    clothGrad.addColorStop(0, shadeColor(topCloth, 10));
-    clothGrad.addColorStop(1, shadeColor(topCloth, -16));
-    drawTaperedSegment(ctx, sleeveLen, rShoulder + 0.6, rElbow + 0.6, clothGrad, shadeColor(topCloth, -26));
-    if (sleeveTrimColor) {
-      ctx.fillStyle = sleeveTrimColor;
-      ctx.fillRect(-rElbow - 0.6, sleeveLen - 2.5, (rElbow + 0.6) * 2, 2.6);
-    }
+    const clothGrad = volume(ctx, -rShoulder, rShoulder, topCloth);
+    drawSleeve(ctx, sleeveLen, rShoulder + 0.8, rElbow + 1.7, clothGrad, shadeColor(topCloth, -28), sleeveTrimColor);
   }
 
   // Forearm
@@ -269,18 +107,23 @@ function drawSculptedArm(ctx, x, y, ang1, ang2, opts) {
   ctx.rotate(ang2);
 
   if (sleeveType === 'full') {
-    const clothGrad = ctx.createLinearGradient(-rElbow, 0, rElbow, 0);
-    clothGrad.addColorStop(0, shadeColor(topCloth, 8));
-    clothGrad.addColorStop(1, shadeColor(topCloth, -18));
+    const clothGrad = volume(ctx, -rElbow, rElbow, topCloth);
     drawTaperedSegment(ctx, len2 - 2, rElbow, rWrist + 0.5, clothGrad, shadeColor(topCloth, -26));
     // Crisp shirt cuff
     ctx.fillStyle = '#f8fafc';
-    ctx.fillRect(-rWrist - 0.4, len2 - 4.5, (rWrist + 0.4) * 2, 3.2);
+    ctx.beginPath();
+    ctx.roundRect(-rWrist - 0.9, len2 - 3.6, (rWrist + 0.9) * 2, 3.6, 1);
+    ctx.fill();
+    ctx.strokeStyle = 'rgba(20, 16, 45, 0.2)';
+    ctx.beginPath();
+    ctx.moveTo(-rElbow + 1, 1);
+    ctx.quadraticCurveTo(0, 4, rElbow - 1, 1.5);
+    ctx.moveTo(-rElbow + 2, 4.5);
+    ctx.quadraticCurveTo(0, 6.5, rElbow - 2, 5);
+    ctx.stroke();
   } else {
-    const foreGrad = ctx.createLinearGradient(-rElbow, 0, rElbow, 0);
-    foreGrad.addColorStop(0, shadeColor(armSkin, 5));
-    foreGrad.addColorStop(1, armSkinDark);
-    drawTaperedSegment(ctx, len2, rElbow, rWrist, foreGrad, armSkinDark);
+    const foreGrad = volume(ctx, -rElbow, rElbow, armSkin);
+    drawTaperedSegment(ctx, len2, rElbow, rWrist, foreGrad, armLine);
   }
 
   // Optional Wristwatch
@@ -378,31 +221,32 @@ function drawSculptedLeg(ctx, x, y, ang1, ang2, opts) {
   ctx.translate(x, y);
   ctx.rotate(ang1);
 
-  const thighGrad = ctx.createLinearGradient(-rThigh, 0, rThigh, 0);
-  thighGrad.addColorStop(0, shadeColor(pCol, 10));
-  thighGrad.addColorStop(1, shadeColor(pCol, -18));
-  drawTaperedSegment(ctx, len1, rThigh, rKnee, thighGrad, shadeColor(pCol, -28));
+  const bareLeg = pantsType === 'shorts-skirt' && isFemale;
+  const thighCol = bareLeg ? legSkin : pCol;
+  const thighGrad = volume(ctx, -rThigh, rThigh, thighCol);
+  drawTaperedSegment(ctx, len1, rThigh, rKnee, thighGrad, shadeColor(thighCol, -28));
 
   ctx.translate(0, len1);
-  // Smooth anatomical rounded knee joint cap so bent knees in sitting/running never notch
-  ctx.fillStyle = shadeColor(pCol, -4);
-  ctx.beginPath();
-  ctx.arc(0, 0, rKnee * 0.96, 0, Math.PI * 2);
-  ctx.fill();
-
   ctx.rotate(ang2);
 
   if (pantsType === 'shorts-skirt') {
-    const calfGrad = ctx.createLinearGradient(-rKnee, 0, rKnee, 0);
-    calfGrad.addColorStop(0, legSkin);
-    calfGrad.addColorStop(1, legSkinDark);
-    drawTaperedSegment(ctx, len2, rKnee * 0.92, rAnkle * 0.9, calfGrad, legSkinDark);
+    const calfGrad = volume(ctx, -rKnee, rKnee, legSkin);
+    drawTaperedSegment(ctx, len2, rKnee * 0.92, rAnkle * 0.9, calfGrad, shadeColor(legSkinDark, -18));
   } else {
-    const calfGrad = ctx.createLinearGradient(-rKnee, 0, rKnee, 0);
-    calfGrad.addColorStop(0, shadeColor(pCol, 8));
-    calfGrad.addColorStop(1, shadeColor(pCol, -20));
+    const calfGrad = volume(ctx, -rKnee, rKnee, pCol);
     const ankleW = pantsType === 'salwar' ? rAnkle + 1.4 : rAnkle + 0.6;
     drawTaperedSegment(ctx, len2 - 1, rKnee, ankleW, calfGrad, shadeColor(pCol, -28));
+    // Knee fold, pressed crease and hem
+    ctx.strokeStyle = 'rgba(15, 12, 40, 0.2)';
+    ctx.lineWidth = 1;
+    ctx.beginPath();
+    ctx.moveTo(-rKnee + 1.5, 1.5);
+    ctx.quadraticCurveTo(0, 4, rKnee - 2, 0.5);
+    ctx.moveTo(1.4, 6);
+    ctx.lineTo(1, len2 - 4);
+    ctx.moveTo(-ankleW, len2 - 1.5);
+    ctx.quadraticCurveTo(0, len2 + 0.5, ankleW, len2 - 1.5);
+    ctx.stroke();
   }
 
   ctx.translate(0, len2);
@@ -542,388 +386,11 @@ function drawRealisticMouthViseme(ctx, viseme, expression, isFemale) {
       ctx.strokeStyle = lipUpper;
       ctx.lineWidth = 1.6;
       ctx.beginPath();
-      ctx.moveTo(-5.0, 1.2);
-      ctx.quadraticCurveTo(-1.5, 0.4, 0, 1.3);
-      ctx.quadraticCurveTo(1.8, 0.4, 5.2, 1.0);
+      ctx.moveTo(-5.2, 0.2);
+      ctx.quadraticCurveTo(-1.8, 1.7, 0, 1.6);
+      ctx.quadraticCurveTo(2, 1.6, 5.3, -0.1);
       ctx.stroke();
     }
-  }
-
-  ctx.restore();
-}
-
-/**
- * Draws detailed almond eyes with sclera, iris gradient, pupil, catchlight & eyelashes
- */
-function drawRealisticEyes(ctx, isBlinking, expression, isFemale, hairColor) {
-  const eyePositions = [
-    { x: 2.2, y: -2.2, rx: 3.6, ry: 2.6 },
-    { x: 13.6, y: -2.2, rx: 3.3, ry: 2.5 },
-  ];
-
-  eyePositions.forEach((ep, idx) => {
-    ctx.save();
-    ctx.translate(ep.x, ep.y);
-
-    if (isBlinking) {
-      ctx.strokeStyle = '#1e1b18';
-      ctx.lineWidth = 1.8;
-      ctx.beginPath();
-      ctx.moveTo(-ep.rx, 0.4);
-      ctx.quadraticCurveTo(0, 1.8, ep.rx, 0.2);
-      ctx.stroke();
-    } else {
-      const ry = expression === 'surprised' ? ep.ry * 1.25 : ep.ry;
-
-      // White Sclera almond shape
-      ctx.fillStyle = '#ffffff';
-      ctx.beginPath();
-      ctx.ellipse(0, 0, ep.rx, ry, 0, 0, Math.PI * 2);
-      ctx.fill();
-
-      // Rich Warm Brown/Dark Iris
-      ctx.fillStyle = '#3b2219';
-      ctx.beginPath();
-      ctx.arc(0.5, 0.1, ry * 0.82, 0, Math.PI * 2);
-      ctx.fill();
-
-      // Deep Pupil
-      ctx.fillStyle = '#090d16';
-      ctx.beginPath();
-      ctx.arc(0.6, 0.1, ry * 0.44, 0, Math.PI * 2);
-      ctx.fill();
-
-      // Primary & secondary glossy catchlights (makes eyes look alive!)
-      ctx.fillStyle = '#ffffff';
-      ctx.beginPath();
-      ctx.arc(1.2, -0.7, 0.85, 0, Math.PI * 2);
-      ctx.arc(-0.2, 0.8, 0.42, 0, Math.PI * 2);
-      ctx.fill();
-
-      // Defined upper eyelid lash crease
-      ctx.strokeStyle = '#181311';
-      ctx.lineWidth = isFemale ? 1.8 : 1.35;
-      ctx.lineCap = 'round';
-      ctx.beginPath();
-      ctx.moveTo(-ep.rx - 0.3, 0.2);
-      ctx.quadraticCurveTo(0, -ry - 1.1, ep.rx + 0.4, 0.1);
-      ctx.stroke();
-
-      // Delicate outer eyelash flick for female characters
-      if (isFemale && idx === 0) {
-        ctx.beginPath();
-        ctx.moveTo(-ep.rx, 0.1);
-        ctx.lineTo(-ep.rx - 1.7, -1.2);
-        ctx.stroke();
-      }
-    }
-    ctx.restore();
-  });
-
-  // Expressive Contoured Eyebrows
-  ctx.save();
-  ctx.strokeStyle = shadeColor(hairColor || '#1c1917', -5);
-  ctx.lineWidth = isFemale ? 1.8 : 2.3;
-  ctx.lineCap = 'round';
-  ctx.beginPath();
-  if (expression === 'angry') {
-    ctx.moveTo(-1.8, -8.8);
-    ctx.quadraticCurveTo(2.5, -7.2, 6.2, -6.0);
-    ctx.moveTo(17.0, -8.8);
-    ctx.quadraticCurveTo(13.5, -7.2, 10.4, -6.0);
-  } else if (expression === 'sad') {
-    ctx.moveTo(-1.8, -6.2);
-    ctx.quadraticCurveTo(2.2, -8.5, 6.0, -8.8);
-    ctx.moveTo(10.5, -8.8);
-    ctx.quadraticCurveTo(14.0, -8.5, 17.0, -6.2);
-  } else if (expression === 'surprised') {
-    ctx.moveTo(-1.8, -9.8);
-    ctx.quadraticCurveTo(2.2, -12.6, 6.2, -9.8);
-    ctx.moveTo(10.4, -9.8);
-    ctx.quadraticCurveTo(13.8, -12.6, 17.0, -9.8);
-  } else {
-    ctx.moveTo(-1.8, -7.8);
-    ctx.quadraticCurveTo(2.2, -9.6, 6.2, -8.0);
-    ctx.moveTo(10.4, -8.0);
-    ctx.quadraticCurveTo(14.0, -9.6, 17.0, -7.8);
-  }
-  ctx.stroke();
-  ctx.restore();
-}
-
-function drawBackHairLayer(ctx, charMeta, colors, globalTime) {
-  const hairColor = colors.hair || '#1c1917';
-  const hairDark = shadeColor(hairColor, -18);
-  const style = charMeta?.hairStyle || 'short-wave';
-  const sway = Math.sin(globalTime * 2.5) * 1.6;
-
-  ctx.save();
-  if (style === 'bun-flower' || style === 'neat-bun' || style === 'elder-bun') {
-    // Low sculpted chignon/khopa bun behind head
-    const grad = ctx.createRadialGradient(-20, 2, 2, -20, 2, 13);
-    grad.addColorStop(0, shadeColor(hairColor, 12));
-    grad.addColorStop(1, hairDark);
-    ctx.fillStyle = grad;
-    ctx.beginPath();
-    ctx.arc(-20, 2, 11.5, 0, Math.PI * 2);
-    ctx.fill();
-
-    if (style === 'bun-flower') {
-      // Floral garland / Gajra around bun
-      const flowerCol = colors.accent || '#facc15';
-      [-8, -3, 2, 7].forEach((fy, idx) => {
-        ctx.fillStyle = idx % 2 === 0 ? flowerCol : '#f43f5e';
-        ctx.beginPath();
-        ctx.arc(-14, fy, 3.3, 0, Math.PI * 2);
-        ctx.fill();
-      });
-    }
-  } else if (style === 'long-side') {
-    // Flowing layered long hair behind shoulders
-    const grad = ctx.createLinearGradient(-24, -14, -6, 36);
-    grad.addColorStop(0, hairColor);
-    grad.addColorStop(1, hairDark);
-    ctx.fillStyle = grad;
-    ctx.beginPath();
-    ctx.moveTo(-18, -14);
-    ctx.quadraticCurveTo(-28 + sway, 10, -21 + sway * 1.4, 38);
-    ctx.quadraticCurveTo(-11, 42, -4, 34);
-    ctx.lineTo(0, -10);
-    ctx.closePath();
-    ctx.fill();
-  } else if (style === 'pigtails') {
-    // Twin dynamic pigtails
-    ctx.fillStyle = hairDark;
-    ctx.beginPath();
-    ctx.moveTo(-18, -1);
-    ctx.quadraticCurveTo(-30 + sway, 6, -26 + sway, 22);
-    ctx.quadraticCurveTo(-18, 20, -16, 4);
-    ctx.closePath();
-    ctx.fill();
-
-    ctx.beginPath();
-    ctx.moveTo(14, 0);
-    ctx.quadraticCurveTo(24 + sway, 7, 20 + sway, 20);
-    ctx.quadraticCurveTo(14, 18, 12, 4);
-    ctx.closePath();
-    ctx.fill();
-
-    // Hair ribbons
-    ctx.fillStyle = colors.accent || '#facc15';
-    ctx.beginPath();
-    ctx.arc(-19, 0, 3.6, 0, Math.PI * 2);
-    ctx.fill();
-  }
-  ctx.restore();
-}
-
-function drawFrontHairAndAccessories(ctx, charMeta, colors) {
-  const hairColor = colors.hair || '#1c1917';
-  const hairHighlight = shadeColor(hairColor, 22);
-  const style = charMeta?.hairStyle || 'short-wave';
-  const accessory = charMeta?.accessory || 'none';
-  const isFemale = charMeta?.gender === 'female';
-
-  ctx.save();
-
-  if (style === 'beard-cap') {
-    // Full sculpted elder beard & moustache
-    const beardGrad = ctx.createLinearGradient(0, 4, 0, 24);
-    beardGrad.addColorStop(0, hairColor);
-    beardGrad.addColorStop(1, shadeColor(hairColor, -15));
-    ctx.fillStyle = beardGrad;
-    ctx.beginPath();
-    ctx.moveTo(-14, 2);
-    ctx.quadraticCurveTo(-13, 21, 2, 24);
-    ctx.quadraticCurveTo(17, 22, 16, 7);
-    ctx.lineTo(13, 7);
-    ctx.quadraticCurveTo(6, 15, -4, 9);
-    ctx.lineTo(-10, 0);
-    ctx.closePath();
-    ctx.fill();
-
-    // Moustache above upper lip
-    ctx.fillStyle = shadeColor(hairColor, -10);
-    ctx.beginPath();
-    ctx.moveTo(-1, 8.5);
-    ctx.quadraticCurveTo(5, 6.2, 11.5, 8.8);
-    ctx.quadraticCurveTo(5, 10.2, -1, 8.5);
-    ctx.fill();
-
-    // Side hair tuft + Traditional Embroidered Prayer Cap (Tupi)
-    ctx.fillStyle = hairColor;
-    ctx.fillRect(-17, -9, 5, 11);
-
-    const capGrad = ctx.createLinearGradient(-18, -24, 16, -10);
-    capGrad.addColorStop(0, '#ffffff');
-    capGrad.addColorStop(1, '#e2e8f0');
-    ctx.fillStyle = capGrad;
-    ctx.strokeStyle = '#94a3b8';
-    ctx.lineWidth = 1.2;
-    ctx.beginPath();
-    ctx.moveTo(-19, -9);
-    ctx.quadraticCurveTo(-18, -26, 0, -26);
-    ctx.quadraticCurveTo(18, -26, 18, -9);
-    ctx.closePath();
-    ctx.fill();
-    ctx.stroke();
-
-    // Subtle geometric embroidery band on Tupi
-    ctx.strokeStyle = '#cbd5e1';
-    ctx.lineWidth = 1.5;
-    ctx.beginPath();
-    ctx.moveTo(-18, -13);
-    ctx.lineTo(17, -13);
-    ctx.stroke();
-  } else if (style === 'police-cap') {
-    // Neat side hair + Police Officer Peaked Cap with Golden Badge
-    ctx.fillStyle = hairColor;
-    ctx.fillRect(-17.5, -10, 5.5, 13);
-
-    // Moustache
-    ctx.fillStyle = hairColor;
-    ctx.beginPath();
-    ctx.moveTo(1, 8.6);
-    ctx.quadraticCurveTo(6.2, 6.6, 11.8, 8.8);
-    ctx.quadraticCurveTo(6.2, 10.0, 1, 8.6);
-    ctx.fill();
-
-    // Cap Crown
-    ctx.fillStyle = colors.top || '#1e3a5f';
-    ctx.beginPath();
-    ctx.moveTo(-19, -11);
-    ctx.lineTo(-22, -23);
-    ctx.quadraticCurveTo(0, -29, 20, -22);
-    ctx.lineTo(17, -11);
-    ctx.closePath();
-    ctx.fill();
-
-    // Cap Band & Glossy Black Visor Brim
-    ctx.fillStyle = '#0f172a';
-    ctx.fillRect(-18.5, -14, 36, 4);
-    ctx.beginPath();
-    ctx.moveTo(4, -11);
-    ctx.quadraticCurveTo(22, -11, 24, -6.5);
-    ctx.quadraticCurveTo(13, -7.5, 2, -10);
-    ctx.closePath();
-    ctx.fill();
-
-    // Golden Police Emblem on Cap
-    ctx.fillStyle = '#facc15';
-    ctx.beginPath();
-    ctx.arc(8, -18, 2.8, 0, Math.PI * 2);
-    ctx.fill();
-  } else if (style === 'modern-spike') {
-    // Stylish layered youth hair with side taper & sheen
-    ctx.fillStyle = hairColor;
-    ctx.beginPath();
-    ctx.moveTo(-18, 2);
-    ctx.lineTo(-20, -10);
-    ctx.quadraticCurveTo(-18, -25, -4, -25);
-    ctx.lineTo(3, -29);
-    ctx.lineTo(8, -25);
-    ctx.lineTo(17, -27);
-    ctx.quadraticCurveTo(21, -18, 17, -11);
-    ctx.quadraticCurveTo(6, -15, -7, -12);
-    ctx.quadraticCurveTo(-12, -5, -13, 3);
-    ctx.closePath();
-    ctx.fill();
-
-    // Glossy hair highlight arc
-    ctx.strokeStyle = hairHighlight;
-    ctx.lineWidth = 1.6;
-    ctx.beginPath();
-    ctx.moveTo(-10, -20);
-    ctx.quadraticCurveTo(0, -23, 10, -20);
-    ctx.stroke();
-  } else if (isFemale) {
-    // Graceful parted female hairline sweeping across forehead & temple
-    ctx.fillStyle = hairColor;
-    ctx.beginPath();
-    ctx.moveTo(-18, 4);
-    ctx.quadraticCurveTo(-22, -14, -8, -22);
-    ctx.quadraticCurveTo(6, -26, 17, -15);
-    ctx.quadraticCurveTo(18, -11, 16, -9);
-    ctx.quadraticCurveTo(7, -16, -3, -14);
-    ctx.quadraticCurveTo(-11, -10, -14, 3);
-    ctx.closePath();
-    ctx.fill();
-
-    // Hair sheen highlight
-    ctx.strokeStyle = hairHighlight;
-    ctx.lineWidth = 1.4;
-    ctx.beginPath();
-    ctx.moveTo(-11, -17);
-    ctx.quadraticCurveTo(-1, -21, 9, -16);
-    ctx.stroke();
-  } else {
-    // Tailored classic side-parted male hair with neat sideburn
-    ctx.fillStyle = hairColor;
-    ctx.beginPath();
-    ctx.moveTo(-18, 3);
-    ctx.quadraticCurveTo(-21, -15, -8, -23);
-    ctx.quadraticCurveTo(7, -26, 18, -15);
-    ctx.quadraticCurveTo(18, -10, 15, -10);
-    ctx.quadraticCurveTo(5, -16, -6, -13);
-    ctx.quadraticCurveTo(-12, -7, -13, 3);
-    ctx.closePath();
-    ctx.fill();
-
-    ctx.strokeStyle = hairHighlight;
-    ctx.lineWidth = 1.4;
-    ctx.beginPath();
-    ctx.moveTo(-9, -19);
-    ctx.quadraticCurveTo(2, -22, 11, -17);
-    ctx.stroke();
-  }
-
-  // Bindi / Tip on forehead for traditional saree characters
-  if (accessory === 'bindi' || charMeta?.id === 'rima' || charMeta?.id === 'shila-apa') {
-    ctx.fillStyle = charMeta?.id === 'shila-apa' ? '#0284c7' : '#e11d48';
-    ctx.beginPath();
-    ctx.arc(8.6, -7.2, 1.7, 0, Math.PI * 2);
-    ctx.fill();
-  }
-
-  // Golden Earring (Kaner Dul / Jhumka) on visible ear for female characters
-  if (isFemale) {
-    ctx.fillStyle = '#eab308';
-    ctx.beginPath();
-    ctx.arc(-13.5, 4.5, 2.0, 0, Math.PI * 2);
-    ctx.fill();
-    ctx.beginPath();
-    ctx.moveTo(-13.5, 6.2);
-    ctx.lineTo(-15.5, 9.5);
-    ctx.lineTo(-11.5, 9.5);
-    ctx.closePath();
-    ctx.fill();
-  }
-
-  // Realistic Spectacles with lens tint & temple arm
-  if (accessory === 'glasses') {
-    ctx.save();
-    ctx.fillStyle = 'rgba(224, 242, 254, 0.22)';
-    ctx.strokeStyle = '#334155';
-    ctx.lineWidth = 1.5;
-
-    ctx.beginPath();
-    ctx.roundRect(-2.4, -5.8, 9.2, 7.2, 2.5);
-    ctx.fill();
-    ctx.stroke();
-
-    ctx.beginPath();
-    ctx.roundRect(9.2, -5.8, 8.4, 7.2, 2.5);
-    ctx.fill();
-    ctx.stroke();
-
-    // Bridge & temple stem to ear
-    ctx.beginPath();
-    ctx.moveTo(6.8, -2.5);
-    ctx.lineTo(9.2, -2.5);
-    ctx.moveTo(-2.4, -2.8);
-    ctx.lineTo(-13.5, -1.0);
-    ctx.stroke();
-    ctx.restore();
   }
 
   ctx.restore();
@@ -1593,14 +1060,19 @@ export function renderCharacter(ctx, actor, charMeta, evalState, globalTime, opt
   } else {
     const dirSign = autoFlip ? -1 : 1;
     const shCenterX = isSeated ? 11 * scale * dirSign : 0;
-    const shadowGrad = ctx.createRadialGradient(shCenterX, 4, 3, shCenterX, 4, 33 * scale);
-    shadowGrad.addColorStop(0, 'rgba(15, 23, 42, 0.36)');
-    shadowGrad.addColorStop(0.65, 'rgba(15, 23, 42, 0.16)');
+    const shR = (isSeated ? 40 : 35) * scale;
+    ctx.save();
+    ctx.translate(shCenterX, 4);
+    ctx.scale(1, 0.24);
+    const shadowGrad = ctx.createRadialGradient(0, 0, 3, 0, 0, shR);
+    shadowGrad.addColorStop(0, 'rgba(15, 23, 42, 0.42)');
+    shadowGrad.addColorStop(0.55, 'rgba(15, 23, 42, 0.2)');
     shadowGrad.addColorStop(1, 'rgba(15, 23, 42, 0)');
     ctx.fillStyle = shadowGrad;
     ctx.beginPath();
-    ctx.ellipse(shCenterX, 4, (isSeated ? 36 : 31) * scale, 7.5 * scale, 0, 0, Math.PI * 2);
+    ctx.arc(0, 0, shR, 0, Math.PI * 2);
     ctx.fill();
+    ctx.restore();
 
     // Crisp dark shoe-sole contact shadows so standing/seated feet look firmly planted
     if (bodyBob > -2) {
@@ -1779,71 +1251,30 @@ export function renderCharacter(ctx, actor, charMeta, evalState, globalTime, opt
       ctx.fillRect(15.5, -27.2, 18.0, 4.4);
     } else {
       const stride = Math.abs(fLeg1) * 14;
-      const skirtGrad = ctx.createLinearGradient(-16, -54, 18, -54);
-      skirtGrad.addColorStop(0, shadeColor(colors.bottom, -14));
-      skirtGrad.addColorStop(0.5, shadeColor(colors.bottom, 8));
-      skirtGrad.addColorStop(1, shadeColor(colors.bottom, -16));
-
-      ctx.fillStyle = skirtGrad;
-      ctx.beginPath();
-      ctx.moveTo(-14.5, -54);
-      ctx.lineTo(14.5, -54);
-      ctx.lineTo(16.5 + stride, -7);
-      ctx.lineTo(-15.5 - stride * 0.6, -7);
-      ctx.closePath();
-      ctx.fill();
-
-      // Realistic vertical pleat folds (Kuchi) or Lungi check lines
-      ctx.strokeStyle = shadeColor(colors.bottom, -24);
-      ctx.lineWidth = 0.9;
-      [-6, -1, 4, 9].forEach((px) => {
-        ctx.beginPath();
-        ctx.moveTo(px * 0.7, -53);
-        ctx.lineTo(px + stride * 0.25, -8);
-        ctx.stroke();
-      });
-
-      if (outfit === 'lungi-fatua' || outfit === 'lungi-vest') {
-        // Subtle horizontal lungi check pattern + waist knot
-        ctx.strokeStyle = 'rgba(255,255,255,0.16)';
-        [-40, -28, -18].forEach((hy) => {
-          ctx.beginPath();
-          ctx.moveTo(-14, hy);
-          ctx.lineTo(15, hy);
-          ctx.stroke();
-        });
-      }
-
-      // Ornamental lower border (Paar)
-      ctx.fillStyle = colors.accent || '#facc15';
-      ctx.fillRect(-15.2 - stride * 0.5, -12.5, 31.5 + stride * 1.4, 5.2);
+      drawStandingDrape(
+        ctx,
+        colors.bottom,
+        colors.accent || '#facc15',
+        stride,
+        outfit === 'lungi-fatua' || outfit === 'lungi-vest'
+      );
     }
   } else if (!isGhost && outfit === 'uniform-girl') {
     // Pleated school skirt (standing or draped across lap when seated)
-    ctx.fillStyle = colors.top;
-    ctx.beginPath();
     if (isSeated) {
+      ctx.fillStyle = volume(ctx, -14, 28, colors.top);
+      ctx.beginPath();
       ctx.moveTo(-13.5, -54);
-      ctx.lineTo(25.5, -52);
-      ctx.lineTo(27.5, -40);
-      ctx.lineTo(-12.5, -43);
+      ctx.quadraticCurveTo(10, -56, 25.5, -52);
+      ctx.quadraticCurveTo(30, -47, 27.5, -40);
+      ctx.quadraticCurveTo(8, -40, -12.5, -43);
+      ctx.closePath();
+      ctx.fill();
+      ctx.strokeStyle = shadeColor(colors.top, -28);
+      ctx.lineWidth = 1;
+      ctx.stroke();
     } else {
-      ctx.moveTo(-14, -54);
-      ctx.lineTo(14, -54);
-      ctx.lineTo(18, -26);
-      ctx.lineTo(-18, -26);
-    }
-    ctx.closePath();
-    ctx.fill();
-    ctx.strokeStyle = shadeColor(colors.top, -24);
-    ctx.lineWidth = 1;
-    if (!isSeated) {
-      [-8, 0, 8].forEach((px) => {
-        ctx.beginPath();
-        ctx.moveTo(px * 0.7, -53);
-        ctx.lineTo(px * 1.1, -26);
-        ctx.stroke();
-      });
+      drawSchoolSkirt(ctx, colors.top);
     }
   }
 
@@ -1852,279 +1283,250 @@ export function renderCharacter(ctx, actor, charMeta, evalState, globalTime, opt
   ctx.translate(0, -52 + torsoBreathY);
   ctx.rotate(torsoLean);
 
-  const torsoGrad = ctx.createLinearGradient(-17, -50, 17, -50);
-  torsoGrad.addColorStop(0, shadeColor(colors.top, -10));
-  torsoGrad.addColorStop(0.45, shadeColor(colors.top, 10));
-  torsoGrad.addColorStop(1, shadeColor(colors.top, -18));
-
-  ctx.fillStyle = torsoGrad;
-  ctx.beginPath();
-  if (isFemale) {
-    // Graceful tailored female silhouette
-    ctx.moveTo(-13.5, -50);
-    ctx.quadraticCurveTo(0, -53, 13.5, -50);
-    ctx.quadraticCurveTo(16.5, -36, 13.2, -20);
-    ctx.lineTo(14.5, 2);
-    ctx.lineTo(-14.5, 2);
-    ctx.lineTo(-13.2, -20);
-    ctx.quadraticCurveTo(-16.5, -36, -13.5, -50);
-  } else {
-    // Structured anatomical male torso (shoulders tapering to waist)
-    ctx.moveTo(-16.5, -50);
-    ctx.quadraticCurveTo(0, -53, 16.5, -50);
-    ctx.lineTo(14.2, 2);
-    ctx.lineTo(-14.2, 2);
-  }
-  ctx.closePath();
-  ctx.fill();
-
-  // Outfit-specific Tailoring Details
-  if (outfit === 'saree') {
-    // Exposed midriff skin strip + diagonal pleated Saree Anchal/Pallu with gold border
-    ctx.fillStyle = skinBase;
-    ctx.fillRect(-13.2, -13, 26.4, 8);
-
-    const palluGrad = ctx.createLinearGradient(-15, -50, 15, 0);
-    palluGrad.addColorStop(0, shadeColor(colors.bottom, 10));
-    palluGrad.addColorStop(1, shadeColor(colors.bottom, -12));
-    ctx.fillStyle = palluGrad;
-    ctx.beginPath();
-    ctx.moveTo(-14, -50);
-    ctx.lineTo(3, -50);
-    ctx.lineTo(15, -2);
-    ctx.lineTo(-5, -2);
-    ctx.closePath();
-    ctx.fill();
-
-    // Golden Pallu border stripe
-    ctx.strokeStyle = colors.accent || '#facc15';
-    ctx.lineWidth = 2.4;
-    ctx.beginPath();
-    ctx.moveTo(2.2, -50);
-    ctx.lineTo(14.2, -2);
-    ctx.stroke();
-  } else if (outfit === 'kameez') {
-    // Long Kameez skirt (drapes smoothly across lap when seated!) + embroidered neckline + draped Dupatta
+  const partColors = [colors.top, colors.bottom, colors.accent, colors.hair, skinBase, isFemale, isGhost].join();
+  const torsoKey = `torso|${outfit}|${charMeta?.accessory}|${partColors}|${isSeated}`;
+  drawCachedPart(ctx, torsoKey, [-22, -56, 56, 90], (ctx) => {
+    const torsoGrad = volume(ctx, -17, 17, colors.top);
     ctx.fillStyle = torsoGrad;
     ctx.beginPath();
-    if (isSeated) {
-      ctx.moveTo(-14.5, 0);
-      ctx.lineTo(14.5, 0);
-      ctx.lineTo(28.5, 4);
-      ctx.lineTo(26.5, 13);
-      ctx.lineTo(-12.5, 9);
-    } else {
-      ctx.moveTo(-14.5, 0);
-      ctx.lineTo(14.5, 0);
-      ctx.lineTo(17, 25);
-      ctx.lineTo(-17, 25);
-    }
-    ctx.closePath();
+    traceTorso(ctx, isFemale);
     ctx.fill();
 
-    // Neckline embroidery & hem trim
-    ctx.strokeStyle = colors.accent || '#fef08a';
-    ctx.lineWidth = 1.8;
+    // Details stay inside the torso; long hems may hang below it
+    ctx.save();
     ctx.beginPath();
-    ctx.arc(1, -47, 7, 0.15, Math.PI - 0.15);
-    ctx.stroke();
-    if (!isSeated) {
-      ctx.fillStyle = colors.accent || '#fef08a';
-      ctx.fillRect(-17, 22, 34, 3);
-    }
+    traceTorso(ctx, isFemale);
+    ctx.rect(-40, -1, 90, 60);
+    ctx.clip();
 
-    // Draped Dupatta U-fold across chest
-    ctx.fillStyle = colors.accent || '#fef08a';
-    ctx.globalAlpha = 0.88;
-    ctx.beginPath();
-    ctx.moveTo(-13, -50);
-    ctx.quadraticCurveTo(1, -28, 13, -49);
-    ctx.lineTo(10, -49);
-    ctx.quadraticCurveTo(1, -35, -9, -50);
-    ctx.closePath();
-    ctx.fill();
-    ctx.globalAlpha = 1;
-  } else if (outfit === 'formal') {
-    // Crisp White Inner Dress Shirt V + Silk Tie + Suit Lapels + Belt
-    ctx.fillStyle = '#f8fafc';
-    ctx.beginPath();
-    ctx.moveTo(-6.5, -50);
-    ctx.lineTo(7.5, -50);
-    ctx.lineTo(1.5, -24);
-    ctx.closePath();
-    ctx.fill();
+    // Outfit-specific Tailoring Details
+    if (outfit === 'saree') {
+      // Exposed midriff skin strip + diagonal pleated Saree Anchal/Pallu with gold border
+      ctx.fillStyle = skinBase;
+      ctx.fillRect(-13.2, -13, 26.4, 8);
 
-    // Tie
-    ctx.fillStyle = colors.accent || '#06b6d4';
-    ctx.beginPath();
-    ctx.moveTo(1, -48);
-    ctx.lineTo(4, -27);
-    ctx.lineTo(1.2, -22);
-    ctx.lineTo(-1.6, -27);
-    ctx.closePath();
-    ctx.fill();
-
-    // Notched Jacket Lapels
-    ctx.strokeStyle = shadeColor(colors.top, -28);
-    ctx.lineWidth = 1.4;
-    ctx.beginPath();
-    ctx.moveTo(-6.8, -50);
-    ctx.lineTo(-10, -37);
-    ctx.lineTo(1, -23);
-    ctx.lineTo(10.5, -37);
-    ctx.lineTo(7.5, -50);
-    ctx.stroke();
-
-    // Belt & Buckle
-    ctx.fillStyle = '#0f172a';
-    ctx.fillRect(-14.4, -2, 28.8, 3.6);
-    ctx.fillStyle = '#eab308';
-    ctx.fillRect(-1, -2, 4, 3.6);
-  } else if (outfit === 'doctor-coat') {
-    // Inner scrub/shirt color V-panel + Long White Medical Lab Coat + Stethoscope!
-    ctx.fillStyle = colors.accent || '#0284c7';
-    ctx.beginPath();
-    ctx.moveTo(-7, -50);
-    ctx.lineTo(8, -50);
-    ctx.lineTo(1, -18);
-    ctx.closePath();
-    ctx.fill();
-
-    // Long Coat Lower Skirt (curves naturally over lap when seated)
-    ctx.fillStyle = torsoGrad;
-    ctx.beginPath();
-    if (isSeated) {
-      ctx.moveTo(-14.5, 0);
-      ctx.lineTo(14.5, 0);
-      ctx.lineTo(27.5, 4);
-      ctx.lineTo(25.5, 12);
-      ctx.lineTo(-12.5, 8);
-    } else {
-      ctx.moveTo(-14.5, 0);
-      ctx.lineTo(14.5, 0);
-      ctx.lineTo(16.5, 22);
-      ctx.lineTo(-16.5, 22);
-    }
-    ctx.closePath();
-    ctx.fill();
-
-    // Coat center opening & red cross pocket badge
-    ctx.strokeStyle = '#cbd5e1';
-    ctx.lineWidth = 1.3;
-    ctx.beginPath();
-    ctx.moveTo(1, -20);
-    ctx.lineTo(1, isSeated ? 8 : 22);
-    ctx.stroke();
-
-    ctx.fillStyle = '#ef4444';
-    ctx.fillRect(6, -37, 6, 2);
-    ctx.fillRect(8, -39, 2, 6);
-
-    // Stethoscope draped around neck
-    if (charMeta?.accessory === 'stethoscope') {
-      ctx.strokeStyle = '#334155';
-      ctx.lineWidth = 2.2;
+      const palluGrad = ctx.createLinearGradient(-15, -50, 15, 0);
+      palluGrad.addColorStop(0, shadeColor(colors.bottom, 10));
+      palluGrad.addColorStop(1, shadeColor(colors.bottom, -12));
+      ctx.fillStyle = palluGrad;
       ctx.beginPath();
-      ctx.moveTo(-8, -50);
-      ctx.quadraticCurveTo(-11, -32, -7, -25);
-      ctx.moveTo(8, -50);
-      ctx.quadraticCurveTo(11, -32, 8, -24);
+      ctx.moveTo(-14, -50);
+      ctx.lineTo(3, -50);
+      ctx.lineTo(15, -2);
+      ctx.lineTo(-5, -2);
+      ctx.closePath();
+      ctx.fill();
+
+      // Golden Pallu border stripe
+      ctx.strokeStyle = colors.accent || '#facc15';
+      ctx.lineWidth = 2.4;
+      ctx.beginPath();
+      ctx.moveTo(2.2, -50);
+      ctx.lineTo(14.2, -2);
       ctx.stroke();
-      ctx.fillStyle = '#94a3b8';
-      ctx.beginPath();
-      ctx.arc(8, -23, 3.2, 0, Math.PI * 2);
-      ctx.fill();
-    }
-  } else if (outfit === 'police') {
-    // Police Uniform Epaulettes, Golden Badge, Placket & Belt
-    ctx.fillStyle = colors.accent || '#eab308';
-    ctx.fillRect(-15.5, -50, 7, 3);
-    ctx.fillRect(8.5, -50, 7, 3);
-    // Chest Star Badge & Name Tag
-    ctx.beginPath();
-    ctx.arc(8, -37, 3.2, 0, Math.PI * 2);
-    ctx.fill();
-    ctx.fillStyle = '#f8fafc';
-    ctx.fillRect(-11, -37, 7, 2.5);
-    // Leather Duty Belt
-    ctx.fillStyle = '#090d16';
-    ctx.fillRect(-14.6, -2.5, 29.2, 4.2);
-    ctx.fillStyle = '#facc15';
-    ctx.fillRect(-1.5, -2.5, 4.5, 4.2);
-  } else if (outfit === 'panjabi-pajama') {
-    // Traditional Long Embroidered Bangladeshi Panjabi / Sherwani (drapes over lap when seated)
-    ctx.fillStyle = torsoGrad;
-    ctx.beginPath();
-    if (isSeated) {
-      ctx.moveTo(-14.5, 0);
-      ctx.lineTo(14.5, 0);
-      ctx.lineTo(28.0, 4);
-      ctx.lineTo(26.0, 12.5);
-      ctx.lineTo(-12.5, 8.5);
-    } else {
-      ctx.moveTo(-14.5, 0);
-      ctx.lineTo(14.5, 0);
-      ctx.lineTo(16.5, 24);
-      ctx.lineTo(-16.5, 24);
-    }
-    ctx.closePath();
-    ctx.fill();
+    } else if (outfit === 'kameez') {
+      // Long Kameez skirt (drapes smoothly across lap when seated!) + embroidered neckline + draped Dupatta
+      drawLongHem(ctx, isSeated, torsoGrad, colors.top, colors.accent || '#fef08a', 26, 18);
 
-    // Embroidered Mandarin Collar & Chest Placket
-    ctx.strokeStyle = colors.accent || '#facc15';
-    ctx.lineWidth = 2.2;
-    ctx.beginPath();
-    ctx.moveTo(1.5, -49);
-    ctx.lineTo(1.5, -24);
-    ctx.stroke();
-    if (!isSeated) {
-      ctx.fillStyle = colors.accent || '#facc15';
-      ctx.fillRect(-16.5, 21.5, 33, 2.5);
-    }
-  } else if (outfit === 'uniform-boy') {
-    // School collar, tie & pocket badge
-    ctx.fillStyle = colors.accent || '#ef4444';
-    ctx.beginPath();
-    ctx.moveTo(1, -47);
-    ctx.lineTo(4, -25);
-    ctx.lineTo(1, -20);
-    ctx.lineTo(-2, -25);
-    ctx.closePath();
-    ctx.fill();
-    ctx.strokeStyle = '#cbd5e1';
-    ctx.lineWidth = 1.2;
-    ctx.strokeRect(5.5, -38, 6.5, 7);
-  } else if (outfit === 'lungi-fatua') {
-    // Buttoned Fatua placket + Woven Checkered Gamcha on shoulder
-    ctx.strokeStyle = shadeColor(colors.top, -28);
-    ctx.lineWidth = 1.4;
-    ctx.beginPath();
-    ctx.moveTo(2, -49);
-    ctx.lineTo(2, -26);
-    ctx.stroke();
-
-    if (charMeta?.accessory === 'gamcha') {
-      ctx.fillStyle = colors.accent || '#dc2626';
+      // Neckline embroidery & hem trim
+      ctx.strokeStyle = colors.accent || '#fef08a';
+      ctx.lineWidth = 1.8;
       ctx.beginPath();
-      ctx.roundRect(-14.5, -51, 8.5, 31, 2);
+      ctx.arc(1, -47, 7, 0.15, Math.PI - 0.15);
+      ctx.stroke();
+
+      // Draped Dupatta U-fold across chest
+      ctx.fillStyle = colors.accent || '#fef08a';
+      ctx.globalAlpha = 0.88;
+      ctx.beginPath();
+      ctx.moveTo(-13, -50);
+      ctx.quadraticCurveTo(1, -28, 13, -49);
+      ctx.lineTo(10, -49);
+      ctx.quadraticCurveTo(1, -35, -9, -50);
+      ctx.closePath();
       ctx.fill();
-      ctx.strokeStyle = '#ffffff';
+      ctx.globalAlpha = 1;
+    } else if (outfit === 'formal') {
+      // Crisp White Inner Dress Shirt V + Silk Tie + Suit Lapels + Belt
+      ctx.fillStyle = '#f8fafc';
+      ctx.beginPath();
+      ctx.moveTo(-6.5, -50);
+      ctx.lineTo(7.5, -50);
+      ctx.lineTo(1.5, -24);
+      ctx.closePath();
+      ctx.fill();
+
+      // Tie
+      ctx.fillStyle = colors.accent || '#06b6d4';
+      ctx.beginPath();
+      ctx.moveTo(1, -48);
+      ctx.lineTo(4, -27);
+      ctx.lineTo(1.2, -22);
+      ctx.lineTo(-1.6, -27);
+      ctx.closePath();
+      ctx.fill();
+
+      // Notched Jacket Lapels + front edge, buttons and pocket square
+      ctx.fillStyle = shadeColor(colors.top, -9);
+      ctx.strokeStyle = shadeColor(colors.top, -28);
       ctx.lineWidth = 0.9;
-      [-43, -35, -27].forEach((gy) => {
+      [-1, 1].forEach((d) => {
         ctx.beginPath();
-        ctx.moveTo(-14.5, gy);
-        ctx.lineTo(-6, gy);
+        ctx.moveTo(1 + d * 6.6, -52);
+        ctx.lineTo(1 + d * 11, -40);
+        ctx.lineTo(1 + d * 7.4, -38.4);
+        ctx.lineTo(1 + d * 8.6, -36);
+        ctx.lineTo(1, -20);
+        ctx.closePath();
+        ctx.fill();
         ctx.stroke();
       });
+      ctx.beginPath();
+      ctx.moveTo(1, -20);
+      ctx.lineTo(1.6, -2);
+      ctx.stroke();
+      ctx.fillStyle = shadeColor(colors.top, -34);
+      ctx.beginPath();
+      ctx.arc(3, -16, 1.1, 0, Math.PI * 2);
+      ctx.arc(3.2, -9, 1.1, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.fillStyle = '#f8fafc';
+      ctx.fillRect(-10.4, -33, 4.4, 1.8);
+
+      // Belt & Buckle
+      ctx.fillStyle = '#0f172a';
+      ctx.fillRect(-14.4, -2, 28.8, 3.6);
+      ctx.fillStyle = '#eab308';
+      ctx.fillRect(-1, -2, 4, 3.6);
+    } else if (outfit === 'doctor-coat') {
+      // Inner scrub/shirt color V-panel + Long White Medical Lab Coat + Stethoscope!
+      ctx.fillStyle = colors.accent || '#0284c7';
+      ctx.beginPath();
+      ctx.moveTo(-7, -50);
+      ctx.lineTo(8, -50);
+      ctx.lineTo(1, -18);
+      ctx.closePath();
+      ctx.fill();
+
+      // Long Coat Lower Skirt (curves naturally over lap when seated)
+      drawLongHem(ctx, isSeated, torsoGrad, colors.top, null, 23, 17);
+
+      // Coat center opening & red cross pocket badge
+      ctx.strokeStyle = '#cbd5e1';
+      ctx.lineWidth = 1.3;
+      ctx.beginPath();
+      ctx.moveTo(1, -20);
+      ctx.lineTo(1, isSeated ? 8 : 22);
+      ctx.stroke();
+
+      ctx.fillStyle = '#ef4444';
+      ctx.fillRect(6, -37, 6, 2);
+      ctx.fillRect(8, -39, 2, 6);
+
+      // Stethoscope draped around neck
+      if (charMeta?.accessory === 'stethoscope') {
+        ctx.strokeStyle = '#334155';
+        ctx.lineWidth = 2.2;
+        ctx.beginPath();
+        ctx.moveTo(-8, -50);
+        ctx.quadraticCurveTo(-11, -32, -7, -25);
+        ctx.moveTo(8, -50);
+        ctx.quadraticCurveTo(11, -32, 8, -24);
+        ctx.stroke();
+        ctx.fillStyle = '#94a3b8';
+        ctx.beginPath();
+        ctx.arc(8, -23, 3.2, 0, Math.PI * 2);
+        ctx.fill();
+      }
+    } else if (outfit === 'police') {
+      // Police Uniform Epaulettes, Golden Badge, Placket & Belt
+      ctx.fillStyle = colors.accent || '#eab308';
+      ctx.fillRect(-15.5, -50, 7, 3);
+      ctx.fillRect(8.5, -50, 7, 3);
+      // Chest Star Badge & Name Tag
+      ctx.beginPath();
+      ctx.arc(8, -37, 3.2, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.fillStyle = '#f8fafc';
+      ctx.fillRect(-11, -37, 7, 2.5);
+      // Leather Duty Belt
+      ctx.fillStyle = '#090d16';
+      ctx.fillRect(-14.6, -2.5, 29.2, 4.2);
+      ctx.fillStyle = '#facc15';
+      ctx.fillRect(-1.5, -2.5, 4.5, 4.2);
+    } else if (outfit === 'panjabi-pajama') {
+      // Traditional Long Embroidered Bangladeshi Panjabi / Sherwani (drapes over lap when seated)
+      drawLongHem(ctx, isSeated, torsoGrad, colors.top, colors.accent || '#facc15', 25, 17);
+
+      // Embroidered Mandarin Collar & Chest Placket
+      ctx.strokeStyle = colors.accent || '#facc15';
+      ctx.lineWidth = 2.2;
+      ctx.beginPath();
+      ctx.moveTo(1.5, -49);
+      ctx.lineTo(1.5, -24);
+      ctx.stroke();
+    } else if (outfit === 'uniform-boy') {
+      // School collar, tie & pocket badge
+      ctx.fillStyle = colors.accent || '#ef4444';
+      ctx.beginPath();
+      ctx.moveTo(1, -47);
+      ctx.lineTo(4, -25);
+      ctx.lineTo(1, -20);
+      ctx.lineTo(-2, -25);
+      ctx.closePath();
+      ctx.fill();
+      ctx.strokeStyle = '#cbd5e1';
+      ctx.lineWidth = 1.2;
+      ctx.strokeRect(5.5, -38, 6.5, 7);
+    } else if (outfit === 'lungi-fatua') {
+      // Buttoned Fatua placket + Woven Checkered Gamcha on shoulder
+      ctx.strokeStyle = shadeColor(colors.top, -28);
+      ctx.lineWidth = 1.4;
+      ctx.beginPath();
+      ctx.moveTo(2, -49);
+      ctx.lineTo(2, -26);
+      ctx.stroke();
+
+      if (charMeta?.accessory === 'gamcha') {
+        ctx.fillStyle = colors.accent || '#dc2626';
+        ctx.beginPath();
+        ctx.roundRect(-14.5, -51, 8.5, 31, 2);
+        ctx.fill();
+        ctx.strokeStyle = '#ffffff';
+        ctx.lineWidth = 0.9;
+        [-43, -35, -27].forEach((gy) => {
+          ctx.beginPath();
+          ctx.moveTo(-14.5, gy);
+          ctx.lineTo(-6, gy);
+          ctx.stroke();
+        });
+      }
+    } else {
+      // Casual shirt placket, buttons & chest pocket
+      ctx.strokeStyle = shadeColor(colors.top, -24);
+      ctx.lineWidth = 0.9;
+      ctx.beginPath();
+      ctx.moveTo(1.4, -47);
+      ctx.lineTo(1.8, 2);
+      if (!isFemale) ctx.rect(-10.6, -38, 7, 7.4);
+      ctx.stroke();
+      ctx.fillStyle = shadeColor(colors.top, 26);
+      ctx.beginPath();
+      [-40, -30, -20, -10].forEach((by) => {
+        ctx.moveTo(4.4, by);
+        ctx.arc(3.5, by, 0.9, 0, Math.PI * 2);
+      });
+      ctx.fill();
     }
-  } else {
-    // Casual Crew/Collar Ribbing & Subtle Center Seam
-    ctx.strokeStyle = shadeColor(colors.top, -25);
-    ctx.lineWidth = 2;
-    ctx.beginPath();
-    ctx.arc(1, -49, 7, 0.1, Math.PI - 0.1);
-    ctx.stroke();
-  }
+
+    ctx.restore(); // end torso detail clip
+    finishTorso(
+      ctx,
+      isFemale,
+      outfit === 'saree' ? colors.bottom : colors.top,
+      outfit === 'kameez' || outfit === 'doctor-coat' || outfit === 'panjabi-pajama' || outfit === 'uniform-girl'
+    );
+  });
 
   // 6. Neck & Lifelike Sculpted Head (OR Imported Custom Head Cutout!)
   ctx.save();
@@ -2176,108 +1578,141 @@ export function renderCharacter(ctx, actor, charMeta, evalState, globalTime, opt
     drawBackHairLayer(ctx, charMeta, colors, globalTime);
     ctx.restore();
 
-    // Neck with realistic under-chin shadow
-    const neckW = isFemale ? 8.6 : 10.6;
-    ctx.fillStyle = skinBase;
-    ctx.beginPath();
-    ctx.roundRect(-neckW / 2, -9, neckW, 13, 3);
-    ctx.fill();
-    ctx.fillStyle = skinShadow;
-    ctx.beginPath();
-    ctx.ellipse(1, -6, neckW * 0.48, 3.2, 0, 0, Math.PI);
-    ctx.fill();
+    drawNeckAndCollar(ctx, outfit, colors, skinBase, skinShadow, isFemale);
 
     // Move to Head Center
     ctx.translate(0, -24);
 
-    // Sculpted Ear with inner helix shadow
-    ctx.fillStyle = skinBase;
-    ctx.strokeStyle = skinShadow;
-    ctx.lineWidth = 1;
-    ctx.beginPath();
-    ctx.ellipse(-15.5, 1, 4.2, 6.2, -0.12, 0, Math.PI * 2);
-    ctx.fill();
-    ctx.stroke();
-    ctx.beginPath();
-    ctx.arc(-15.2, 1, 2.0, -1.2, 1.4);
-    ctx.stroke();
-
-    // Anatomically Sculpted 3/4 Human Face Silhouette + Dynamic Jaw Drop on Vowels!
-    const jawDrop =
-      viseme === 'ah'
-        ? 2.8
-        : viseme === 'oh'
-        ? 2.2
-        : viseme === 'ee'
-        ? 1.1
-        : viseme === 'slight'
-        ? 0.9
-        : 0;
-
-    const faceGrad = ctx.createRadialGradient(4, -5, 3, 0, 0, 23);
-    faceGrad.addColorStop(0, shadeColor(skinBase, 9));
-    faceGrad.addColorStop(0.75, skinBase);
-    faceGrad.addColorStop(1, skinShadow);
-
-    ctx.fillStyle = faceGrad;
-    ctx.strokeStyle = shadeColor(skinShadow, -10);
-    ctx.lineWidth = 0.85;
-    ctx.beginPath();
-    ctx.moveTo(-16.5, -4);
-    // Forehead & cranium
-    ctx.bezierCurveTo(-18, -24, 15, -25, 16.8, -6);
-    // 3/4 Cheekbone & soft jaw taper (moves naturally with speech!)
-    if (isFemale) {
-      ctx.bezierCurveTo(18.2, 4, 14.5, 16.5 + jawDrop * 0.8, 4.5, 19.2 + jawDrop);
-      ctx.bezierCurveTo(-6.5, 19.5 + jawDrop * 0.7, -15.5, 11, -16.5, -4);
-    } else {
-      ctx.bezierCurveTo(18.5, 5, 15.8, 17.5 + jawDrop * 0.8, 5.2, 19.8 + jawDrop);
-      ctx.bezierCurveTo(-6.8, 20.0 + jawDrop * 0.7, -16.0, 12, -16.5, -4);
-    }
-    ctx.closePath();
-    ctx.fill();
-    ctx.stroke();
-
-    // Soft Warm Cheek Blush / Contour
-    ctx.fillStyle = isFemale ? 'rgba(244, 63, 94, 0.14)' : 'rgba(180, 83, 9, 0.08)';
-    ctx.beginPath();
-    ctx.ellipse(-2.5, 4.5, 4.6, 2.6, 0, 0, Math.PI * 2);
-    ctx.ellipse(14.2, 4.2, 3.0, 2.2, 0, 0, Math.PI * 2);
-    ctx.fill();
-
-    // Sculpted 3/4 Nose Bridge & Tip
-    ctx.strokeStyle = shadeColor(skinShadow, -14);
-    ctx.lineWidth = 1.35;
-    ctx.lineCap = 'round';
-    ctx.beginPath();
-    ctx.moveTo(8.8, -3.5);
-    ctx.quadraticCurveTo(11.6, 2.2, 11.4, 4.4);
-    ctx.quadraticCurveTo(10.0, 5.8, 7.6, 5.2);
-    ctx.stroke();
-
-    // Realistic Almond Eyes + Glossy Catchlights + Eyebrows (Glowing Spectral Eyes for Ghost!)
     const isBlinking = action === 'sleep' || (globalTime * 10) % 39 < 1.3;
-    if (isGhost) {
+    const headKey = `head|${charMeta?.id}|${charMeta?.hairStyle}|${charMeta?.accessory}|${partColors}|${viseme}|${expression}|${isBlinking}`;
+    drawCachedPart(ctx, headKey, [-27, -38, 56, 74], (ctx) => {
+      // Sculpted Ear with inner helix shadow
+      ctx.fillStyle = skinBase;
+      ctx.strokeStyle = skinShadow;
+      ctx.lineWidth = 1;
+      ctx.beginPath();
+      ctx.ellipse(-15.5, 1, 4.2, 6.2, -0.12, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+      ctx.beginPath();
+      ctx.arc(-15.2, 1, 2.0, -1.2, 1.4);
+      ctx.stroke();
+
+      // Anatomically Sculpted 3/4 Human Face Silhouette + Dynamic Jaw Drop on Vowels!
+      const jawDrop =
+        viseme === 'ah'
+          ? 2.8
+          : viseme === 'oh'
+          ? 2.2
+          : viseme === 'ee'
+          ? 1.1
+          : viseme === 'slight'
+          ? 0.9
+          : 0;
+
+      const faceGrad = ctx.createRadialGradient(4, -5, 3, 0, 0, 23);
+      faceGrad.addColorStop(0, shadeColor(skinBase, 9));
+      faceGrad.addColorStop(0.75, skinBase);
+      faceGrad.addColorStop(1, skinShadow);
+
+      ctx.fillStyle = faceGrad;
+      ctx.strokeStyle = shadeColor(skinShadow, -10);
+      ctx.lineWidth = 0.9;
+      ctx.beginPath();
+      ctx.moveTo(-16.5, -4);
+      // Forehead & cranium
+      ctx.bezierCurveTo(-18, -24, 15, -25, 16.8, -6);
+      // 3/4 Cheekbone & soft jaw taper (moves naturally with speech!)
+      if (isFemale) {
+        ctx.bezierCurveTo(18.2, 4, 14.5, 16.5 + jawDrop * 0.8, 4.5, 19.2 + jawDrop);
+        ctx.bezierCurveTo(-6.5, 19.5 + jawDrop * 0.7, -15.5, 11, -16.5, -4);
+      } else {
+        ctx.bezierCurveTo(18.5, 5, 15.8, 17.5 + jawDrop * 0.8, 5.2, 19.8 + jawDrop);
+        ctx.bezierCurveTo(-6.8, 20.0 + jawDrop * 0.7, -16.0, 12, -16.5, -4);
+      }
+      ctx.closePath();
+      ctx.fill();
+      ctx.stroke();
+
+      // Soft shade along the back of the cheek and jaw
+      ctx.fillStyle = skinShadow;
+      ctx.globalAlpha *= 0.42;
+      ctx.beginPath();
+      ctx.moveTo(-16.2, -6);
+      ctx.bezierCurveTo(-15.6, 11, -6.6, 19.4 + jawDrop * 0.7, 4.8, 19.2 + jawDrop);
+      ctx.bezierCurveTo(-4, 16.5 + jawDrop * 0.7, -10.4, 9, -11.6, -6);
+      ctx.fill();
+      ctx.globalAlpha /= 0.42;
+
+      // Soft Warm Cheek Blush
+      ctx.fillStyle = isFemale ? 'rgba(236, 72, 98, 0.2)' : 'rgba(200, 80, 40, 0.13)';
+      ctx.beginPath();
+      ctx.ellipse(-2.5, 4.5, 4.6, 2.6, 0, 0, Math.PI * 2);
+      ctx.ellipse(14.2, 4.2, 3.0, 2.2, 0, 0, Math.PI * 2);
+      ctx.fill();
+
+      // Sculpted 3/4 Nose Bridge & Tip
+      ctx.strokeStyle = shadeColor(skinShadow, -14);
+      ctx.lineWidth = isFemale ? 1 : 1.2;
+      ctx.lineCap = 'round';
+      ctx.beginPath();
+      ctx.moveTo(9.8, 1);
+      ctx.quadraticCurveTo(12, 3.6, 11, 5);
+      ctx.quadraticCurveTo(9.6, 6, 7.4, 5.1);
+      ctx.stroke();
+      ctx.strokeStyle = 'rgba(255, 255, 255, 0.4)';
+      ctx.lineWidth = 1.2;
+      ctx.beginPath();
+      ctx.moveTo(8.9, -1.4);
+      ctx.lineTo(9.5, 2.6);
+      ctx.stroke();
+
+      // Realistic Almond Eyes + Glossy Catchlights + Eyebrows (Glowing Spectral Eyes for Ghost!)
+      if (isGhost) {
+        ctx.save();
+        [
+          { x: 2.2, y: -2.2, rx: 3.8, ry: 2.9 },
+          { x: 13.6, y: -2.2, rx: 3.5, ry: 2.8 },
+        ].forEach((ep) => {
+          ctx.fillStyle = '#090d16';
+          ctx.beginPath();
+          ctx.ellipse(ep.x, ep.y, ep.rx + 1.2, ep.ry + 1.1, 0, 0, Math.PI * 2);
+          ctx.fill();
+          ctx.fillStyle = colors.accent || '#22d3ee';
+          ctx.shadowColor = colors.accent || '#22d3ee';
+          ctx.shadowBlur = 10;
+          ctx.beginPath();
+          ctx.ellipse(ep.x + 0.3, ep.y, ep.rx * 0.72, ep.ry * 0.72, 0, 0, Math.PI * 2);
+          ctx.fill();
+        });
+        ctx.restore();
+      } else {
+        drawRealisticEyes(ctx, isBlinking, expression, isFemale, colors.hair, skinShadow);
+      }
+
+      // Realistic Lip-Sync Mouth (shifts slightly with jawDrop!)
       ctx.save();
-      [
-        { x: 2.2, y: -2.2, rx: 3.8, ry: 2.9 },
-        { x: 13.6, y: -2.2, rx: 3.5, ry: 2.8 },
-      ].forEach((ep) => {
-        ctx.fillStyle = '#090d16';
-        ctx.beginPath();
-        ctx.ellipse(ep.x, ep.y, ep.rx + 1.2, ep.ry + 1.1, 0, 0, Math.PI * 2);
-        ctx.fill();
-        ctx.fillStyle = colors.accent || '#22d3ee';
-        ctx.shadowColor = colors.accent || '#22d3ee';
-        ctx.shadowBlur = 10;
-        ctx.beginPath();
-        ctx.ellipse(ep.x + 0.3, ep.y, ep.rx * 0.72, ep.ry * 0.72, 0, 0, Math.PI * 2);
-        ctx.fill();
-      });
+      ctx.translate(0, jawDrop * 0.45);
+      drawRealisticMouthViseme(ctx, viseme, expression, isFemale);
       ctx.restore();
-    } else {
-      drawRealisticEyes(ctx, isBlinking, expression, isFemale, colors.hair);
-    }
+
+      // Elder subtle smile lines for Karim Chacha / Rahima Dadi / Abdul Dada
+      if (
+        charMeta?.id === 'karim-chacha' ||
+        charMeta?.id === 'dadi' ||
+        charMeta?.id === 'abdul-dada'
+      ) {
+        ctx.strokeStyle = 'rgba(120, 53, 15, 0.28)';
+        ctx.lineWidth = 0.9;
+        ctx.beginPath();
+        ctx.moveTo(-1, 6);
+        ctx.quadraticCurveTo(-3, 10, -2, 14);
+        ctx.stroke();
+      }
+
+      // Front Hair Strands, Beard, Cap, Bindi, Earrings & Glasses
+      drawFrontHairAndAccessories(ctx, charMeta, colors);
+    });
 
     // Falling Teardrops when Crying!
     if (action === 'cry') {
@@ -2288,29 +1723,6 @@ export function renderCharacter(ctx, actor, charMeta, evalState, globalTime, opt
       ctx.arc(14.0, 2 + ((tearY + 7) % 14), 1.6, 0, Math.PI * 2);
       ctx.fill();
     }
-
-    // Realistic Lip-Sync Mouth (shifts slightly with jawDrop!)
-    ctx.save();
-    ctx.translate(0, jawDrop * 0.45);
-    drawRealisticMouthViseme(ctx, viseme, expression, isFemale);
-    ctx.restore();
-
-    // Elder subtle smile lines for Karim Chacha / Rahima Dadi / Abdul Dada
-    if (
-      charMeta?.id === 'karim-chacha' ||
-      charMeta?.id === 'dadi' ||
-      charMeta?.id === 'abdul-dada'
-    ) {
-      ctx.strokeStyle = 'rgba(120, 53, 15, 0.28)';
-      ctx.lineWidth = 0.9;
-      ctx.beginPath();
-      ctx.moveTo(-1, 6);
-      ctx.quadraticCurveTo(-3, 10, -2, 14);
-      ctx.stroke();
-    }
-
-    // Front Hair Strands, Beard, Cap, Bindi, Earrings & Glasses
-    drawFrontHairAndAccessories(ctx, charMeta, colors);
 
     // Expressive Head Floating FX for Sleep (Zzz), Think (?), Shocked (!)
     if (action === 'sleep') {

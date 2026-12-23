@@ -1,5 +1,42 @@
 // Richly Detailed Multi-Layer 2D Animated Scene, Weather & Foreground Depth Engine (18 Scenes)
 
+import {
+  paintSky,
+  paintClouds,
+  paintBackdrop,
+  paintRoundTree,
+  paintPalmTree,
+  paintBananaTree,
+  paintCanopy,
+  paintPlant,
+  paintGround,
+  paintWall,
+  paintWindow,
+  shadeBuilding,
+  paintRipples,
+  paintGrade,
+  paintSofa,
+  paintRoyalSofa,
+  paintRug,
+  paintBed,
+  paintDesk,
+  paintCabinets,
+} from './sceneArt.js';
+
+const INDOOR_SCENES = new Set([
+  'living-room',
+  'classroom',
+  'hospital',
+  'office',
+  'restaurant',
+  'wedding-stage',
+  'bedroom',
+  'kitchen',
+  'courtroom',
+  'tv-studio',
+  'airport',
+]);
+
 const STAGE_WIDTH = 960;
 const STAGE_HEIGHT = 540;
 
@@ -19,70 +56,11 @@ export const DEFAULT_SCENE_SETTINGS = {
 };
 
 function drawSky(ctx, palette, timeOfDay, t) {
-  const colors = palette?.[timeOfDay] || palette?.day || ['#6ec6ff', '#bfe9ff'];
-  const grad = ctx.createLinearGradient(0, 0, 0, STAGE_HEIGHT * 0.72);
-  grad.addColorStop(0, colors[0]);
-  grad.addColorStop(1, colors[1]);
-  ctx.fillStyle = grad;
-  ctx.fillRect(0, 0, STAGE_WIDTH, STAGE_HEIGHT);
-
-  if (timeOfDay === 'night') {
-    ctx.save();
-    ctx.fillStyle = '#fef9c3';
-    ctx.shadowColor = '#fef08a';
-    ctx.shadowBlur = 28;
-    ctx.beginPath();
-    ctx.arc(810, 88, 28, 0, Math.PI * 2);
-    ctx.fill();
-    ctx.restore();
-
-    const stars = [
-      [85, 48], [160, 128], [230, 92], [310, 42], [395, 76], [510, 82],
-      [590, 38], [660, 52], [730, 115], [890, 65], [920, 120],
-    ];
-    stars.forEach(([sx, sy], idx) => {
-      const alpha = 0.35 + 0.6 * Math.abs(Math.sin(t * 2.1 + idx * 1.3));
-      ctx.fillStyle = `rgba(255,255,255,${alpha.toFixed(2)})`;
-      ctx.beginPath();
-      ctx.arc(sx, sy, (idx % 2) + 1.3, 0, Math.PI * 2);
-      ctx.fill();
-    });
-  } else {
-    const sunY = timeOfDay === 'sunset' ? 175 : 88;
-    const sunColor = timeOfDay === 'sunset' ? '#fb923c' : '#fde047';
-    ctx.save();
-    ctx.fillStyle = sunColor;
-    ctx.shadowColor = sunColor;
-    ctx.shadowBlur = 38;
-    ctx.beginPath();
-    ctx.arc(790, sunY, 36, 0, Math.PI * 2);
-    ctx.fill();
-    ctx.restore();
-  }
+  paintSky(ctx, palette, timeOfDay, t);
 }
 
 function drawClouds(ctx, timeOfDay, t, speedMult = 1) {
-  const alpha = timeOfDay === 'night' ? 0.14 : 0.84;
-  ctx.fillStyle =
-    timeOfDay === 'sunset' ? `rgba(255,228,214,${alpha})` : `rgba(255,255,255,${alpha})`;
-  const clouds = [
-    { base: 110, y: 74, s: 1.05, speed: 12 },
-    { base: 450, y: 108, s: 0.82, speed: 8.5 },
-    { base: 760, y: 66, s: 0.94, speed: 14 },
-  ];
-  clouds.forEach((c) => {
-    const x = ((c.base + t * c.speed * speedMult) % (STAGE_WIDTH + 240)) - 120;
-    ctx.save();
-    ctx.translate(x, c.y);
-    ctx.scale(c.s, c.s);
-    ctx.beginPath();
-    ctx.arc(0, 0, 24, 0, Math.PI * 2);
-    ctx.arc(25, -9, 31, 0, Math.PI * 2);
-    ctx.arc(55, 0, 22, 0, Math.PI * 2);
-    ctx.arc(28, 6, 24, 0, Math.PI * 2);
-    ctx.fill();
-    ctx.restore();
-  });
+  paintClouds(ctx, timeOfDay, t, speedMult);
 }
 
 function drawBirds(ctx, timeOfDay, t, enabled = true) {
@@ -168,105 +146,15 @@ function drawWoodenSignpost(ctx, x, y, text) {
 }
 
 function drawPalmTree(ctx, x, y, scale, t, flip = 1) {
-  const sway = Math.sin(t * 1.8 + x * 0.02) * 6;
-  ctx.save();
-  ctx.translate(x, y);
-  ctx.scale(scale * flip, scale);
-
-  // Curved ringed trunk
-  ctx.strokeStyle = '#78350f';
-  ctx.lineWidth = 14;
-  ctx.lineCap = 'round';
-  ctx.beginPath();
-  ctx.moveTo(0, 0);
-  ctx.quadraticCurveTo(18, -85, 24 + sway * 0.4, -170);
-  ctx.stroke();
-
-  ctx.translate(24 + sway * 0.4, -170);
-  // Coconuts cluster
-  ctx.fillStyle = '#a16207';
-  ctx.beginPath();
-  ctx.arc(-5, 6, 5.5, 0, Math.PI * 2);
-  ctx.arc(4, 7, 5.5, 0, Math.PI * 2);
-  ctx.arc(0, 12, 5, 0, Math.PI * 2);
-  ctx.fill();
-
-  const angles = [-2.5, -1.8, -1.0, -0.3, 0.35, 1.05, 1.65];
-  angles.forEach((ang, idx) => {
-    ctx.save();
-    ctx.rotate(ang + sway * 0.012);
-    ctx.fillStyle = idx % 2 === 0 ? '#15803d' : '#16a34a';
-    ctx.beginPath();
-    ctx.moveTo(0, 0);
-    ctx.quadraticCurveTo(38, -19, 78, 9);
-    ctx.quadraticCurveTo(36, 4, 0, 0);
-    ctx.fill();
-    ctx.restore();
-  });
-  ctx.restore();
+  paintPalmTree(ctx, x, y, scale, t, flip);
 }
 
 function drawBananaTree(ctx, x, y, scale, t) {
-  const sway = Math.sin(t * 2.1 + x) * 4;
-  ctx.save();
-  ctx.translate(x, y);
-  ctx.scale(scale, scale);
-  ctx.fillStyle = '#4d7c0f';
-  ctx.fillRect(-6, -68, 12, 68);
-  const leaves = [
-    [-1.9, '#65a30d'],
-    [-1.2, '#84cc16'],
-    [-0.4, '#4d7c0f'],
-    [0.3, '#65a30d'],
-  ];
-  ctx.translate(0, -68);
-  leaves.forEach(([ang, col]) => {
-    ctx.save();
-    ctx.rotate(ang + sway * 0.015);
-    ctx.fillStyle = col;
-    ctx.beginPath();
-    ctx.ellipse(34, 0, 36, 11, 0, 0, Math.PI * 2);
-    ctx.fill();
-    ctx.restore();
-  });
-  ctx.restore();
+  paintBananaTree(ctx, x, y, scale, t);
 }
 
 function drawRoundTree(ctx, x, y, scale, t) {
-  const sway = Math.sin(t * 1.5 + x) * 3;
-  ctx.save();
-  ctx.translate(x, y);
-  ctx.scale(scale, scale);
-  ctx.fillStyle = '#713f12';
-  ctx.fillRect(-10, -82, 20, 82);
-  // Branches
-  ctx.strokeStyle = '#713f12';
-  ctx.lineWidth = 6;
-  ctx.beginPath();
-  ctx.moveTo(0, -56);
-  ctx.lineTo(-18, -76);
-  ctx.moveTo(0, -60);
-  ctx.lineTo(18, -78);
-  ctx.stroke();
-
-  ctx.fillStyle = '#14532d';
-  ctx.beginPath();
-  ctx.arc(-24 + sway, -95, 34, 0, Math.PI * 2);
-  ctx.arc(24 + sway, -92, 33, 0, Math.PI * 2);
-  ctx.arc(sway, -122, 41, 0, Math.PI * 2);
-  ctx.fill();
-
-  ctx.fillStyle = '#16a34a';
-  ctx.beginPath();
-  ctx.arc(-10 + sway, -108, 30, 0, Math.PI * 2);
-  ctx.arc(14 + sway, -102, 26, 0, Math.PI * 2);
-  ctx.fill();
-
-  ctx.fillStyle = '#22c55e';
-  ctx.beginPath();
-  ctx.arc(-4 + sway, -120, 22, 0, Math.PI * 2);
-  ctx.fill();
-  ctx.restore();
+  paintRoundTree(ctx, x, y, scale, t);
 }
 
 // ---------------------------------------------------------------------------
@@ -1138,18 +1026,11 @@ function renderVillage(ctx, scene, timeOfDay, t, cfg) {
   drawClouds(ctx, timeOfDay, t, cfg.cloudSpeed);
   drawBirds(ctx, timeOfDay, t, cfg.showWildlife);
 
-  // Distant green horizon hills
-  ctx.fillStyle = '#4ade80';
-  ctx.beginPath();
-  ctx.moveTo(0, 330);
-  ctx.quadraticCurveTo(240, 272, 490, 318);
-  ctx.quadraticCurveTo(740, 355, 960, 292);
-  ctx.lineTo(960, 540);
-  ctx.lineTo(0, 540);
-  ctx.fill();
+  paintBackdrop(ctx, 337, timeOfDay);
 
-  ctx.fillStyle = '#22c55e';
+  ctx.fillStyle = '#4fae57';
   ctx.fillRect(0, 335, STAGE_WIDTH, 205);
+  paintGround(ctx, 335, 'grass', timeOfDay);
 
   if (cfg.extraDetails) {
     // Woven Bamboo Fence (Basher Bera) along compound
@@ -1174,6 +1055,9 @@ function renderVillage(ctx, scene, timeOfDay, t, cfg) {
   // Mud wall texture band
   ctx.fillStyle = '#c29265';
   ctx.fillRect(0, -32, 178, 18);
+  shadeBuilding(ctx, 0, -96, 178, 96, timeOfDay === 'night');
+  ctx.fillStyle = 'rgba(40, 18, 6, 0.35)';
+  ctx.fillRect(0, -96, 178, 13);
   // Porch base (Pirha)
   ctx.fillStyle = '#92400e';
   ctx.fillRect(-12, -14, 202, 16);
@@ -1211,6 +1095,16 @@ function renderVillage(ctx, scene, timeOfDay, t, cfg) {
     ctx.stroke();
   }
 
+  // Sunlit and shaded roof planes
+  ctx.fillStyle = 'rgba(40, 6, 6, 0.28)';
+  ctx.beginPath();
+  ctx.moveTo(-24, -93);
+  ctx.lineTo(89, -150);
+  ctx.lineTo(78, -93);
+  ctx.fill();
+  ctx.fillStyle = 'rgba(30, 8, 4, 0.5)';
+  ctx.fillRect(-24, -95, 226, 4);
+
   // Clay Water Pitcher (Kolshi) on Porch
   if (cfg.extraDetails) {
     ctx.fillStyle = '#b45309';
@@ -1224,7 +1118,11 @@ function renderVillage(ctx, scene, timeOfDay, t, cfg) {
   // Haystack (Khorer Gaja)
   ctx.save();
   ctx.translate(432, 364);
-  ctx.fillStyle = '#eab308';
+  const hay = ctx.createLinearGradient(-42, 0, 42, 0);
+  hay.addColorStop(0, '#9a6a14');
+  hay.addColorStop(0.65, '#e0ad35');
+  hay.addColorStop(1, '#f5d06a');
+  ctx.fillStyle = hay;
   ctx.beginPath();
   ctx.moveTo(-42, 0);
   ctx.quadraticCurveTo(-38, -75, 0, -94);
@@ -1267,6 +1165,11 @@ function renderVillage(ctx, scene, timeOfDay, t, cfg) {
   ctx.closePath();
   ctx.fill();
 
+  ctx.save();
+  ctx.clip();
+  paintGround(ctx, 384, 'dirt', timeOfDay, 502);
+  ctx.restore();
+
   ctx.strokeStyle = 'rgba(146, 64, 14, 0.18)';
   ctx.lineWidth = 3;
   ctx.beginPath();
@@ -1288,8 +1191,6 @@ function renderVillage(ctx, scene, timeOfDay, t, cfg) {
     drawWoodenSignpost(ctx, 535, 402, cfg.customSignText);
   }
 
-  ctx.fillStyle = '#15803d';
-  ctx.fillRect(0, 492, STAGE_WIDTH, 50);
   drawButterflies(ctx, t, cfg.showWildlife && timeOfDay !== 'night');
 }
 
@@ -1298,15 +1199,7 @@ function renderRiver(ctx, scene, timeOfDay, t, cfg) {
   drawClouds(ctx, timeOfDay, t, cfg.cloudSpeed);
   drawBirds(ctx, timeOfDay, t, cfg.showWildlife);
 
-  // Distant village bank silhouette
-  ctx.fillStyle = timeOfDay === 'night' ? '#1e293b' : '#34d399';
-  ctx.beginPath();
-  ctx.moveTo(0, 225);
-  ctx.quadraticCurveTo(220, 198, 480, 220);
-  ctx.quadraticCurveTo(750, 200, 960, 224);
-  ctx.lineTo(960, 245);
-  ctx.lineTo(0, 245);
-  ctx.fill();
+  paintBackdrop(ctx, 240, timeOfDay);
 
   // River water
   const waterGrad = ctx.createLinearGradient(0, 230, 0, 395);
@@ -1323,6 +1216,7 @@ function renderRiver(ctx, scene, timeOfDay, t, cfg) {
   }
   ctx.fillStyle = waterGrad;
   ctx.fillRect(0, 232, STAGE_WIDTH, 165);
+  paintRipples(ctx, 232, 165, timeOfDay, t);
 
   // Sun/Moon shimmering reflection column on water
   ctx.fillStyle =
@@ -1415,6 +1309,7 @@ function renderRiver(ctx, scene, timeOfDay, t, cfg) {
 
   ctx.fillStyle = '#22c55e';
   ctx.fillRect(0, 405, STAGE_WIDTH, 135);
+  paintGround(ctx, 405, 'grass', timeOfDay);
 
   // Swaying White Kashful reeds
   [65, 92, 118, 795, 830, 865, 902].forEach((kx, idx) => {
@@ -1458,16 +1353,17 @@ function renderTown(ctx, scene, timeOfDay, t, cfg) {
 
   // Main street buildings with balconies & striped shop awnings
   const buildings = [
-    { x: 50, w: 158, h: 215, color: '#f97316', label: 'BOI GHOR' },
-    { x: 232, w: 178, h: 248, color: '#0284c7', label: cfg.customSignText || 'CITY MART' },
-    { x: 438, w: 162, h: 195, color: '#10b981', label: 'CAFE METRO' },
-    { x: 630, w: 192, h: 238, color: '#8b5cf6', label: 'TECH PLAZA' },
+    { x: 50, w: 158, h: 215, color: '#d9825a', label: 'BOI GHOR' },
+    { x: 232, w: 178, h: 248, color: '#5b8fb0', label: cfg.customSignText || 'CITY MART' },
+    { x: 438, w: 162, h: 195, color: '#7fae93', label: 'CAFE METRO' },
+    { x: 630, w: 192, h: 238, color: '#9a86b8', label: 'TECH PLAZA' },
   ];
 
   buildings.forEach((b) => {
     const topY = 365 - b.h;
     ctx.fillStyle = b.color;
     ctx.fillRect(b.x, topY, b.w, b.h);
+    shadeBuilding(ctx, b.x, topY, b.w, b.h, timeOfDay === 'night');
     // Roof cornice
     ctx.fillStyle = 'rgba(15,23,42,0.28)';
     ctx.fillRect(b.x - 4, topY, b.w + 8, 8);
@@ -1476,6 +1372,8 @@ function renderTown(ctx, scene, timeOfDay, t, cfg) {
       for (let wx = b.x + 18; wx < b.x + b.w - 30; wx += 42) {
         ctx.fillStyle = timeOfDay === 'night' ? '#fef08a' : '#e0f2fe';
         ctx.fillRect(wx, wy, 24, 26);
+        ctx.fillStyle = 'rgba(15,23,42,0.4)';
+        ctx.fillRect(wx, wy, 24, 5);
         // Balcony bar
         ctx.fillStyle = 'rgba(15,23,42,0.35)';
         ctx.fillRect(wx - 2, wy + 22, 28, 4);
@@ -1513,6 +1411,7 @@ function renderTown(ctx, scene, timeOfDay, t, cfg) {
   // Sidewalk with curb tiles
   ctx.fillStyle = '#cbd5e1';
   ctx.fillRect(0, 365, STAGE_WIDTH, 38);
+  paintGround(ctx, 365, 'concrete', timeOfDay, 403);
   ctx.fillStyle = '#94a3b8';
   for (let cx = 0; cx < STAGE_WIDTH; cx += 48) {
     ctx.fillRect(cx, 397, 24, 6);
@@ -1547,6 +1446,7 @@ function renderTown(ctx, scene, timeOfDay, t, cfg) {
   // Asphalt Road + Zebra Crossing
   ctx.fillStyle = '#334155';
   ctx.fillRect(0, 403, STAGE_WIDTH, 137);
+  paintGround(ctx, 403, 'road', timeOfDay);
 
   ctx.fillStyle = 'rgba(248, 250, 252, 0.85)';
   for (let rx = 30; rx < STAGE_WIDTH; rx += 95) {
@@ -1581,16 +1481,18 @@ function renderTown(ctx, scene, timeOfDay, t, cfg) {
 
 function renderLivingRoom(ctx, scene, timeOfDay, t, cfg) {
   const wallColor =
-    timeOfDay === 'night' ? '#312e81' : timeOfDay === 'sunset' ? '#ffedd5' : '#fef9c3';
+    timeOfDay === 'night' ? '#312e81' : timeOfDay === 'sunset' ? '#ffedd5' : '#f3e3c8';
   ctx.fillStyle = wallColor;
   ctx.fillRect(0, 0, STAGE_WIDTH, 395);
+  paintWall(ctx, 395, timeOfDay);
 
   drawCeilingFan(ctx, 480, 44, t);
 
   ctx.fillStyle = timeOfDay === 'night' ? '#451a03' : '#92400e';
   ctx.fillRect(0, 395, STAGE_WIDTH, 145);
+  paintGround(ctx, 395, 'wood', timeOfDay);
   ctx.fillStyle = '#78350f';
-  ctx.fillRect(0, 385, STAGE_WIDTH, 12);
+
 
   // Bookshelf on left
   if (cfg.extraDetails) {
@@ -1604,37 +1506,15 @@ function renderLivingRoom(ctx, scene, timeOfDay, t, cfg) {
     [210, 265, 320].forEach((sy, r) => {
       for (let b = 0; b < 6; b++) {
         ctx.fillStyle = bookCols[(b + r) % bookCols.length];
-        ctx.fillRect(60 + b * 11, sy + 10, 9, 34);
+        ctx.fillRect(60 + b * 11, sy + 10 + ((b * 5 + r * 3) % 9), 9, 34 - ((b * 5 + r * 3) % 9));
+        ctx.fillStyle = 'rgba(255, 255, 255, 0.35)';
+        ctx.fillRect(61 + b * 11, sy + 24, 7, 2);
       }
     });
   }
 
   // Window showing outside sky
-  ctx.save();
-  ctx.translate(625, 85);
-  const outSky =
-    timeOfDay === 'night' ? '#0f172a' : timeOfDay === 'sunset' ? '#fb7185' : '#38bdf8';
-  ctx.fillStyle = outSky;
-  ctx.fillRect(0, 0, 175, 145);
-  if (timeOfDay === 'night') {
-    ctx.fillStyle = '#fef08a';
-    ctx.beginPath();
-    ctx.arc(130, 42, 16, 0, Math.PI * 2);
-    ctx.fill();
-  }
-  ctx.strokeStyle = '#78350f';
-  ctx.lineWidth = 8;
-  ctx.strokeRect(0, 0, 175, 145);
-  ctx.beginPath();
-  ctx.moveTo(87, 0);
-  ctx.lineTo(87, 145);
-  ctx.moveTo(0, 72);
-  ctx.lineTo(175, 72);
-  ctx.stroke();
-  ctx.fillStyle = '#e11d48';
-  ctx.fillRect(-18, -8, 28, 162);
-  ctx.fillRect(165, -8, 28, 162);
-  ctx.restore();
+  paintWindow(ctx, 625, 85, 175, 145, timeOfDay, { curtain: '#c2415f', floorY: 395 });
 
   // Ticking Wall Clock
   ctx.save();
@@ -1677,32 +1557,9 @@ function renderLivingRoom(ctx, scene, timeOfDay, t, cfg) {
   }
 
   // Cozy Patterned Rug
-  ctx.fillStyle = '#be123c';
-  ctx.beginPath();
-  ctx.ellipse(470, 468, 265, 42, 0, 0, Math.PI * 2);
-  ctx.fill();
-  ctx.strokeStyle = '#fde047';
-  ctx.lineWidth = 3;
-  ctx.stroke();
+  paintRug(ctx, 470, 468, 265, 42, '#a8324a', '#f3d9a4');
 
-  // Plush 3-Seater Sofa with Cushions
-  ctx.save();
-  ctx.translate(230, 305);
-  ctx.fillStyle = '#0284c7';
-  ctx.beginPath();
-  ctx.roundRect(0, 0, 290, 92, 18);
-  ctx.fill();
-  ctx.fillStyle = '#0369a1';
-  ctx.beginPath();
-  ctx.roundRect(-18, 32, 326, 68, 14);
-  ctx.fill();
-  // Throw pillows
-  ctx.fillStyle = '#facc15';
-  ctx.beginPath();
-  ctx.roundRect(16, 22, 38, 34, 8);
-  ctx.roundRect(236, 22, 38, 34, 8);
-  ctx.fill();
-  ctx.restore();
+  paintSofa(ctx, 230, 299);
 
   if (cfg.showFurniture !== false) {
     drawProTable(ctx, 565, 442, 96, {
@@ -1719,19 +1576,14 @@ function renderLivingRoom(ctx, scene, timeOfDay, t, cfg) {
   }
 
   // Indoor Potted Plant on right
-  if (cfg.extraDetails) {
-    ctx.fillStyle = '#c2410c';
-    ctx.fillRect(838, 355, 36, 40);
-    ctx.fillStyle = '#15803d';
-    ctx.beginPath();
-    ctx.ellipse(856, 332, 26, 30, 0, 0, Math.PI * 2);
-    ctx.fill();
-  }
+  if (cfg.extraDetails) paintPlant(ctx, 860, 412, 1.15);
 }
 
 function renderBazar(ctx, scene, timeOfDay, t, cfg) {
   drawSky(ctx, scene.skyPalette, timeOfDay, t);
   drawClouds(ctx, timeOfDay, t, cfg.cloudSpeed);
+
+  paintBackdrop(ctx, 387, timeOfDay, false);
 
   // Festive Bunting Flags
   const flagColors = ['#ef4444', '#eab308', '#22c55e', '#3b82f6', '#ec4899'];
@@ -1776,6 +1628,7 @@ function renderBazar(ctx, scene, timeOfDay, t, cfg) {
 
   ctx.fillStyle = '#d6b388';
   ctx.fillRect(0, 385, STAGE_WIDTH, 155);
+  paintGround(ctx, 385, 'dirt', timeOfDay);
 
   // Main Tea Stall
   ctx.save();
@@ -1871,17 +1724,9 @@ function renderBazar(ctx, scene, timeOfDay, t, cfg) {
 function renderForest(ctx, scene, timeOfDay, t, cfg) {
   drawSky(ctx, scene.skyPalette, timeOfDay, t);
 
-  ctx.fillStyle = timeOfDay === 'night' ? '#064e3b' : '#6ee7b7';
-  ctx.beginPath();
-  ctx.moveTo(0, 290);
-  ctx.lineTo(190, 162);
-  ctx.lineTo(390, 265);
-  ctx.lineTo(630, 142);
-  ctx.lineTo(840, 250);
-  ctx.lineTo(960, 190);
-  ctx.lineTo(960, 420);
-  ctx.lineTo(0, 420);
-  ctx.fill();
+  paintBackdrop(ctx, 300, timeOfDay);
+  paintBackdrop(ctx, 372, timeOfDay, false);
+  [40, 150, 300, 410, 560, 660, 810, 925].forEach((bx) => paintRoundTree(ctx, bx, 368, 0.8, t));
 
   if (timeOfDay !== 'night') {
     ctx.save();
@@ -1900,6 +1745,7 @@ function renderForest(ctx, scene, timeOfDay, t, cfg) {
 
   ctx.fillStyle = timeOfDay === 'night' ? '#052e16' : '#15803d';
   ctx.fillRect(0, 365, STAGE_WIDTH, 175);
+  paintGround(ctx, 365, 'grass', timeOfDay);
 
   // Winding Hill Path
   ctx.fillStyle = '#c29b6c';
@@ -1910,6 +1756,11 @@ function renderForest(ctx, scene, timeOfDay, t, cfg) {
   ctx.quadraticCurveTo(610, 415, 510, 365);
   ctx.closePath();
   ctx.fill();
+
+  ctx.save();
+  ctx.clip();
+  paintGround(ctx, 365, 'dirt', timeOfDay);
+  ctx.restore();
 
   if (cfg.extraDetails) {
     // Mossy Boulders & Fallen Log
@@ -1937,8 +1788,10 @@ function renderForest(ctx, scene, timeOfDay, t, cfg) {
 function renderClassroom(ctx, scene, timeOfDay, t, cfg) {
   ctx.fillStyle = timeOfDay === 'night' ? '#334155' : '#fef3c7';
   ctx.fillRect(0, 0, STAGE_WIDTH, 390);
+  paintWall(ctx, 390, timeOfDay, 'green', 88);
   ctx.fillStyle = '#b45309';
   ctx.fillRect(0, 390, STAGE_WIDTH, 150);
+  paintGround(ctx, 390, 'wood', timeOfDay);
 
   drawCeilingFan(ctx, 520, 42, t);
 
@@ -1948,6 +1801,12 @@ function renderClassroom(ctx, scene, timeOfDay, t, cfg) {
   ctx.lineWidth = 10;
   ctx.fillRect(105, 80, 395, 185);
   ctx.strokeRect(105, 80, 395, 185);
+  const slate = ctx.createLinearGradient(105, 80, 500, 265);
+  slate.addColorStop(0, 'rgba(255, 255, 255, 0.02)');
+  slate.addColorStop(0.55, 'rgba(255, 255, 255, 0.13)');
+  slate.addColorStop(1, 'rgba(0, 20, 10, 0.28)');
+  ctx.fillStyle = slate;
+  ctx.fillRect(110, 85, 385, 175);
   // Chalk duster & tray
   ctx.fillStyle = '#fde047';
   ctx.fillRect(145, 255, 28, 7);
@@ -1974,20 +1833,14 @@ function renderClassroom(ctx, scene, timeOfDay, t, cfg) {
     ctx.fill();
 
     // Teacher's Desk & Globe on left
-    ctx.fillStyle = '#78350f';
-    ctx.fillRect(115, 348, 110, 58);
+    paintDesk(ctx, 115, 408, 116, 62);
     ctx.fillStyle = '#0ea5e9';
     ctx.beginPath();
     ctx.arc(195, 330, 13, 0, Math.PI * 2);
     ctx.fill();
   }
 
-  // Classroom Window
-  ctx.fillStyle = timeOfDay === 'night' ? '#0f172a' : '#7dd3fc';
-  ctx.fillRect(675, 92, 170, 140);
-  ctx.strokeStyle = '#78350f';
-  ctx.lineWidth = 7;
-  ctx.strokeRect(675, 92, 170, 140);
+  paintWindow(ctx, 675, 92, 170, 140, timeOfDay, { floorY: 390 });
 
   // Student Wooden Desk & Bench Sets (Calibrated so Rafi & Tania sit squarely on bench behind desk)
   if (cfg.showFurniture !== false) {
@@ -2019,6 +1872,7 @@ function renderPlayground(ctx, scene, timeOfDay, t, cfg) {
   drawClouds(ctx, timeOfDay, t, cfg.cloudSpeed);
   drawBirds(ctx, timeOfDay, t, cfg.showWildlife);
 
+  paintBackdrop(ctx, 348, timeOfDay);
   for (let tx = 40; tx < 960; tx += 130) {
     drawRoundTree(ctx, tx, 348, 0.72, t);
   }
@@ -2048,6 +1902,8 @@ function renderPlayground(ctx, scene, timeOfDay, t, cfg) {
     ctx.fillStyle = i % 2 === 0 ? '#22c55e' : '#16a34a';
     ctx.fillRect(i * 120, 345, 120, 195);
   }
+
+  paintGround(ctx, 345, 'grass', timeOfDay);
 
   ctx.strokeStyle = 'rgba(255,255,255,0.78)';
   ctx.lineWidth = 4;
@@ -2166,8 +2022,10 @@ function renderPaddyField(ctx, scene, timeOfDay, t, cfg) {
 
   ctx.fillStyle = '#caa472';
   ctx.fillRect(0, 420, STAGE_WIDTH, 68);
+  paintGround(ctx, 420, 'dirt', timeOfDay, 488);
   ctx.fillStyle = '#4d7c0f';
   ctx.fillRect(0, 485, STAGE_WIDTH, 55);
+  paintGround(ctx, 485, 'grass', timeOfDay);
 
   if (cfg.customSignText) {
     drawWoodenSignpost(ctx, 215, 425, cfg.customSignText);
@@ -2177,6 +2035,7 @@ function renderPaddyField(ctx, scene, timeOfDay, t, cfg) {
 function renderRailwayStation(ctx, scene, timeOfDay, t, cfg) {
   drawSky(ctx, scene.skyPalette, timeOfDay, t);
   drawClouds(ctx, timeOfDay, t, cfg.cloudSpeed);
+  paintBackdrop(ctx, 350, timeOfDay);
 
   for (let tx = 70; tx < 920; tx += 190) {
     drawRoundTree(ctx, tx, 355, 0.78, t);
@@ -2185,6 +2044,7 @@ function renderRailwayStation(ctx, scene, timeOfDay, t, cfg) {
   // Railway Tracks
   ctx.fillStyle = '#64748b';
   ctx.fillRect(0, 348, STAGE_WIDTH, 36);
+  paintGround(ctx, 348, 'dirt', timeOfDay, 384);
   ctx.fillStyle = '#451a03';
   for (let sx = 10; sx < STAGE_WIDTH; sx += 28) {
     ctx.fillRect(sx, 352, 10, 28);
@@ -2208,6 +2068,7 @@ function renderRailwayStation(ctx, scene, timeOfDay, t, cfg) {
   // Concrete Station Platform
   ctx.fillStyle = '#94a3b8';
   ctx.fillRect(0, 382, STAGE_WIDTH, 158);
+  paintGround(ctx, 382, 'concrete', timeOfDay);
   ctx.fillStyle = '#facc15';
   ctx.fillRect(0, 386, STAGE_WIDTH, 7);
 
@@ -2282,11 +2143,11 @@ function renderRailwayStation(ctx, scene, timeOfDay, t, cfg) {
 function renderHospital(ctx, scene, timeOfDay, t, cfg) {
   ctx.fillStyle = timeOfDay === 'night' ? '#1e293b' : '#ecfeff';
   ctx.fillRect(0, 0, STAGE_WIDTH, 395);
-  ctx.fillStyle = '#0e7490';
-  ctx.fillRect(0, 265, STAGE_WIDTH, 8);
+  paintWall(ctx, 395, timeOfDay, 'teal', 122);
 
   ctx.fillStyle = timeOfDay === 'night' ? '#334155' : '#cbd5e1';
   ctx.fillRect(0, 395, STAGE_WIDTH, 145);
+  paintGround(ctx, 395, 'tile', timeOfDay);
 
   // Hospital Header Plaque + Red Cross
   ctx.fillStyle = '#ffffff';
@@ -2324,11 +2185,7 @@ function renderHospital(ctx, scene, timeOfDay, t, cfg) {
     ctx.fillRect(120, 195, 14, 18);
   }
 
-  ctx.fillStyle = timeOfDay === 'night' ? '#0f172a' : '#7dd3fc';
-  ctx.fillRect(700, 88, 160, 130);
-  ctx.strokeStyle = '#94a3b8';
-  ctx.lineWidth = 6;
-  ctx.strokeRect(700, 88, 160, 130);
+  paintWindow(ctx, 700, 88, 160, 130, timeOfDay, { curtain: '#8fd0d4', floorY: 395 });
 
   // Vital Heart Monitor with Animated ECG Pulse & BPM
   ctx.fillStyle = '#0f172a';
@@ -2365,46 +2222,15 @@ function renderHospital(ctx, scene, timeOfDay, t, cfg) {
   ctx.fillStyle = '#38bdf8';
   ctx.fillRect(398, 210, 14, 24);
 
-  // Hospital Bed
-  ctx.save();
-  ctx.translate(425, 325);
-  ctx.fillStyle = '#64748b';
-  ctx.fillRect(0, -25, 12, 105);
-  ctx.fillRect(220, 5, 12, 75);
-  ctx.fillStyle = '#ffffff';
-  ctx.fillRect(12, 12, 208, 38);
-  ctx.fillStyle = '#38bdf8';
-  ctx.fillRect(75, 12, 145, 38);
-  ctx.fillStyle = '#f8fafc';
-  ctx.beginPath();
-  ctx.roundRect(18, -2, 44, 16, 6);
-  ctx.fill();
-  ctx.restore();
+  paintBed(ctx, 425, 408, 240, { hospital: true, quilt: ['#7fc4e0', '#3f8bb0'] });
 }
 
 function renderOffice(ctx, scene, timeOfDay, t, cfg) {
   ctx.fillStyle = timeOfDay === 'night' ? '#1e293b' : '#f1f5f9';
   ctx.fillRect(0, 0, STAGE_WIDTH, 395);
+  paintWall(ctx, 395, timeOfDay);
 
-  const glassSky =
-    timeOfDay === 'night' ? '#0f172a' : timeOfDay === 'sunset' ? '#fda4af' : '#bae6fd';
-  ctx.fillStyle = glassSky;
-  ctx.fillRect(70, 55, 520, 220);
-
-  ctx.fillStyle = timeOfDay === 'night' ? '#334155' : '#94a3b8';
-  [95, 175, 260, 360, 455].forEach((bx, idx) => {
-    const bh = 85 + (idx % 3) * 38;
-    ctx.fillRect(bx, 275 - bh, 62, bh);
-  });
-  ctx.strokeStyle = '#475569';
-  ctx.lineWidth = 6;
-  ctx.strokeRect(70, 55, 520, 220);
-  ctx.beginPath();
-  ctx.moveTo(243, 55);
-  ctx.lineTo(243, 275);
-  ctx.moveTo(416, 55);
-  ctx.lineTo(416, 275);
-  ctx.stroke();
+  paintWindow(ctx, 70, 55, 520, 220, timeOfDay, { cols: 3, city: true, frame: '#64748b' });
 
   // Presentation Whiteboard with Custom Header & Charts
   ctx.fillStyle = '#ffffff';
@@ -2426,6 +2252,7 @@ function renderOffice(ctx, scene, timeOfDay, t, cfg) {
 
   ctx.fillStyle = timeOfDay === 'night' ? '#1e293b' : '#cbd5e1';
   ctx.fillRect(0, 395, STAGE_WIDTH, 145);
+  paintGround(ctx, 395, 'tile', timeOfDay);
 
   // Modern Workstations + Office Chairs + Plant
   [175, 535].forEach((dx) => {
@@ -2436,10 +2263,7 @@ function renderOffice(ctx, scene, timeOfDay, t, cfg) {
       ctx.roundRect(dx + 72, 300, 46, 52, 10);
       ctx.fill();
     }
-    ctx.fillStyle = '#475569';
-    ctx.fillRect(dx, 345, 195, 10);
-    ctx.fillRect(dx + 14, 355, 10, 55);
-    ctx.fillRect(dx + 170, 355, 10, 55);
+    paintDesk(ctx, dx, 412, 195, 68, ['#a98a6b', '#6b5340']);
     ctx.fillStyle = '#0f172a';
     ctx.fillRect(dx + 62, 290, 70, 44);
     ctx.fillRect(dx + 92, 334, 10, 11);
@@ -2458,23 +2282,18 @@ function renderOffice(ctx, scene, timeOfDay, t, cfg) {
     }
   });
 
-  if (cfg.extraDetails) {
-    ctx.fillStyle = '#0f766e';
-    ctx.fillRect(838, 355, 34, 42);
-    ctx.fillStyle = '#16a34a';
-    ctx.beginPath();
-    ctx.ellipse(855, 326, 26, 36, 0, 0, Math.PI * 2);
-    ctx.fill();
-  }
+  if (cfg.extraDetails) paintPlant(ctx, 862, 412, 1.15);
 }
 
 function renderRestaurant(ctx, scene, timeOfDay, t, cfg) {
   ctx.fillStyle = timeOfDay === 'night' ? '#31102f' : '#ffedd5';
   ctx.fillRect(0, 0, STAGE_WIDTH, 395);
+  paintWall(ctx, 395, timeOfDay, 'wood', 96);
 
   // Checkered Cafe Floor
   ctx.fillStyle = '#7c2d12';
   ctx.fillRect(0, 395, STAGE_WIDTH, 145);
+  paintGround(ctx, 395, 'tile', timeOfDay);
   if (cfg.extraDetails) {
     ctx.fillStyle = 'rgba(254, 243, 199, 0.12)';
     for (let fx = 0; fx < STAGE_WIDTH; fx += 64) {
@@ -2560,13 +2379,14 @@ function renderRooftop(ctx, scene, timeOfDay, t, cfg) {
   drawSky(ctx, scene.skyPalette, timeOfDay, t);
   drawClouds(ctx, timeOfDay, t, cfg.cloudSpeed);
 
-  const bCols = timeOfDay === 'night' ? '#1e293b' : '#64748b';
+  const bCols = timeOfDay === 'night' ? '#1e293b' : '#8b9bb0';
   [50, 180, 340, 520, 690, 830].forEach((bx, idx) => {
     const bh = 95 + (idx % 3) * 48;
     ctx.fillStyle = bCols;
     ctx.fillRect(bx, 330 - bh, 92, bh);
-    if (timeOfDay === 'night') {
-      ctx.fillStyle = '#fef08a';
+    shadeBuilding(ctx, bx, 330 - bh, 92, bh, timeOfDay === 'night');
+    {
+      ctx.fillStyle = timeOfDay === 'night' ? '#ffe08a' : 'rgba(30, 45, 75, 0.38)';
       for (let wy = 345 - bh; wy < 315; wy += 26) {
         ctx.fillRect(bx + 18, wy, 14, 14);
         ctx.fillRect(bx + 54, wy, 14, 14);
@@ -2604,6 +2424,18 @@ function renderRooftop(ctx, scene, timeOfDay, t, cfg) {
   // Rooftop Parapet Brick Wall
   ctx.fillStyle = '#b45309';
   ctx.fillRect(0, 315, STAGE_WIDTH, 75);
+  ctx.strokeStyle = 'rgba(70, 25, 5, 0.4)';
+  ctx.lineWidth = 1.4;
+  ctx.beginPath();
+  for (let by = 0; by < 6; by++) {
+    ctx.moveTo(0, 327 + by * 12);
+    ctx.lineTo(STAGE_WIDTH, 327 + by * 12);
+    for (let bx = (by % 2) * 16; bx < STAGE_WIDTH; bx += 32) {
+      ctx.moveTo(bx, 316 + by * 12);
+      ctx.lineTo(bx, 327 + by * 12);
+    }
+  }
+  ctx.stroke();
   ctx.fillStyle = '#78350f';
   ctx.fillRect(0, 308, STAGE_WIDTH, 10);
 
@@ -2618,6 +2450,7 @@ function renderRooftop(ctx, scene, timeOfDay, t, cfg) {
 
   ctx.fillStyle = '#94a3b8';
   ctx.fillRect(0, 390, STAGE_WIDTH, 150);
+  paintGround(ctx, 390, 'concrete', timeOfDay);
 
   if (cfg.showFurniture !== false) {
     drawProChair(ctx, 415, 434, {
@@ -2668,6 +2501,7 @@ function renderMosqueEidgah(ctx, scene, timeOfDay, t, cfg) {
   drawClouds(ctx, timeOfDay, t, cfg.cloudSpeed);
   drawBirds(ctx, timeOfDay, t, cfg.showWildlife);
 
+  paintBackdrop(ctx, 382, timeOfDay, false);
   drawPalmTree(ctx, 92, 392, 1.0, t, 1);
   drawPalmTree(ctx, 875, 392, 1.0, t, -1);
 
@@ -2676,6 +2510,7 @@ function renderMosqueEidgah(ctx, scene, timeOfDay, t, cfg) {
   [-28, 452].forEach((mx) => {
     ctx.fillStyle = '#f8fafc';
     ctx.fillRect(mx, -35, 28, 240);
+    shadeBuilding(ctx, mx, -35, 28, 240, timeOfDay === 'night');
     ctx.fillStyle = '#059669';
     ctx.beginPath();
     ctx.arc(mx + 14, -35, 16, Math.PI, 0);
@@ -2687,6 +2522,7 @@ function renderMosqueEidgah(ctx, scene, timeOfDay, t, cfg) {
 
   ctx.fillStyle = '#f8fafc';
   ctx.fillRect(15, 55, 430, 150);
+  shadeBuilding(ctx, 15, 55, 430, 150, timeOfDay === 'night');
 
   const domes = [
     { cx: 105, r: 44, y: 55 },
@@ -2694,7 +2530,11 @@ function renderMosqueEidgah(ctx, scene, timeOfDay, t, cfg) {
     { cx: 355, r: 44, y: 55 },
   ];
   domes.forEach((d) => {
-    ctx.fillStyle = '#10b981';
+    const dome = ctx.createRadialGradient(d.cx + d.r * 0.4, d.y - d.r * 0.6, 3, d.cx, d.y - d.r * 0.3, d.r * 1.15);
+    dome.addColorStop(0, '#a7f3d0');
+    dome.addColorStop(0.35, '#2fae83');
+    dome.addColorStop(1, '#075e4b');
+    ctx.fillStyle = dome;
     ctx.beginPath();
     ctx.arc(d.cx, d.y, d.r, Math.PI, 0);
     ctx.fill();
@@ -2730,6 +2570,7 @@ function renderMosqueEidgah(ctx, scene, timeOfDay, t, cfg) {
   // Courtyard Marble Tiles & Green Maidan
   ctx.fillStyle = '#e2e8f0';
   ctx.fillRect(0, 380, STAGE_WIDTH, 34);
+  paintGround(ctx, 380, 'marble', timeOfDay, 414);
   if (cfg.extraDetails) {
     ctx.strokeStyle = '#cbd5e1';
     ctx.lineWidth = 1.5;
@@ -2742,6 +2583,7 @@ function renderMosqueEidgah(ctx, scene, timeOfDay, t, cfg) {
   }
   ctx.fillStyle = '#16a34a';
   ctx.fillRect(0, 414, STAGE_WIDTH, 126);
+  paintGround(ctx, 414, 'grass', timeOfDay);
 }
 
 function renderSeaBeach(ctx, scene, timeOfDay, t, cfg) {
@@ -2754,6 +2596,7 @@ function renderSeaBeach(ctx, scene, timeOfDay, t, cfg) {
   seaGrad.addColorStop(1, timeOfDay === 'night' ? '#0284c7' : '#38bdf8');
   ctx.fillStyle = seaGrad;
   ctx.fillRect(0, 238, STAGE_WIDTH, 130);
+  paintRipples(ctx, 238, 120, timeOfDay, t);
 
   // Distant Ship on Ocean Horizon
   if (cfg.extraDetails) {
@@ -2765,6 +2608,7 @@ function renderSeaBeach(ctx, scene, timeOfDay, t, cfg) {
 
   ctx.fillStyle = timeOfDay === 'night' ? '#a16207' : '#fde68a';
   ctx.fillRect(0, 355, STAGE_WIDTH, 185);
+  paintGround(ctx, 355, 'sand', timeOfDay);
 
   for (let w = 0; w < 2; w++) {
     const surge = Math.sin(t * 1.8 + w * 1.6) * 10;
@@ -2820,7 +2664,15 @@ function renderSeaBeach(ctx, scene, timeOfDay, t, cfg) {
   ctx.fill();
   ctx.fillStyle = '#fef08a';
   ctx.beginPath();
-  ctx.arc(0, 0, 34, Math.PI, 0);
+  ctx.ellipse(0, 0, 25, 68, 0, Math.PI, 0);
+  ctx.fill();
+  const canopy = ctx.createLinearGradient(-68, 0, 68, 0);
+  canopy.addColorStop(0, 'rgba(60, 0, 30, 0.4)');
+  canopy.addColorStop(0.7, 'rgba(255, 255, 255, 0.05)');
+  canopy.addColorStop(1, 'rgba(255, 255, 255, 0.35)');
+  ctx.fillStyle = canopy;
+  ctx.beginPath();
+  ctx.arc(0, 0, 68, Math.PI, 0);
   ctx.fill();
   ctx.restore();
 
@@ -2887,25 +2739,11 @@ function renderWeddingStage(ctx, scene, timeOfDay, t, cfg) {
 
   ctx.fillStyle = '#9f1239';
   ctx.fillRect(0, 395, STAGE_WIDTH, 145);
+  paintGround(ctx, 395, 'carpet', timeOfDay);
   ctx.fillStyle = '#facc15';
   ctx.fillRect(0, 395, STAGE_WIDTH, 6);
 
-  // Royal Bridal Sofa with Bolster Takia Cushions
-  ctx.save();
-  ctx.translate(345, 305);
-  ctx.fillStyle = '#fef3c7';
-  ctx.strokeStyle = '#eab308';
-  ctx.lineWidth = 6;
-  ctx.beginPath();
-  ctx.roundRect(0, 0, 270, 92, 26);
-  ctx.fill();
-  ctx.stroke();
-  ctx.fillStyle = '#be123c';
-  ctx.beginPath();
-  ctx.roundRect(16, 42, 42, 22, 10);
-  ctx.roundRect(212, 42, 42, 22, 10);
-  ctx.fill();
-  ctx.restore();
+  paintRoyalSofa(ctx, 345, 299);
 }
 
 function renderHaorBridge(ctx, scene, timeOfDay, t, cfg) {
@@ -2913,8 +2751,10 @@ function renderHaorBridge(ctx, scene, timeOfDay, t, cfg) {
   drawClouds(ctx, timeOfDay, t, cfg.cloudSpeed);
   drawBirds(ctx, timeOfDay, t, cfg.showWildlife);
 
-  ctx.fillStyle = '#16a34a';
+  paintBackdrop(ctx, 288, timeOfDay);
+  ctx.fillStyle = '#4fae57';
   ctx.fillRect(0, 285, STAGE_WIDTH, 85);
+  paintGround(ctx, 285, 'grass', timeOfDay, 370);
   drawPalmTree(ctx, 90, 315, 0.85, t, 1);
   drawRoundTree(ctx, 860, 320, 0.9, t);
 
@@ -2923,6 +2763,7 @@ function renderHaorBridge(ctx, scene, timeOfDay, t, cfg) {
   waterGrad.addColorStop(1, timeOfDay === 'night' ? '#0f172a' : '#0369a1');
   ctx.fillStyle = waterGrad;
   ctx.fillRect(0, 355, STAGE_WIDTH, 185);
+  paintRipples(ctx, 355, 185, timeOfDay, t);
 
   // Moored small dinghy boat by bank
   if (cfg.extraDetails) {
@@ -3014,15 +2855,7 @@ function renderTeaGarden(ctx, scene, timeOfDay, t, cfg) {
   drawClouds(ctx, timeOfDay, t, cfg.cloudSpeed);
   drawBirds(ctx, timeOfDay, t, cfg.showWildlife);
 
-  // Distant blue-green misty Meghalaya/Sylhet hills
-  ctx.fillStyle = timeOfDay === 'night' ? '#064e3b' : '#6ee7b7';
-  ctx.beginPath();
-  ctx.moveTo(0, 290);
-  ctx.quadraticCurveTo(220, 175, 480, 260);
-  ctx.quadraticCurveTo(730, 165, STAGE_WIDTH, 270);
-  ctx.lineTo(STAGE_WIDTH, 420);
-  ctx.lineTo(0, 420);
-  ctx.fill();
+  paintBackdrop(ctx, 330, timeOfDay);
 
   // Rolling terraced emerald tea hills with curved contour rows
   const hillLayers = [
@@ -3078,6 +2911,7 @@ function renderTeaGarden(ctx, scene, timeOfDay, t, cfg) {
   gGrad.addColorStop(1, timeOfDay === 'night' ? '#090d16' : '#92400e');
   ctx.fillStyle = gGrad;
   ctx.fillRect(0, 415, STAGE_WIDTH, 125);
+  paintGround(ctx, 415, 'dirt', timeOfDay);
 
   drawButterflies(ctx, t, cfg.showWildlife);
   drawWoodenSignpost(ctx, 118, 418, cfg.customSignText || 'সিলেট চা বাগান');
@@ -3089,6 +2923,7 @@ function renderTeaGarden(ctx, scene, timeOfDay, t, cfg) {
 function renderLaunchGhat(ctx, scene, timeOfDay, t, cfg) {
   drawSky(ctx, scene.skyPalette, timeOfDay, t);
   drawClouds(ctx, timeOfDay, t, cfg.cloudSpeed);
+  paintBackdrop(ctx, 254, timeOfDay, false);
   drawBirds(ctx, timeOfDay, t, cfg.showWildlife);
 
   // Far river skyline
@@ -3101,6 +2936,7 @@ function renderLaunchGhat(ctx, scene, timeOfDay, t, cfg) {
   wGrad.addColorStop(1, timeOfDay === 'night' ? '#082f49' : '#0369a1');
   ctx.fillStyle = wGrad;
   ctx.fillRect(0, 250, STAGE_WIDTH, 175);
+  paintRipples(ctx, 250, 165, timeOfDay, t);
 
   // Animated water ripples
   ctx.strokeStyle = 'rgba(224, 242, 254, 0.35)';
@@ -3172,6 +3008,7 @@ function renderLaunchGhat(ctx, scene, timeOfDay, t, cfg) {
   ctx.fillRect(0, 412, STAGE_WIDTH, 14);
   ctx.fillStyle = '#334155';
   ctx.fillRect(0, 426, STAGE_WIDTH, 114);
+  paintGround(ctx, 426, 'concrete', timeOfDay);
 
   // Pontoon safety bollards
   if (cfg.extraDetails !== false) {
@@ -3189,6 +3026,7 @@ function renderLaunchGhat(ctx, scene, timeOfDay, t, cfg) {
 function renderEidMela(ctx, scene, timeOfDay, t, cfg) {
   drawSky(ctx, scene.skyPalette, timeOfDay, t);
   drawClouds(ctx, timeOfDay, t, cfg.cloudSpeed);
+  paintBackdrop(ctx, 412, timeOfDay, false);
 
   // Spinning Traditional Nagordola (Ferris Wheel)
   const cx = 715;
@@ -3282,8 +3120,9 @@ function renderEidMela(ctx, scene, timeOfDay, t, cfg) {
   ctx.fillText(cfg.customSignText || 'শুভ বৈশাখী ও আনন্দ মেলা', 467, 285);
 
   // Fairground Field
-  ctx.fillStyle = timeOfDay === 'night' ? '#1e293b' : '#d97706';
+  ctx.fillStyle = timeOfDay === 'night' ? '#1e293b' : '#d9a05a';
   ctx.fillRect(0, 412, STAGE_WIDTH, 128);
+  paintGround(ctx, 412, 'dirt', timeOfDay);
   ctx.fillStyle = timeOfDay === 'night' ? '#064e3b' : '#65a30d';
   ctx.fillRect(0, 406, STAGE_WIDTH, 10);
 }
@@ -3304,6 +3143,7 @@ function renderRickshawStreet(ctx, scene, timeOfDay, t, cfg) {
   buildings.forEach((b) => {
     ctx.fillStyle = timeOfDay === 'night' ? '#1e293b' : b.col;
     ctx.fillRect(b.x, b.y, b.w, b.h);
+    shadeBuilding(ctx, b.x, b.y, b.w, b.h, timeOfDay === 'night');
     ctx.fillStyle = b.trim;
     ctx.fillRect(b.x, b.y, b.w, 10);
 
@@ -3380,6 +3220,7 @@ function renderRickshawStreet(ctx, scene, timeOfDay, t, cfg) {
   // Street Pavement
   ctx.fillStyle = '#475569';
   ctx.fillRect(0, 415, STAGE_WIDTH, 125);
+  paintGround(ctx, 415, 'road', timeOfDay);
   ctx.fillStyle = '#94a3b8';
   ctx.fillRect(0, 412, STAGE_WIDTH, 7);
 }
@@ -3394,33 +3235,17 @@ function renderBedroom(ctx, scene, timeOfDay, t, cfg) {
   wallGrad.addColorStop(1, timeOfDay === 'night' ? '#0f172a' : '#ddd6fe');
   ctx.fillStyle = wallGrad;
   ctx.fillRect(0, 0, STAGE_WIDTH, 420);
+  paintWall(ctx, 420, timeOfDay);
 
   // Warm Wooden Floor + Soft Rug
   ctx.fillStyle = timeOfDay === 'night' ? '#292524' : '#92400e';
   ctx.fillRect(0, 420, STAGE_WIDTH, 120);
-  ctx.fillStyle = '#7c3aed';
-  ctx.beginPath();
-  ctx.ellipse(480, 482, 260, 34, 0, 0, Math.PI * 2);
-  ctx.fill();
+  paintGround(ctx, 420, 'wood', timeOfDay);
+  paintRug(ctx, 480, 482, 260, 34, '#6d5aa8', '#e9dcff');
 
   drawCeilingFan(ctx, 480, 56, t);
 
-  // Bedroom Window with Sky View & Curtains
-  ctx.fillStyle = timeOfDay === 'night' ? '#090d16' : '#7dd3fc';
-  ctx.fillRect(390, 120, 165, 140);
-  if (timeOfDay === 'night') {
-    ctx.fillStyle = '#fef08a';
-    ctx.beginPath();
-    ctx.arc(510, 160, 16, 0, Math.PI * 2);
-    ctx.fill();
-  }
-  ctx.strokeStyle = '#78350f';
-  ctx.lineWidth = 6;
-  ctx.strokeRect(390, 120, 165, 140);
-  // Curtains
-  ctx.fillStyle = '#ec4899';
-  ctx.fillRect(374, 114, 30, 154);
-  ctx.fillRect(541, 114, 30, 154);
+  paintWindow(ctx, 390, 120, 165, 140, timeOfDay, { curtain: '#d9729b', floorY: 420 });
 
   // Framed Motivational Wall Poster
   ctx.fillStyle = '#fef3c7';
@@ -3433,28 +3258,16 @@ function renderBedroom(ctx, scene, timeOfDay, t, cfg) {
   ctx.textAlign = 'center';
   ctx.fillText(cfg.customSignText || 'স্বপ্ন দেখো, এগিয়ে চলো', 222, 181);
 
-  // Cozy Wooden Bed on Left
-  ctx.fillStyle = '#78350f';
-  ctx.fillRect(72, 290, 18, 138);
-  ctx.fillRect(72, 355, 295, 72);
-  // Mattress, blanket & pillow
-  ctx.fillStyle = '#f8fafc';
-  ctx.fillRect(90, 336, 270, 28);
-  ctx.fillStyle = '#38bdf8';
-  ctx.beginPath();
-  ctx.roundRect(96, 318, 66, 22, 8);
-  ctx.fill();
-  ctx.fillStyle = '#6366f1';
-  ctx.fillRect(162, 334, 198, 34);
+  paintBed(ctx, 78, 432, 290);
 
   // Study Desk, Bookshelf & Glowing Desk Lamp on Right
-  ctx.fillStyle = '#78350f';
-  ctx.fillRect(675, 326, 205, 14);
-  ctx.fillRect(688, 340, 14, 86);
-  ctx.fillRect(852, 340, 14, 86);
+  paintDesk(ctx, 675, 430, 205, 104);
   // Laptop & Lamp
   ctx.fillStyle = '#334155';
   ctx.fillRect(725, 292, 62, 34);
+  ctx.fillStyle = '#5b4630';
+  ctx.fillRect(828.5, 298, 3, 26);
+  ctx.fillRect(819, 322, 22, 4);
   ctx.fillStyle = '#f59e0b';
   ctx.beginPath();
   ctx.moveTo(830, 278);
@@ -3480,6 +3293,7 @@ function renderKitchen(ctx, scene, timeOfDay, t, cfg) {
   // Cream Kitchen Wall + Checked Backsplash Tiles
   ctx.fillStyle = timeOfDay === 'night' ? '#1e293b' : '#fffbeb';
   ctx.fillRect(0, 0, STAGE_WIDTH, 420);
+  paintWall(ctx, 420, timeOfDay);
 
   for (let tx = 0; tx < STAGE_WIDTH; tx += 48) {
     for (let ty = 215; ty < 325; ty += 36) {
@@ -3498,14 +3312,12 @@ function renderKitchen(ctx, scene, timeOfDay, t, cfg) {
   // Tiled Kitchen Floor
   ctx.fillStyle = timeOfDay === 'night' ? '#0f172a' : '#e2e8f0';
   ctx.fillRect(0, 420, STAGE_WIDTH, 120);
+  paintGround(ctx, 420, 'tile', timeOfDay);
 
   // Upper Cabinets & Spice Shelf
   ctx.fillStyle = '#b45309';
   ctx.fillRect(70, 88, 260, 92);
-  ctx.strokeStyle = '#78350f';
-  ctx.lineWidth = 3;
-  ctx.strokeRect(75, 92, 122, 84);
-  ctx.strokeRect(203, 92, 122, 84);
+  paintCabinets(ctx, 70, 88, 260, 92);
 
   // Kitchen Recipe / Note Board
   ctx.fillStyle = '#14532d';
@@ -3518,18 +3330,16 @@ function renderKitchen(ctx, scene, timeOfDay, t, cfg) {
   ctx.textAlign = 'center';
   ctx.fillText(cfg.customSignText || 'মায়ের হাতের রান্নাঘর', 485, 138);
 
-  // Kitchen Window on Right
-  ctx.fillStyle = timeOfDay === 'night' ? '#090d16' : '#7dd3fc';
-  ctx.fillRect(670, 96, 175, 96);
-  ctx.strokeStyle = '#78350f';
-  ctx.lineWidth = 5;
-  ctx.strokeRect(670, 96, 175, 96);
+  paintWindow(ctx, 670, 96, 175, 96, timeOfDay);
 
   // Long Granite & Wood Kitchen Counter
   ctx.fillStyle = '#9a3412';
   ctx.fillRect(65, 322, 830, 98);
+  paintCabinets(ctx, 65, 326, 830, 94);
   ctx.fillStyle = '#1e293b';
   ctx.fillRect(58, 312, 844, 14);
+  ctx.fillStyle = 'rgba(226, 232, 240, 0.45)';
+  ctx.fillRect(58, 312, 844, 2.5);
 
   // Gas Stove + Cooking Handi / Pot + Animated Rising Steam!
   ctx.fillStyle = '#475569';
@@ -3542,7 +3352,11 @@ function renderKitchen(ctx, scene, timeOfDay, t, cfg) {
     ctx.fill();
   }
   // Silver/Clay Cooking Pot
-  ctx.fillStyle = '#cbd5e1';
+  const steel = ctx.createLinearGradient(238, 0, 312, 0);
+  steel.addColorStop(0, '#64748b');
+  steel.addColorStop(0.65, '#f1f5f9');
+  steel.addColorStop(1, '#94a3b8');
+  ctx.fillStyle = steel;
   ctx.beginPath();
   ctx.roundRect(238, 256, 74, 38, 10);
   ctx.fill();
@@ -3575,14 +3389,16 @@ function renderKitchen(ctx, scene, timeOfDay, t, cfg) {
 // ---------------------------------------------------------------------------
 function renderCourtroom(ctx, scene, timeOfDay, t, cfg) {
   // Formal Cream & Mahogany Wood-Paneled Courtroom
-  ctx.fillStyle = timeOfDay === 'night' ? '#1e293b' : '#fef9c3';
+  ctx.fillStyle = timeOfDay === 'night' ? '#1e293b' : '#f3e8cf';
   ctx.fillRect(0, 0, STAGE_WIDTH, 250);
-  ctx.fillStyle = '#78350f';
   ctx.fillRect(0, 250, STAGE_WIDTH, 175);
+  paintWall(ctx, 425, timeOfDay, 'wood', 175);
+  [60, 740].forEach((wx) => paintWindow(ctx, wx, 62, 150, 140, timeOfDay, { curtain: '#8f2f3b', floorY: 425 }));
 
   // Polished Marble Floor
   ctx.fillStyle = timeOfDay === 'night' ? '#0f172a' : '#cbd5e1';
   ctx.fillRect(0, 425, STAGE_WIDTH, 115);
+  paintGround(ctx, 425, 'marble', timeOfDay);
 
   // Golden Scales of Justice Emblem & Court Plaque on Center Wall
   ctx.fillStyle = '#451a03';
@@ -3607,7 +3423,7 @@ function renderCourtroom(ctx, scene, timeOfDay, t, cfg) {
   ctx.fillRect(328, 244, 304, 16);
   ctx.strokeStyle = '#d97706';
   ctx.lineWidth = 2;
-  ctx.strokeRect(365, 278, 230, 115);
+  paintCabinets(ctx, 340, 262, 280, 158);
 
   // Bangladesh Green/Red Flag beside Judge Bench
   ctx.strokeStyle = '#94a3b8';
@@ -3627,6 +3443,7 @@ function renderCourtroom(ctx, scene, timeOfDay, t, cfg) {
   [120, 725].forEach((wx) => {
     ctx.fillStyle = '#78350f';
     ctx.fillRect(wx, 325, 115, 98);
+    paintCabinets(ctx, wx, 327, 115, 96);
     ctx.fillStyle = '#451a03';
     ctx.fillRect(wx - 6, 317, 127, 10);
   });
@@ -3649,6 +3466,7 @@ function renderTvStudio(ctx, scene, timeOfDay, t, cfg) {
   fl.addColorStop(1, '#090d16');
   ctx.fillStyle = fl;
   ctx.fillRect(0, 425, STAGE_WIDTH, 115);
+  paintGround(ctx, 425, 'gloss', timeOfDay);
 
   // Ceiling Studio Rig Spotlights
   [180, 480, 780].forEach((lx) => {
@@ -3665,7 +3483,11 @@ function renderTvStudio(ctx, scene, timeOfDay, t, cfg) {
   });
 
   // Giant Panoramic LED Video Wall Screen
-  ctx.fillStyle = '#0284c7';
+  const led = ctx.createLinearGradient(160, 105, 800, 315);
+  led.addColorStop(0, '#0a2a5e');
+  led.addColorStop(0.55, '#0e74b8');
+  led.addColorStop(1, '#0b3a78');
+  ctx.fillStyle = led;
   ctx.strokeStyle = '#38bdf8';
   ctx.lineWidth = 4;
   ctx.beginPath();
@@ -3718,13 +3540,11 @@ function renderSundarbans(ctx, scene, timeOfDay, t, cfg) {
   drawSky(ctx, scene.skyPalette, timeOfDay, t);
   drawBirds(ctx, timeOfDay, t, cfg.showWildlife);
 
-  // Dense layered Sundari & Gewa Mangrove Canopy
-  ctx.fillStyle = timeOfDay === 'night' ? '#022c22' : '#065f46';
-  for (let cx = 0; cx <= STAGE_WIDTH; cx += 95) {
-    ctx.beginPath();
-    ctx.arc(cx, 225 + (cx % 2) * 15, 76, 0, Math.PI * 2);
-    ctx.fill();
-  }
+  paintBackdrop(ctx, 262, timeOfDay);
+  paintBackdrop(ctx, 290, timeOfDay, false);
+  [30, 200, 290, 400, 505, 610, 700, 790, 930].forEach((bx, i) =>
+    paintRoundTree(ctx, bx, 294, 0.7 + (i % 3) * 0.12, t)
+  );
 
   // Winding Emerald Tidal Creek
   const riv = ctx.createLinearGradient(0, 285, 0, 415);
@@ -3732,6 +3552,7 @@ function renderSundarbans(ctx, scene, timeOfDay, t, cfg) {
   riv.addColorStop(1, timeOfDay === 'night' ? '#022c22' : '#115e59');
   ctx.fillStyle = riv;
   ctx.fillRect(0, 285, STAGE_WIDTH, 130);
+  paintRipples(ctx, 285, 125, timeOfDay, t);
 
   // Mangrove Trees with Arching Aerial Prop Roots & Pneumatophores (শ্বাসমূল)
   [120, 835].forEach((tx, idx) => {
@@ -3751,17 +3572,13 @@ function renderSundarbans(ctx, scene, timeOfDay, t, cfg) {
       ctx.stroke();
     });
 
-    ctx.fillStyle = timeOfDay === 'night' ? '#064e3b' : '#15803d';
-    ctx.beginPath();
-    ctx.arc(tx, 155, 68, 0, Math.PI * 2);
-    ctx.arc(tx + 45, 175, 52, 0, Math.PI * 2);
-    ctx.arc(tx - 42, 178, 50, 0, Math.PI * 2);
-    ctx.fill();
+    paintCanopy(ctx, tx, 165, t);
   });
 
   // Muddy Forest Bank Floor + Breathing Roots (Shashmul spikes)
   ctx.fillStyle = timeOfDay === 'night' ? '#1c1917' : '#57534e';
   ctx.fillRect(0, 412, STAGE_WIDTH, 128);
+  paintGround(ctx, 412, 'mud', timeOfDay);
   ctx.fillStyle = timeOfDay === 'night' ? '#064e3b' : '#3f6212';
   ctx.fillRect(0, 408, STAGE_WIDTH, 12);
 
@@ -3788,9 +3605,12 @@ function renderAirport(ctx, scene, timeOfDay, t, cfg) {
   drawSky(ctx, scene.skyPalette, timeOfDay, t);
   drawClouds(ctx, timeOfDay, t, cfg.cloudSpeed);
 
+  paintBackdrop(ctx, 318, timeOfDay, false);
+
   // Runway outside panoramic window
   ctx.fillStyle = timeOfDay === 'night' ? '#0f172a' : '#64748b';
   ctx.fillRect(0, 315, STAGE_WIDTH, 85);
+  paintGround(ctx, 315, 'road', timeOfDay, 400);
 
   // Animated Passenger Jet Taking Off Across Sky!
   const planeProgress = ((t * 58) % (STAGE_WIDTH + 340)) - 170;
@@ -3849,6 +3669,7 @@ function renderAirport(ctx, scene, timeOfDay, t, cfg) {
   // Polished Reflective Terminal Floor & Waiting Seats
   ctx.fillStyle = timeOfDay === 'night' ? '#1e293b' : '#e2e8f0';
   ctx.fillRect(0, 405, STAGE_WIDTH, 135);
+  paintGround(ctx, 405, 'gloss', timeOfDay);
   ctx.fillStyle = '#0284c7';
   ctx.fillRect(0, 402, STAGE_WIDTH, 6);
 
@@ -4039,6 +3860,7 @@ function renderHauntedBari(ctx, scene, timeOfDay, t, cfg) {
   grd.addColorStop(1, '#090d16');
   ctx.fillStyle = grd;
   ctx.fillRect(0, 398, STAGE_WIDTH, 142);
+  paintGround(ctx, 398, 'mud', 'night');
 
   // Old Weathered Wooden Bench under Banyan Tree
   if (cfg.showFurniture !== false) {
@@ -4162,14 +3984,7 @@ export function renderSceneBackground(ctx, scene, timeOfDay = 'day', t = 0, scen
   //Controllable Road Vehicles (Microbus, Bus, Truck, or Train — Moving or Stopped!)
   renderRoadVehiclesForScene(ctx, scene, timeOfDay, t, cfg);
 
-  // Time-of-Day lighting overlay
-  if (timeOfDay === 'night') {
-    ctx.fillStyle = 'rgba(15, 23, 42, 0.24)';
-    ctx.fillRect(0, 0, STAGE_WIDTH, STAGE_HEIGHT);
-  } else if (timeOfDay === 'sunset') {
-    ctx.fillStyle = 'rgba(251, 113, 133, 0.08)';
-    ctx.fillRect(0, 0, STAGE_WIDTH, STAGE_HEIGHT);
-  }
+
 }
 
 /**
@@ -4303,6 +4118,9 @@ export function renderSceneForegroundAndAtmosphere(
       ctx.restore();
     }
   }
+
+  // Light, night/sunset colour and vignette over the whole frame
+  paintGrade(ctx, timeOfDay, INDOOR_SCENES.has(id));
 
   // 3. Cinema Mood Color Grading Overlay
   if (cfg.moodTint === 'warm') {
