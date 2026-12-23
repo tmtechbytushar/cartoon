@@ -28,6 +28,7 @@ import {
   adminSendNotification,
   adminDeleteNotification,
 } from '../api';
+import { AzureGuide } from './VoiceKeyGuide';
 
 function parseFirebaseSnippet(raw) {
   const out = {};
@@ -915,6 +916,7 @@ export default function AdminPanelModal({ isOpen, onClose, currentUser, onShowTo
                   </span>
                 </div>
 
+                <AzureGuide />
                 <label className="field-label" htmlFor="azure-key">Azure Speech Key (KEY 1)</label>
                 <input
                   id="azure-key"

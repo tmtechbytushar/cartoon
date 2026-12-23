@@ -93,6 +93,7 @@ import ApiExplorerModal from './components/ApiExplorerModal';
 import LoginScreen from './components/LoginScreen';
 import CharacterImportModal from './components/CharacterImportModal';
 import AdminPanelModal from './components/AdminPanelModal';
+import { AzureGuide, OpenRouterGuide } from './components/VoiceKeyGuide';
 
 const QUICK_COLOR_SWATCHES = [
   '#ef4444',
@@ -167,6 +168,8 @@ function connectVoiceNodeWithFx(audioCtx, srcNode, destNode, clip, characterId) 
     } catch {}
   }
 }
+
+const azureKeyStorage = (userId) => `toongram_azure_voice:${userId || 'guest'}`;
 
 function getNormalizedSceneClips(proj) {
   if (Array.isArray(proj?.sceneClips) && proj.sceneClips.length > 0) return proj.sceneClips;
@@ -279,6 +282,13 @@ export default function App() {
   // Bangla AI voice (Azure). Until the server has a key, the browser voice is used.
   const [aiVoice, setAiVoice] = useState({ enabled: false, voices: [], maxChars: 500, remainingToday: 0 });
   const [aiVoiceId, setAiVoiceId] = useState('');
+  // The user's own Azure key, kept in this browser only and per account
+  const [ownAzure, setOwnAzure] = useState(null);
+  const [azureKeyInput, setAzureKeyInput] = useState('');
+  const [azureRegionInput, setAzureRegionInput] = useState('centralindia');
+  const [azureKeyError, setAzureKeyError] = useState('');
+  const [checkingAzureKey, setCheckingAzureKey] = useState(false);
+  const aiVoiceOn = aiVoice.enabled || Boolean(ownAzure);
 
   // OpenRouter API Key & Free-First Voice Models State
   const [openRouterKey, setOpenRouterKey] = useState(
@@ -325,6 +335,15 @@ export default function App() {
     };
     // Also runs when the admin panel closes, as the key may have changed there
   }, [currentUser?.id, adminModalOpen]);
+
+  useEffect(() => {
+    let saved = null;
+    try {
+      saved = JSON.parse(localStorage.getItem(azureKeyStorage(currentUser?.id)));
+    } catch {}
+    setOwnAzure(saved?.key && saved?.region ? saved : null);
+    if (saved?.region) setAzureRegionInput(saved.region);
+  }, [currentUser?.id]);
 
   // Subscribe to Browser Native TTS Voices
   useEffect(() => {
@@ -620,7 +639,7 @@ export default function App() {
       setSelectedOrVoice('auto');
     }
 
-    if (aiVoice.enabled) {
+    if (aiVoiceOn) {
       const clip = selectedBlock?.voiceClip?.mode === 'ai-voice' ? selectedBlock.voiceClip : null;
       const gender = charMeta?.gender === 'female' ? 'female' : 'male';
       setAiVoiceId(clip?.voiceId || aiVoice.voices.find((v) => v.gender === gender)?.id || '');
@@ -645,7 +664,7 @@ export default function App() {
     if (best) setSelectedVoiceURI(best.voiceURI);
     setTtsPitch(charMeta?.voicePreset?.pitchRate || 1.0);
     setTtsRate(1.0);
-  }, [selectedActor?.instanceId, selectedBlock?.id, browserVoices, characterMap, aiVoice.enabled]);
+  }, [selectedActor?.instanceId, selectedBlock?.id, browserVoices, characterMap, aiVoiceOn]);
 
   const ensureUnlockedAudioCtx = () => {
     const AudioCtx = window.AudioContext || window.webkitAudioContext;
@@ -1665,6 +1684,7 @@ export default function App() {
       voice: aiVoiceId,
       rate: ttsRate,
       pitch: ttsPitch,
+      ...(ownAzure ? { azureKey: ownAzure.key, azureRegion: ownAzure.region } : {}),
     });
     if (remainingToday !== null) setAiVoice((prev) => ({ ...prev, remainingToday }));
     const analyzed = await analyzeAudioBlob(blob);
@@ -1706,6 +1726,33 @@ export default function App() {
     setCurrentTime(selectedBlock.startTime);
     setIsPlaying(true);
     return analyzed;
+  };
+
+  const handleSaveOwnAzure = async (e) => {
+    e.preventDefault();
+    const key = azureKeyInput.trim();
+    const region = azureRegionInput.trim().toLowerCase().replace(/\s+/g, '');
+    setAzureKeyError('');
+    setCheckingAzureKey(true);
+    try {
+      // A real, very short voice proves the key works before it is saved
+      await generateAiVoice({ text: 'সালাম', voice: 'bn-BD-NabanitaNeural', azureKey: key, azureRegion: region });
+      localStorage.setItem(azureKeyStorage(currentUser?.id), JSON.stringify({ key, region }));
+      setOwnAzure({ key, region });
+      setAzureKeyInput('');
+      setVoiceTab('browser-tts');
+      showToast('আপনার Azure key চালু হয়েছে!');
+    } catch (err) {
+      setAzureKeyError(err.message);
+    } finally {
+      setCheckingAzureKey(false);
+    }
+  };
+
+  const handleRemoveOwnAzure = () => {
+    localStorage.removeItem(azureKeyStorage(currentUser?.id));
+    setOwnAzure(null);
+    showToast('Azure key সরানো হয়েছে');
   };
 
   const handleGenerateAiVoice = async () => {
@@ -1872,10 +1919,8 @@ export default function App() {
         const resFetch = await fetch(resp.audioBase64);
         const rawBlob = await resFetch.blob();
         const audioBlob = await normalizeAudioBlob(rawBlob, resp.mimeType || '');
-        const playableUrl =
-          resp.audioUrl && !String(resp.audioUrl).startsWith('data:')
-            ? resp.audioUrl
-            : URL.createObjectURL(audioBlob);
+        // Keep the audio itself: a blob: link would stop working after a reload
+        const playableUrl = resp.audioUrl || resp.audioBase64;
 
         let analyzed;
         try {
@@ -1946,7 +1991,7 @@ export default function App() {
       } else {
         // B) Free OpenRouter AI Model generated dialogue -> voice & lip-sync via Browser TTS!
         const aiLine = resp.dialogue || selectedBlock.dialogue || 'Hello!';
-        if (aiVoice.enabled) await applyAiVoice(aiLine);
+        if (aiVoiceOn) await applyAiVoice(aiLine);
         else applyPhoneticBrowserTTS(aiLine);
         setVoicePrompt('');
         showToast(`Free OpenRouter AI Dialogue + TTS Lip-Sync applied!`);
@@ -2672,7 +2717,7 @@ export default function App() {
           </div>
 
           <button
-            className={`btn-secondary or-header-btn ${orConnectedInfo ? 'connected' : ''}`}
+            className={`btn-secondary or-header-btn ${orConnectedInfo || ownAzure ? 'connected' : ''}`}
             onClick={() => {
               if (!selectedActorId && project?.actors?.length > 0) {
                 setSelectedActorId(project.actors[0].instanceId);
@@ -2683,10 +2728,10 @@ export default function App() {
               setVoiceTab('openrouter');
               setOrKeyModalOpen(true);
             }}
-            title="Connect OpenRouter API Key & Select Free Voice Models"
+            title="Free Voice API: Azure ও OpenRouter key বসান"
           >
             <KeyRound size={14} />
-            <span>{orConnectedInfo ? 'OpenRouter Connected' : 'OpenRouter Key'}</span>
+            <span style={{ whiteSpace: 'nowrap' }}>Free Voice API</span>
           </button>
 
           <button
@@ -3987,7 +4032,7 @@ export default function App() {
                       className={voiceTab === 'browser-tts' ? 'active' : ''}
                       onClick={() => setVoiceTab('browser-tts')}
                     >
-                      {aiVoice.enabled ? 'AI ভয়েস' : 'Free Browser'}
+                      {aiVoiceOn ? 'AI ভয়েস' : 'Free Browser'}
                     </button>
                     <button
                       className={voiceTab === 'openrouter' ? 'active' : ''}
@@ -4058,7 +4103,7 @@ export default function App() {
                   />
 
                   {/* MODE A: BANGLA AI VOICE, OR THE BROWSER VOICE UNTIL IT IS SET UP */}
-                  {voiceTab === 'browser-tts' && aiVoice.enabled && (
+                  {voiceTab === 'browser-tts' && aiVoiceOn && (
                     <>
                       <div className="tts-settings-box">
                         <label className="field-label">ভয়েস</label>
@@ -4099,7 +4144,8 @@ export default function App() {
                           </div>
                         </div>
                         <small className="helper-note">
-                          বাংলা হরফে লিখলে উচ্চারণ সবচেয়ে ভালো হয়। আজ আর {aiVoice.remainingToday} অক্ষর বাকি।
+                          বাংলা হরফে লিখলে উচ্চারণ সবচেয়ে ভালো হয়।{' '}
+                          {ownAzure ? 'আপনার নিজের Azure key চলছে।' : `আজ আর ${aiVoice.remainingToday} অক্ষর বাকি।`}
                         </small>
                       </div>
 
@@ -4112,8 +4158,15 @@ export default function App() {
                       </button>
                     </>
                   )}
-                  {voiceTab === 'browser-tts' && !aiVoice.enabled && (
+                  {voiceTab === 'browser-tts' && !aiVoiceOn && (
                     <>
+                      <button
+                        type="button"
+                        className="btn-connect-key btn-full"
+                        onClick={() => setOrKeyModalOpen(true)}
+                      >
+                        <KeyRound size={14} /> ভালো বাংলা ভয়েস চালু করুন
+                      </button>
                       <div className="tts-settings-box">
                         <label className="field-label">
                           Browser Free Voice ({browserVoices.length} available)
@@ -4584,8 +4637,8 @@ export default function App() {
               <div className="modal-title-row">
                 <KeyRound size={20} className="accent-icon" />
                 <div>
-                  <h3>Connect OpenRouter API Key</h3>
-                  <p>API Key দিলে Voice ও AI-এর সব FREE Model সবার উপরে চলে আসবে</p>
+                  <h3>Free Voice API</h3>
+                  <p>নিজের API key বসান। key শুধু এই ব্রাউজারে থাকে, সাইটে জমা হয় না।</p>
                 </div>
               </div>
               <button className="icon-btn" onClick={() => setOrKeyModalOpen(false)}>
@@ -4594,6 +4647,8 @@ export default function App() {
             </div>
 
             <div className="modal-body">
+              <h4>Fish Audio ও অন্য ফ্রি ভয়েস (OpenRouter)</h4>
+              <OpenRouterGuide />
               <label className="field-label">OpenRouter API Key (sk-or-v1-...)</label>
               <div className="or-key-row" style={{ marginBottom: 10 }}>
                 <input
@@ -4602,7 +4657,6 @@ export default function App() {
                   style={{ padding: '9px 11px', fontSize: 13 }}
                   placeholder="sk-or-v1-..."
                   value={openRouterKey}
-                  autoFocus
                   onChange={(e) => {
                     setOpenRouterKey(e.target.value);
                     if (orErrorMsg) setOrErrorMsg('');
@@ -4709,6 +4763,52 @@ export default function App() {
                   </div>
                 </div>
               )}
+
+              <form className="voice-key-section" onSubmit={handleSaveOwnAzure}>
+                <div className="row-between">
+                  <h4>Azure — বাংলা AI ভয়েস</h4>
+                  <span className={`admin-tag ${aiVoiceOn ? 'push' : ''}`}>
+                    {ownAzure ? '✓ আপনার key চলছে' : aiVoice.enabled ? '✓ সাইটের ভয়েস চলছে' : 'key নেই'}
+                  </span>
+                </div>
+                <AzureGuide />
+                <label className="field-label" htmlFor="own-azure-key">
+                  Azure Speech Key (KEY 1)
+                </label>
+                <input
+                  id="own-azure-key"
+                  type="password"
+                  className="studio-input"
+                  autoComplete="new-password"
+                  placeholder={ownAzure ? 'বদলাতে চাইলে নতুন key পেস্ট করুন' : 'Speech service → Keys and Endpoint → KEY 1'}
+                  value={azureKeyInput}
+                  onChange={(e) => setAzureKeyInput(e.target.value)}
+                  required
+                />
+                <label className="field-label" htmlFor="own-azure-region">
+                  Region
+                </label>
+                <input
+                  id="own-azure-region"
+                  type="text"
+                  className="studio-input"
+                  placeholder="centralindia"
+                  value={azureRegionInput}
+                  onChange={(e) => setAzureRegionInput(e.target.value)}
+                  required
+                />
+                <div style={{ display: 'flex', gap: 8, marginTop: 10 }}>
+                  <button type="submit" className="btn-connect-key btn-full" disabled={checkingAzureKey}>
+                    <KeyRound size={15} /> {checkingAzureKey ? 'Key যাচাই হচ্ছে...' : 'যাচাই করে সেভ করুন'}
+                  </button>
+                  {ownAzure && (
+                    <button type="button" className="btn-danger" onClick={handleRemoveOwnAzure}>
+                      সরান
+                    </button>
+                  )}
+                </div>
+                {azureKeyError && <div className="or-error-banner">{azureKeyError}</div>}
+              </form>
             </div>
           </div>
         </div>

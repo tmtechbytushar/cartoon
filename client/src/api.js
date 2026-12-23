@@ -358,6 +358,9 @@ function checkModelIsFreeClient(m) {
   return vals.every((n) => !Number.isNaN(n) && n === 0);
 }
 
+// Free and fluent in Bangla, so it is listed first and picked by default
+const RECOMMENDED_VOICE_MODEL = 'fish-audio/s3-pro:free';
+
 async function fetchOpenRouterModelsDirectBrowser(cleanKey) {
   const headers = {
     Authorization: `Bearer ${cleanKey}`,
@@ -443,7 +446,7 @@ async function fetchOpenRouterModelsDirectBrowser(cleanKey) {
 
     modelMap.set(m.id, {
       id: m.id,
-      name: m.name || m.id,
+      name: m.id === RECOMMENDED_VOICE_MODEL ? `${m.name || m.id} — বাংলার জন্য ভালো` : m.name || m.id,
       isFree,
       voiceCapability,
       voices: supportedVoices,
@@ -457,6 +460,8 @@ async function fetchOpenRouterModelsDirectBrowser(cleanKey) {
   generalList.forEach((m) => upsert(m, null));
 
   const sortedModels = Array.from(modelMap.values()).sort((a, b) => {
+    if (a.id === RECOMMENDED_VOICE_MODEL) return -1;
+    if (b.id === RECOMMENDED_VOICE_MODEL) return 1;
     if (a.tier !== b.tier) return a.tier - b.tier;
     if (a.id === 'openrouter/free') return -1;
     if (b.id === 'openrouter/free') return 1;
@@ -782,6 +787,12 @@ export async function generateOpenRouterTTS(payload) {
     }
 
     if (!sp.ok) {
+      if (sp.status === 429) {
+        throw new Error('ফ্রি ভয়েসের সীমা শেষ বা সার্ভিস ব্যস্ত। একটু পরে চেষ্টা করুন, দিনের সীমা শেষ হলে আগামীকাল।');
+      }
+      if (sp.status === 402) {
+        throw new Error('OpenRouter-এ ক্রেডিট নেই। FREE লেখা মডেল বাছাই করুন।');
+      }
       const txt = await sp.text();
       throw new Error(`OpenRouter Speech Error (${sp.status}): ${txt.slice(0, 160)}`);
     }

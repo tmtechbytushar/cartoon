@@ -1633,18 +1633,24 @@ function getTtsConfig() {
 app.get('/api/v1/tts/config', requireAuth, (req, res) => {
   const config = getTtsConfig();
   res.setHeader('Cache-Control', 'no-store');
-  if (!config.enabled) return res.json({ enabled: false, voices: [] });
+  // Voices are always listed: a user can bring their own key
   res.json({
-    enabled: true,
+    enabled: config.enabled,
     voices: azureTts.VOICES,
     maxChars: azureTts.MAX_CHARS,
     remainingToday: azureTts.remainingToday(loadDb(), req.user.id, config),
   });
 });
 
-app.post('/api/v1/tts', requireAuth, ttsUserRateLimit, ttsSiteRateLimit, async (req, res) => {
+// A user's own key is used for this one call only: it is never stored or logged,
+// and does not count towards the site's limits.
+const siteLimitUnlessOwnKey = (req, res, next) =>
+  req.body?.azureKey ? next() : ttsSiteRateLimit(req, res, next);
+
+app.post('/api/v1/tts', requireAuth, ttsUserRateLimit, siteLimitUnlessOwnKey, async (req, res) => {
+  const usesOwnKey = Boolean(req.body?.azureKey);
   const config = getTtsConfig();
-  if (!config.enabled) return res.status(503).json({ error: 'AI ভয়েস এখনো চালু করা হয়নি।' });
+  if (!usesOwnKey && !config.enabled) return res.status(503).json({ error: 'AI ভয়েস এখনো চালু করা হয়নি।' });
   if (!formatPublicUser(req.user).permissions.canAiVoice) {
     return res.status(403).json({ error: 'অ্যাডমিন আপনার অ্যাকাউন্টে ভয়েস ফিচার সীমাবদ্ধ করেছেন।' });
   }
@@ -1652,7 +1658,15 @@ app.post('/api/v1/tts', requireAuth, ttsUserRateLimit, ttsSiteRateLimit, async (
   const userId = req.user.id;
   let reserved = 0;
   try {
+    const own = azureTts.readOwnConfig(req.body);
     const { ssml, chars } = azureTts.buildRequest(req.body);
+    if (own) {
+      const audio = await azureTts.synthesize(ssml, own);
+      res.setHeader('Content-Type', 'audio/mpeg');
+      res.setHeader('Cache-Control', 'no-store');
+      return res.send(audio);
+    }
+
     const db = loadDb();
     azureTts.reserve(db, userId, chars, config);
     saveDb(db);
@@ -1670,6 +1684,9 @@ app.post('/api/v1/tts', requireAuth, ttsUserRateLimit, ttsSiteRateLimit, async (
       saveDb(db);
     }
     if (!(err instanceof azureTts.TtsError)) console.error('TTS failed:', err.message);
+    if (usesOwnKey && err.status === 503) {
+      return res.status(400).json({ error: 'Azure আপনার key বা region মানেনি। দুটোই মিলিয়ে দেখুন।' });
+    }
     res.status(err.status || 500).json({
       error: err instanceof azureTts.TtsError ? err.message : 'ভয়েস তৈরি করা যায়নি। আবার চেষ্টা করুন।',
     });

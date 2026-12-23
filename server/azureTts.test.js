@@ -20,6 +20,14 @@ test('a key saved in the admin panel wins over the environment', () => {
   assert.equal(tts.readConfig({}, { key: 'saved', region: '../x' }).enabled, false);
 });
 
+test('reads a user key only when it is valid', () => {
+  assert.equal(tts.readOwnConfig({}), null);
+  assert.equal(tts.readOwnConfig({ azureKey: ' mine ', azureRegion: 'East US' }).key, 'mine');
+  assert.throws(() => tts.readOwnConfig({ azureKey: 'mine', azureRegion: 'x.evil.test/' }), { status: 400 });
+  assert.throws(() => tts.readOwnConfig({ azureKey: 'a\nb', azureRegion: 'eastus' }), { status: 400 });
+  assert.throws(() => tts.readOwnConfig({ azureKey: { a: 1 }, azureRegion: 'eastus' }), { status: 400 });
+});
+
 test('escapes dialogue and clamps rate and pitch', () => {
   const { ssml } = tts.buildRequest({ text: '</voice><audio src="x"/> চা & মুড়ি\u0000', voice, rate: 9, pitch: 0.85 });
   assert.ok(!ssml.includes('<audio'));

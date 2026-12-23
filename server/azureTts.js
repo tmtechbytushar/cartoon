@@ -55,6 +55,17 @@ function readConfig(env = process.env, saved = null) {
   };
 }
 
+/** A user's own key, sent with the request. Returns null when none was sent. */
+function readOwnConfig(body) {
+  if (!body?.azureKey) return null;
+  const key = typeof body.azureKey === 'string' ? body.azureKey.trim() : '';
+  const config = readConfig({}, { key, region: body.azureRegion });
+  if (!config.enabled || key.length > 200 || /[^\x21-\x7e]/.test(key)) {
+    throw new TtsError(400, 'সঠিক key আর region দিন (যেমন centralindia)।');
+  }
+  return config;
+}
+
 function escapeXml(value) {
   return String(value)
     .replace(/[^\t\n\r\u0020-\uD7FF\uE000-\uFFFD\u{10000}-\u{10FFFF}]/gu, '')
@@ -175,6 +186,7 @@ module.exports = {
   MAX_CHARS,
   TtsError,
   readConfig,
+  readOwnConfig,
   loadSaved,
   saveKey,
   buildRequest,
