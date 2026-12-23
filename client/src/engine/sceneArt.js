@@ -1,4 +1,4 @@
-// Shared scene art: sky, clouds, trees, floors, walls, windows and light.
+// Shared scene art: caches, hills, trees, floors, walls, windows and light.
 // Anything detailed but static is painted once into a cached sprite, so the
 // extra detail costs one drawImage per frame instead of hundreds of paths.
 
@@ -7,7 +7,7 @@ const H = 540;
 const sprites = new Map();
 const MAX_SPRITES = 48;
 
-function sprite(key, w, h, res, paint) {
+export function sprite(key, w, h, res, paint) {
   let c = sprites.get(key);
   if (c) {
     sprites.delete(key); // refresh LRU order
@@ -25,8 +25,57 @@ function sprite(key, w, h, res, paint) {
   return c;
 }
 
+/** Evening and night colour for a finished drawing, leaving its cut-out shape. */
+const TINT = { night: '#6675b2', sunset: '#ffcfa6', nightIn: '#c6b2be', sunsetIn: '#ffe2c4' };
+export function tintLayer(g, tod, indoor = false) {
+  const col = TINT[indoor ? `${tod}In` : tod];
+  if (!col) return;
+  const src = g.canvas;
+  const copy = document.createElement('canvas');
+  copy.width = src.width;
+  copy.height = src.height;
+  copy.getContext('2d').drawImage(src, 0, 0);
+  g.save();
+  g.setTransform(1, 0, 0, 1, 0, 0);
+  g.globalCompositeOperation = 'multiply';
+  g.fillStyle = col;
+  g.fillRect(0, 0, src.width, src.height);
+  g.globalCompositeOperation = 'destination-in';
+  g.drawImage(copy, 0, 0);
+  g.restore();
+}
+
+/**
+ * One finished scene layer. Sprites made while painting it are dropped again,
+ * and only a few layers are kept, so memory stays small on phones.
+ */
+const layers = new Map();
+export function sceneLayer(key, res, tod, indoor, paint, lights) {
+  let c = layers.get(key);
+  if (c) {
+    layers.delete(key);
+    layers.set(key, c);
+    return c;
+  }
+  const before = new Set(sprites.keys());
+  c = document.createElement('canvas');
+  c.width = Math.round(W * res);
+  c.height = Math.round(H * res);
+  const g = c.getContext('2d');
+  g.scale(res, res);
+  g.lineCap = 'round';
+  g.lineJoin = 'round';
+  paint(g);
+  tintLayer(g, tod, indoor);
+  if (lights && tod !== 'day') lights(g);
+  [...sprites.keys()].forEach((k) => before.has(k) || sprites.delete(k));
+  layers.set(key, c);
+  if (layers.size > 5) layers.delete(layers.keys().next().value);
+  return c;
+}
+
 // Small deterministic random so art never flickers between repaints
-function rng(seed) {
+export function rng(seed) {
   let s = seed * 9301 + 49297;
   return () => {
     s = (s * 16807 + 11) % 2147483647;
@@ -46,103 +95,6 @@ function radial(g, x, y, r0, r1, stops) {
   return gr;
 }
 
-/* ------------------------------ Sky & clouds ------------------------------ */
-
-export function paintSky(ctx, palette, tod, t) {
-  const cols = palette?.[tod] || palette?.day || ['#6ec6ff', '#bfe9ff'];
-  const img = sprite(`sky|${tod}|${cols.join()}`, W, H, 1, (g) => {
-    g.fillStyle = linear(g, 0, 0, 0, H * 0.74, [[0, cols[0]], [1, cols[1]]]);
-    g.fillRect(0, 0, W, H);
-    if (tod === 'night') {
-      const r = rng(7);
-      for (let i = 0; i < 130; i++) {
-        g.fillStyle = `rgba(226,236,255,${(0.15 + r() * 0.55).toFixed(2)})`;
-        const s = 0.5 + r() * 1.1;
-        g.fillRect(r() * W, r() * r() * 330, s, s);
-      }
-      g.fillStyle = radial(g, 810, 88, 20, 230, [[0, 'rgba(219,234,254,0.42)'], [0.35, 'rgba(147,197,253,0.13)'], [1, 'rgba(147,197,253,0)']]);
-      g.fillRect(560, 0, 400, 330);
-      g.fillStyle = radial(g, 800, 78, 4, 40, [[0, '#fffef2'], [1, '#e7e3c4']]);
-      g.beginPath();
-      g.arc(810, 88, 29, 0, Math.PI * 2);
-      g.fill();
-      g.fillStyle = 'rgba(148,144,112,0.28)';
-      [[802, 80, 6], [820, 96, 8], [816, 74, 3.4], [799, 100, 4]].forEach(([x, y, q]) => {
-        g.beginPath();
-        g.arc(x, y, q, 0, Math.PI * 2);
-        g.fill();
-      });
-    } else {
-      const sun = tod === 'sunset';
-      const y = sun ? 175 : 88;
-      const glow = sun ? '255,190,110' : '255,247,205';
-      g.fillStyle = radial(g, 790, y, 10, sun ? 430 : 300, [[0, `rgba(${glow},0.85)`], [0.2, `rgba(${glow},0.4)`], [1, `rgba(${glow},0)`]]);
-      g.fillRect(0, 0, W, H);
-      g.fillStyle = radial(g, 784, y - 6, 4, 38, [[0, '#fffdf0'], [0.7, sun ? '#ffd9a0' : '#fff0a3'], [1, sun ? '#ff9d5c' : '#ffdf5e']]);
-      g.beginPath();
-      g.arc(790, y, 35, 0, Math.PI * 2);
-      g.fill();
-      // Pale haze where the sky meets the land
-      g.fillStyle = linear(g, 0, 190, 0, 400, [[0, 'rgba(255,255,255,0)'], [1, sun ? 'rgba(255,226,190,0.5)' : 'rgba(255,255,255,0.5)']]);
-      g.fillRect(0, 190, W, 350);
-    }
-  });
-  ctx.drawImage(img, 0, 0, W, H);
-
-  if (tod === 'night') {
-    [[85, 48], [160, 128], [310, 42], [395, 76], [510, 82], [660, 52], [920, 120]].forEach(([x, y], i) => {
-      ctx.globalAlpha = 0.35 + 0.6 * Math.abs(Math.sin(t * 2.1 + i * 1.3));
-      ctx.fillStyle = '#ffffff';
-      ctx.fillRect(x - 1.2, y - 1.2, 2.4, 2.4);
-    });
-    ctx.globalAlpha = 1;
-  }
-}
-
-export function paintClouds(ctx, tod, t, speed = 1) {
-  const tone = {
-    day: ['#ffffff', '#c9dcee'],
-    sunset: ['#fff1e2', '#e39a93'],
-    night: ['#4a5a7d', '#26324f'],
-  }[tod] || ['#ffffff', '#c9dcee'];
-  const shapes = [
-    { base: 110, y: 66, s: 1.05, v: 12, k: 1 },
-    { base: 450, y: 104, s: 0.72, v: 8.5, k: 2 },
-    { base: 760, y: 60, s: 0.94, v: 14, k: 3 },
-    { base: 330, y: 168, s: 0.5, v: 5, k: 2 },
-  ];
-  shapes.forEach((c) => {
-    const img = sprite(`cloud|${tod}|${c.k}`, 190, 90, 1.5, (g) => {
-      const r = rng(c.k * 31);
-      const puffs = [];
-      for (let i = 0; i < 11; i++) {
-        const u = i / 10;
-        puffs.push([24 + u * 142, 64 - Math.sin(u * Math.PI) * (20 + r() * 14), 12 + Math.sin(u * Math.PI) * (11 + r() * 8)]);
-      }
-      const blob = (dx, dy, k) => {
-        g.beginPath();
-        puffs.forEach(([x, y, q]) => {
-          g.moveTo(x + dx + q * k, y + dy);
-          g.arc(x + dx, y + dy, q * k, 0, Math.PI * 2);
-        });
-        g.fill();
-      };
-      // Flat-ish base, shaded underside, lit crown
-      g.beginPath();
-      g.rect(0, 0, 190, 74);
-      g.clip();
-      g.fillStyle = tone[1];
-      blob(0, 2, 1);
-      g.fillStyle = linear(g, 0, 18, 0, 76, [[0, tone[0]], [0.55, tone[0]], [1, tone[1]]]);
-      blob(1.5, -3, 0.93);
-    });
-    const x = ((c.base + t * c.v * speed) % (W + 260)) - 180;
-    ctx.globalAlpha = tod === 'night' ? 0.55 : 0.94;
-    ctx.drawImage(img, x, c.y - 45, 190 * c.s, 90 * c.s);
-  });
-  ctx.globalAlpha = 1;
-}
-
 /* ---------------------------- Land behind scenes --------------------------- */
 
 const LAND = {
@@ -154,7 +106,7 @@ const LAND = {
 /** Hazy ridges and a tree line; `y` is where they meet the ground. */
 export function paintBackdrop(ctx, y, tod, hills = true) {
   const c = LAND[tod] || LAND.day;
-  const img = sprite(`back|${tod}|${hills}`, W, 190, 1, (g) => {
+  const img = sprite(`back|${tod}|${hills}`, W, 190, 2, (g) => {
     const ridge = (base, amp, seed, col) => {
       g.fillStyle = col;
       g.beginPath();
@@ -193,41 +145,6 @@ export function paintBackdrop(ctx, y, tod, hills = true) {
 
 /* ---------------------------------- Trees --------------------------------- */
 
-// blobs: [x, y, radius]; light comes from the upper right, like the sun
-function foliage(g, blobs, cols, seed, leaves) {
-  const r = rng(seed);
-  g.fillStyle = cols[0];
-  g.beginPath();
-  blobs.forEach(([x, y, q]) => {
-    for (let a = 0; a < 6.28; a += 0.5) {
-      const k = q * (0.24 + r() * 0.12);
-      const px = x + Math.cos(a) * q * 0.82;
-      const py = y + Math.sin(a) * q * 0.82;
-      g.moveTo(px + k, py);
-      g.arc(px, py, k, 0, Math.PI * 2);
-    }
-    g.moveTo(x + q * 0.85, y);
-    g.arc(x, y, q * 0.85, 0, Math.PI * 2);
-  });
-  g.fill();
-  for (let layer = 1; layer < cols.length; layer++) {
-    g.fillStyle = cols[layer];
-    const shift = layer / cols.length;
-    for (let i = 0; i < leaves; i++) {
-      const [x, y, q] = blobs[Math.floor(r() * blobs.length)];
-      const a = r() * 6.28;
-      const d = Math.sqrt(r()) * q * (1.02 - shift * 0.45);
-      const px = x + Math.cos(a) * d + q * 0.34 * shift;
-      const py = y + Math.sin(a) * d - q * 0.42 * shift;
-      g.beginPath();
-      g.ellipse(px, py, 2.6 + r() * 3.6, 1.8 + r() * 1.8, r() * 3.1, 0, Math.PI * 2);
-      g.fill();
-    }
-  }
-}
-
-const GREENS = ['#174a2b', '#23703a', '#3a9447', '#6dbb52', '#a6d765'];
-
 function trunk(g, x, top, wTop, wBase) {
   g.fillStyle = linear(g, x - wBase, 0, x + wBase, 0, [[0, '#3f2614'], [0.6, '#7a5230'], [1, '#9a6c42']]);
   g.beginPath();
@@ -252,36 +169,6 @@ function groundShade(ctx, x, y, rx) {
   ctx.beginPath();
   ctx.ellipse(x - rx * 0.16, y, rx, rx * 0.13, 0, 0, Math.PI * 2);
   ctx.fill();
-}
-
-export function paintRoundTree(ctx, x, y, scale, t) {
-  const kind = Math.abs(Math.round(x)) % 3;
-  const img = sprite(`tree|${kind}`, 170, 190, 2, (g) => {
-    g.translate(85, 182);
-    trunk(g, 0, -90, 7, 13);
-    g.strokeStyle = '#5b3a20';
-    g.lineCap = 'round';
-    [[-26, -96, 5], [24, -98, 5], [4, -112, 6]].forEach(([bx, by, lw]) => {
-      g.lineWidth = lw;
-      g.beginPath();
-      g.moveTo(0, -56);
-      g.quadraticCurveTo(bx * 0.3, -78, bx, by);
-      g.stroke();
-    });
-    const sets = [
-      [[-30, -94, 30], [30, -92, 31], [0, -124, 38], [-20, -112, 28], [24, -116, 28]],
-      [[-34, -98, 25], [34, -100, 27], [-8, -134, 30], [18, -128, 30], [0, -100, 30]],
-      [[-24, -88, 32], [26, -90, 32], [-14, -120, 32], [16, -122, 34], [0, -140, 24]],
-    ];
-    foliage(g, sets[kind], GREENS, 13 + kind, 150);
-  });
-  const sway = Math.sin(t * 1.5 + x) * 0.012;
-  groundShade(ctx, x, y + 2, 58 * scale);
-  ctx.save();
-  ctx.translate(x, y);
-  ctx.transform(scale, 0, -sway * scale, scale, 0, 0);
-  ctx.drawImage(img, -85, -182, 170, 190);
-  ctx.restore();
 }
 
 function frond(g, len, col, rib) {
@@ -315,16 +202,36 @@ export function paintPalmTree(ctx, x, y, scale, t, flip = 1) {
   const stem = sprite('palm-stem', 70, 190, 2, (g) => {
     g.translate(22, 182);
     const pt = (u) => [2 * (1 - u) * u * 18 + u * u * 24, -(2 * (1 - u) * u * 85 + u * u * 170)];
-    for (let i = 0; i < 46; i++) {
-      const u = i / 45;
-      const [px, py] = pt(u);
-      const hw = 8.5 - u * 3.6 + (i % 3 === 0 ? 0.8 : 0) + (u < 0.08 ? 3 * (1 - u / 0.08) : 0);
-      g.fillStyle = linear(g, px - hw, 0, px + hw, 0, [[0, '#4a2f1b'], [0.6, i % 3 ? '#8d6641' : '#6e4c2d'], [1, '#b58d60']]);
-      g.fillRect(px - hw, py - 4.5, hw * 2, 5.4);
+    const hw = (u) => 8.5 - u * 3.6 + (u < 0.1 ? 4 * (1 - u / 0.1) ** 2 : 0);
+    const side = (d) => Array.from({ length: 41 }, (_, n) => [pt(n / 40)[0] + d * hw(n / 40), pt(n / 40)[1]]);
+    const outline = [...side(-1), ...side(1).reverse()];
+    g.beginPath();
+    outline.forEach(([px, py], n) => (n ? g.lineTo(px, py) : g.moveTo(px, py)));
+    g.closePath();
+    g.fillStyle = '#8d6641';
+    g.fill();
+    g.clip();
+    // Shaded left edge, sunlit right edge, bark rings
+    [[-1, 'rgba(58,34,20,0.55)', 7], [1, 'rgba(226,184,128,0.55)', 5]].forEach(([d, col, lw]) => {
+      g.strokeStyle = col;
+      g.lineWidth = lw;
+      g.beginPath();
+      side(d).forEach(([px, py], n) => (n ? g.lineTo(px, py) : g.moveTo(px, py)));
+      g.stroke();
+    });
+    g.strokeStyle = 'rgba(60,34,18,0.45)';
+    g.lineWidth = 1.5;
+    g.beginPath();
+    for (let n = 1; n < 24; n++) {
+      const [px, py] = pt(n / 24);
+      const w = hw(n / 24);
+      g.moveTo(px - w, py - 1);
+      g.quadraticCurveTo(px, py + 4, px + w, py - 1);
     }
+    g.stroke();
   });
-  const crown = sprite('palm-crown', 230, 190, 2, (g) => {
-    g.translate(115, 82);
+  const crown = sprite('palm-crown', 250, 240, 2, (g) => {
+    g.translate(125, 128);
     const list = [[-2.95, 0], [-0.1, 0], [-2.55, 1], [-0.5, 1], [-3.45, 0], [0.35, 0], [-2.1, 2], [-1.0, 2], [-1.55, 1]];
     list.forEach(([a, tone]) => {
       g.save();
@@ -350,7 +257,7 @@ export function paintPalmTree(ctx, x, y, scale, t, flip = 1) {
   ctx.drawImage(stem, -22, -182, 70, 190);
   ctx.translate(24, -170);
   ctx.rotate(sway * 0.035);
-  ctx.drawImage(crown, -115, -82, 230, 190);
+  ctx.drawImage(crown, -125, -128, 250, 240);
   ctx.restore();
 }
 
@@ -402,44 +309,6 @@ export function paintBananaTree(ctx, x, y, scale, t) {
   ctx.restore();
 }
 
-export function paintPlant(ctx, x, y, s = 1) {
-  const img = sprite('plant', 100, 120, 2, (g) => {
-    g.translate(50, 114);
-    const cols = ['#1f6b3a', '#2f8a48', '#55ad5a'];
-    [-2.5, -0.65, -2.15, -1.0, -1.85, -1.25, -1.55].forEach((a, i) => {
-      g.save();
-      g.translate(0, -34);
-      g.rotate(a);
-      g.fillStyle = cols[i % 3];
-      g.beginPath();
-      g.moveTo(0, 0);
-      g.bezierCurveTo(16, -13, 40, -10, 58 + (i % 2) * 8, 0);
-      g.bezierCurveTo(40, 8, 16, 9, 0, 0);
-      g.fill();
-      g.strokeStyle = 'rgba(200,240,180,0.45)';
-      g.lineWidth = 1.1;
-      g.beginPath();
-      g.moveTo(2, 0);
-      g.lineTo(54, 0);
-      g.stroke();
-      g.restore();
-    });
-    g.fillStyle = linear(g, -18, 0, 18, 0, [[0, '#8f3d1c'], [0.6, '#d0683a'], [1, '#e58a57']]);
-    g.beginPath();
-    g.moveTo(-17, -36);
-    g.lineTo(17, -36);
-    g.lineTo(12, 0);
-    g.lineTo(-12, 0);
-    g.fill();
-    g.fillStyle = '#dd7b48';
-    g.fillRect(-19.5, -41, 39, 8);
-    g.fillStyle = 'rgba(70,20,5,0.3)';
-    g.fillRect(-17, -33, 34, 3);
-  });
-  groundShade(ctx, x, y, 24 * s);
-  ctx.drawImage(img, x - 50 * s, y - 114 * s, 100 * s, 120 * s);
-}
-
 /* ------------------------------ Ground & floors --------------------------- */
 
 const VANISH = 470;
@@ -459,7 +328,7 @@ function perspectiveLines(g, h, col, step, lw) {
 export function paintGround(ctx, y, kind, tod = 'day', bottom = H) {
   const h = bottom - y;
   const night = tod === 'night';
-  const img = sprite(`ground|${kind}|${y}|${bottom}|${night}`, W, h, 1, (g) => {
+  const img = sprite(`ground|${kind}|${y}|${bottom}|${night}`, W, h, 2, (g) => {
     const r = rng(y + kind.length * 17);
     const depth = () => Math.pow(r(), 0.8);
 
@@ -822,24 +691,6 @@ export function paintWindow(ctx, x, y, w, h, tod = 'day', opts = {}) {
 
 /* -------------------------- Volume, water and grade ------------------------ */
 
-/** Side shading, weathering and a lit edge over a flat building face. */
-export function shadeBuilding(ctx, x, y, w, h, night) {
-  const img = sprite(`bld|${w}|${h}|${night}`, w, h, 1, (g) => {
-    const r = rng(w * 3 + h);
-    g.fillStyle = linear(g, 0, 0, w, 0, [[0, 'rgba(10,14,40,0.34)'], [0.3, 'rgba(10,14,40,0.05)'], [0.85, 'rgba(255,248,225,0.14)'], [1, 'rgba(255,248,225,0.3)']]);
-    g.fillRect(0, 0, w, h);
-    g.fillStyle = linear(g, 0, 0, 0, h, [[0, 'rgba(255,255,255,0.12)'], [1, 'rgba(10,14,40,0.24)']]);
-    g.fillRect(0, 0, w, h);
-    for (let i = 0; i < 14; i++) {
-      const px = r() * w;
-      const l = 14 + r() * 50;
-      g.fillStyle = linear(g, 0, 10, 0, 10 + l, [[0, 'rgba(20,20,35,0.13)'], [1, 'rgba(20,20,35,0)']]);
-      g.fillRect(px, 10, 3 + r() * 6, l);
-    }
-  });
-  ctx.drawImage(img, x, y, w, h);
-}
-
 export function paintRipples(ctx, y, h, tod, t) {
   ctx.strokeStyle = tod === 'night' ? 'rgba(191,219,254,0.2)' : tod === 'sunset' ? 'rgba(255,225,180,0.42)' : 'rgba(255,255,255,0.36)';
   ctx.lineWidth = 1.6;
@@ -1001,70 +852,6 @@ export function paintBed(ctx, x, floorY, w, opts = {}) {
     g.fill();
   });
   ctx.drawImage(img, x - 24, floorY - 176, w + 60, 190);
-}
-
-/** Desk with drawers. Returns nothing; top surface is at floorY - h. */
-export function paintDesk(ctx, x, floorY, w, h, wood = ['#a9713f', '#6d4120']) {
-  const img = sprite(`desk|${w}|${h}|${wood[0]}`, w + 24, h + 16, 1.5, (g) => {
-    g.translate(12, 4);
-    g.fillStyle = 'rgba(15,10,25,0.28)';
-    g.beginPath();
-    g.ellipse(w / 2, h, w / 2 + 6, 6, 0, 0, Math.PI * 2);
-    g.fill();
-    box(g, 8, 8, 10, h - 8, 2, wood[0], wood[1]);
-    box(g, w - 66, 8, 58, h - 10, 3, wood[0], wood[1]);
-    g.fillStyle = 'rgba(20,10,5,0.35)';
-    g.fillRect(18, 10, w - 84, 8);
-    const dh = (h - 22) / 3;
-    for (let i = 0; i < 3; i++) {
-      g.strokeStyle = 'rgba(30,12,3,0.45)';
-      g.lineWidth = 1.4;
-      g.strokeRect(w - 61, 13 + i * dh, 48, dh - 4);
-      g.fillStyle = '#e8c987';
-      g.fillRect(w - 44, 13 + i * dh + (dh - 4) / 2 - 1.5, 14, 3);
-    }
-    box(g, 0, 0, w, 10, 3, '#e0ad74', wood[0]);
-  });
-  ctx.drawImage(img, x - 12, floorY - h - 4, w + 24, h + 16);
-}
-
-/** Panelled doors with handles over an already filled cabinet face. */
-export function paintCabinets(ctx, x, y, w, h) {
-  const img = sprite(`cab|${w}|${h}`, w, h, 1.5, (g) => {
-    g.fillStyle = linear(g, 0, 0, 0, h, [[0, 'rgba(255,220,170,0.2)'], [1, 'rgba(30,10,0,0.32)']]);
-    g.fillRect(0, 0, w, h);
-    const n = Math.max(1, Math.round(w / 92));
-    const dw = w / n;
-    for (let i = 0; i < n; i++) {
-      const dx = i * dw;
-      g.fillStyle = 'rgba(30,10,0,0.42)';
-      g.fillRect(dx, 0, 1.8, h);
-      g.fillStyle = linear(g, dx, 0, dx + dw, h, [[0, 'rgba(30,10,0,0.24)'], [1, 'rgba(255,220,170,0.16)']]);
-      g.fillRect(dx + 11, 11, dw - 22, h - 22);
-      g.strokeStyle = 'rgba(30,10,0,0.4)';
-      g.lineWidth = 1.4;
-      g.strokeRect(dx + 11, 11, dw - 22, h - 22);
-      g.fillStyle = '#e8c987';
-      g.beginPath();
-      g.roundRect(i % 2 ? dx + 4.5 : dx + dw - 7.5, h / 2 - 9, 3, 18, 1.5);
-      g.fill();
-    }
-  });
-  ctx.drawImage(img, x, y, w, h);
-}
-
-/** Leafy crown without a trunk (mangroves). */
-export function paintCanopy(ctx, x, y, t) {
-  const img = sprite('canopy', 240, 190, 1.5, (g) => {
-    g.translate(120, 95);
-    foliage(g, [[-52, 16, 44], [52, 14, 46], [0, -16, 58], [-30, -18, 40], [34, -20, 42], [0, 26, 44]], GREENS, 29, 260);
-  });
-  const sway = Math.sin(t * 1.3 + x) * 0.01;
-  ctx.save();
-  ctx.translate(x, y);
-  ctx.rotate(sway);
-  ctx.drawImage(img, -120, -95, 240, 190);
-  ctx.restore();
 }
 
 export function paintRug(ctx, x, y, rx, ry, col, trim) {

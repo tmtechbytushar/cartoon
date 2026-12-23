@@ -72,7 +72,8 @@ const VEHICLE_SHORT_ICONS = {
   bus: '🚌',
   truck: '🚚',
   train: '🚆',
-  'road-mix': '🚌🚐',
+  cng: '🛺',
+  'road-mix': '🚌🛺',
 };
 
 const TimelinePanel = memo(function TimelinePanel({

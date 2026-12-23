@@ -33,14 +33,15 @@ const CharacterAvatarCanvas = memo(function CharacterAvatarCanvas({
     const isFullSprite = character.isCustom && character.importType !== 'head-rig';
     const dummyActor = {
       name: character.name,
-      scale: isFullSprite ? (height / 165) : 0.72,
+      // Drawn characters are framed from the head to the chest
+      scale: height / (isFullSprite ? 165 : 112),
       flipX: false,
       colors: customColors || character.defaultColors,
     };
 
     const evalState = {
       x: width / 2 - (isFullSprite ? 0 : 2),
-      y: isFullSprite ? height - 4 : height + 18,
+      y: isFullSprite ? height - 4 : height * 1.5,
       action: 'idle',
       expression: 'happy',
       activeBlock: null,

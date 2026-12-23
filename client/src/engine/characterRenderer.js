@@ -1,23 +1,23 @@
 // Professional Lifelike 2.5D Illustrated Vector Character Rig, Custom Sprite Importer & Auto Lip-Sync Engine
 
 import {
-  shadeColor,
-  volume,
-  drawTaperedSegment,
-  drawSleeve,
-  drawIllustratedHand,
-  drawFootwear,
-  drawRealisticEyes,
-  drawBackHairLayer,
-  drawFrontHairAndAccessories,
-  traceTorso,
-  finishTorso,
-  drawLongHem,
-  drawStandingDrape,
-  drawSchoolSkirt,
-  drawNeckAndCollar,
+  dark,
+  drawArm,
+  drawBackHair,
+  drawBeard,
   drawCachedPart,
+  drawDrape,
+  drawEyes,
+  drawFace,
+  drawFrontHair,
+  drawLapDrape,
+  drawLeg,
+  drawMouth,
+  drawNeck,
+  drawTorso,
+  MOUTHS,
 } from './characterArt.js';
+import { computePose, solveKnee } from './characterPose.js';
 
 const CUSTOM_IMAGE_CACHE = new Map();
 const IMAGE_LOAD_SUBSCRIBERS = new Set();
@@ -54,346 +54,6 @@ function getCachedCharacterImage(url) {
   }
   CUSTOM_IMAGE_CACHE.set(url, entry);
   return entry;
-}
-
-function drawSculptedArm(ctx, x, y, ang1, ang2, opts) {
-  const {
-    len1 = 25,
-    len2 = 23,
-    sleeveType = 'short', // 'short' | 'three-quarter' | 'full' | 'sleeveless'
-    sleeveColor,
-    sleeveTrimColor,
-    skinBase,
-    skinShadow,
-    isFemale,
-    hasBangles,
-    hasWatch,
-    isBack = false,
-    heldItem = null,
-    globalTime = 0,
-  } = opts;
-
-  const armSkin = isBack ? shadeColor(skinBase, -12) : skinBase;
-  const armSkinDark = isBack ? shadeColor(skinShadow, -14) : skinShadow;
-  const armLine = shadeColor(armSkinDark, -18);
-  const topCloth = isBack ? shadeColor(sleeveColor, -15) : sleeveColor;
-
-  ctx.save();
-  ctx.translate(x, y);
-  ctx.rotate(ang1);
-
-  const rShoulder = isFemale ? 5.6 : 6.6;
-  const rElbow = isFemale ? 4.6 : 5.3;
-  const rWrist = isFemale ? 3.5 : 4.2;
-
-  // Upper Arm base
-  const upperGrad = volume(ctx, -rShoulder, rShoulder, armSkin);
-
-  if (sleeveType === 'full') {
-    const clothGrad = volume(ctx, -rShoulder, rShoulder, topCloth);
-    drawTaperedSegment(ctx, len1, rShoulder, rElbow, clothGrad, shadeColor(topCloth, -26));
-  } else if (sleeveType === 'sleeveless') {
-    drawTaperedSegment(ctx, len1, rShoulder * 0.92, rElbow, upperGrad, armLine);
-  } else {
-    // Skin first, then tailored short/half sleeve cap over upper arm
-    drawTaperedSegment(ctx, len1, rShoulder * 0.92, rElbow, upperGrad, armLine);
-    const sleeveLen = sleeveType === 'three-quarter' ? len1 * 0.95 : len1 * 0.62;
-    const clothGrad = volume(ctx, -rShoulder, rShoulder, topCloth);
-    drawSleeve(ctx, sleeveLen, rShoulder + 0.8, rElbow + 1.7, clothGrad, shadeColor(topCloth, -28), sleeveTrimColor);
-  }
-
-  // Forearm
-  ctx.translate(0, len1);
-  ctx.rotate(ang2);
-
-  if (sleeveType === 'full') {
-    const clothGrad = volume(ctx, -rElbow, rElbow, topCloth);
-    drawTaperedSegment(ctx, len2 - 2, rElbow, rWrist + 0.5, clothGrad, shadeColor(topCloth, -26));
-    // Crisp shirt cuff
-    ctx.fillStyle = '#f8fafc';
-    ctx.beginPath();
-    ctx.roundRect(-rWrist - 0.9, len2 - 3.6, (rWrist + 0.9) * 2, 3.6, 1);
-    ctx.fill();
-    ctx.strokeStyle = 'rgba(20, 16, 45, 0.2)';
-    ctx.beginPath();
-    ctx.moveTo(-rElbow + 1, 1);
-    ctx.quadraticCurveTo(0, 4, rElbow - 1, 1.5);
-    ctx.moveTo(-rElbow + 2, 4.5);
-    ctx.quadraticCurveTo(0, 6.5, rElbow - 2, 5);
-    ctx.stroke();
-  } else {
-    const foreGrad = volume(ctx, -rElbow, rElbow, armSkin);
-    drawTaperedSegment(ctx, len2, rElbow, rWrist, foreGrad, armLine);
-  }
-
-  // Optional Wristwatch
-  if (hasWatch && !isBack) {
-    ctx.fillStyle = '#1e293b';
-    ctx.fillRect(-rWrist - 0.5, len2 - 5.5, (rWrist + 0.5) * 2, 3);
-    ctx.fillStyle = '#eab308';
-    ctx.beginPath();
-    ctx.arc(0, len2 - 4, 2.2, 0, Math.PI * 2);
-    ctx.fill();
-  }
-
-  // Hand
-  ctx.translate(0, len2);
-  drawIllustratedHand(ctx, armSkin, armSkinDark, isFemale, hasBangles, sleeveTrimColor);
-
-  // Held Action Props in Front Hand (Smartphone / Steaming Tea Cup)
-  if (!isBack && heldItem === 'phone') {
-    ctx.save();
-    ctx.translate(2, 6);
-    ctx.rotate(-0.35);
-    ctx.fillStyle = '#0f172a';
-    ctx.strokeStyle = '#38bdf8';
-    ctx.lineWidth = 1.1;
-    ctx.beginPath();
-    ctx.roundRect(-4.5, -9, 9, 17, 2);
-    ctx.fill();
-    ctx.stroke();
-    ctx.fillStyle = '#38bdf8';
-    ctx.fillRect(-3.2, -6.8, 6.4, 11.5);
-    ctx.restore();
-  } else if (!isBack && heldItem === 'teacup') {
-    ctx.save();
-    ctx.translate(4, 7);
-    ctx.rotate(-(ang1 + ang2)); // keep tea cup upright!
-    // Cup handle
-    ctx.strokeStyle = '#f8fafc';
-    ctx.lineWidth = 1.8;
-    ctx.beginPath();
-    ctx.arc(6.5, 0, 3.2, -Math.PI / 2, Math.PI / 2);
-    ctx.stroke();
-    // Ceramic/Clay Cha Cup
-    ctx.fillStyle = '#fef3c7';
-    ctx.strokeStyle = '#d97706';
-    ctx.lineWidth = 1.1;
-    ctx.beginPath();
-    ctx.moveTo(-6, -5);
-    ctx.lineTo(6, -5);
-    ctx.lineTo(4.6, 6);
-    ctx.lineTo(-4.6, 6);
-    ctx.closePath();
-    ctx.fill();
-    ctx.stroke();
-    // Milk tea surface
-    ctx.fillStyle = '#b45309';
-    ctx.fillRect(-4.8, -4, 9.6, 2.2);
-    // Rising steam wisp
-    const st = Math.sin(globalTime * 6) * 2;
-    ctx.strokeStyle = 'rgba(255,255,255,0.65)';
-    ctx.lineWidth = 1.1;
-    ctx.beginPath();
-    ctx.moveTo(0, -7);
-    ctx.quadraticCurveTo(st, -12, 0, -16);
-    ctx.stroke();
-    ctx.restore();
-  }
-
-  ctx.restore();
-}
-
-function drawSculptedLeg(ctx, x, y, ang1, ang2, opts) {
-  const {
-    len1 = 26,
-    len2 = 25,
-    pantsType = 'trousers', // 'trousers' | 'shorts-skirt' | 'salwar'
-    pantsColor,
-    skinBase,
-    skinShadow,
-    shoeType = 'formal',
-    accentColor,
-    isFemale,
-    isBack = false,
-    keepFootFlat = false,
-  } = opts;
-
-  const pCol = isBack ? shadeColor(pantsColor, -16) : pantsColor;
-  const legSkin = isBack ? shadeColor(skinBase, -12) : skinBase;
-  const legSkinDark = isBack ? shadeColor(skinShadow, -14) : skinShadow;
-
-  const rThigh = isFemale ? 6.9 : 7.8;
-  const rKnee = isFemale ? 5.4 : 6.0;
-  const rAnkle = isFemale ? 4.0 : 4.6;
-
-  ctx.save();
-  ctx.translate(x, y);
-  ctx.rotate(ang1);
-
-  const bareLeg = pantsType === 'shorts-skirt' && isFemale;
-  const thighCol = bareLeg ? legSkin : pCol;
-  const thighGrad = volume(ctx, -rThigh, rThigh, thighCol);
-  drawTaperedSegment(ctx, len1, rThigh, rKnee, thighGrad, shadeColor(thighCol, -28));
-
-  ctx.translate(0, len1);
-  ctx.rotate(ang2);
-
-  if (pantsType === 'shorts-skirt') {
-    const calfGrad = volume(ctx, -rKnee, rKnee, legSkin);
-    drawTaperedSegment(ctx, len2, rKnee * 0.92, rAnkle * 0.9, calfGrad, shadeColor(legSkinDark, -18));
-  } else {
-    const calfGrad = volume(ctx, -rKnee, rKnee, pCol);
-    const ankleW = pantsType === 'salwar' ? rAnkle + 1.4 : rAnkle + 0.6;
-    drawTaperedSegment(ctx, len2 - 1, rKnee, ankleW, calfGrad, shadeColor(pCol, -28));
-    // Knee fold, pressed crease and hem
-    ctx.strokeStyle = 'rgba(15, 12, 40, 0.2)';
-    ctx.lineWidth = 1;
-    ctx.beginPath();
-    ctx.moveTo(-rKnee + 1.5, 1.5);
-    ctx.quadraticCurveTo(0, 4, rKnee - 2, 0.5);
-    ctx.moveTo(1.4, 6);
-    ctx.lineTo(1, len2 - 4);
-    ctx.moveTo(-ankleW, len2 - 1.5);
-    ctx.quadraticCurveTo(0, len2 + 0.5, ankleW, len2 - 1.5);
-    ctx.stroke();
-  }
-
-  ctx.translate(0, len2);
-  if (keepFootFlat) {
-    ctx.rotate(-(ang1 + ang2));
-  }
-  drawFootwear(ctx, shoeType, legSkin, shadeColor(pCol, -32), accentColor);
-  ctx.restore();
-}
-
-/**
- * Anatomically sculpted Lip-Sync Mouth with Upper/Lower Lips, Teeth & Tongue
- */
-function drawRealisticMouthViseme(ctx, viseme, expression, isFemale) {
-  ctx.save();
-  ctx.translate(5.2, 11.5);
-
-  const lipUpper = isFemale ? '#be185d' : '#9a5b4a';
-  const lipLower = isFemale ? '#db2777' : '#ad6a58';
-
-  if (viseme === 'ah') {
-    // Open 'AA / আ' with upper teeth, tongue & sculpted lips
-    ctx.fillStyle = '#450a0a';
-    ctx.beginPath();
-    ctx.ellipse(0, 2.2, 5.8, 5.2, 0, 0, Math.PI * 2);
-    ctx.fill();
-    // Tongue
-    ctx.fillStyle = '#f43f5e';
-    ctx.beginPath();
-    ctx.ellipse(0, 5.0, 3.8, 2.1, 0, 0, Math.PI * 2);
-    ctx.fill();
-    // Upper teeth
-    ctx.fillStyle = '#f8fafc';
-    ctx.beginPath();
-    ctx.roundRect(-4.2, -2.4, 8.4, 2.3, 0.8);
-    ctx.fill();
-    // Lip outline
-    ctx.strokeStyle = lipUpper;
-    ctx.lineWidth = 1.6;
-    ctx.beginPath();
-    ctx.ellipse(0, 2.2, 5.8, 5.2, 0, 0, Math.PI * 2);
-    ctx.stroke();
-  } else if (viseme === 'oh') {
-    // Rounded 'OO / ও'
-    ctx.fillStyle = '#450a0a';
-    ctx.beginPath();
-    ctx.ellipse(0.5, 2.2, 3.8, 4.8, 0, 0, Math.PI * 2);
-    ctx.fill();
-    ctx.fillStyle = '#fb7185';
-    ctx.beginPath();
-    ctx.arc(0.5, 4.4, 2.1, 0, Math.PI * 2);
-    ctx.fill();
-    ctx.strokeStyle = lipLower;
-    ctx.lineWidth = 1.8;
-    ctx.beginPath();
-    ctx.ellipse(0.5, 2.2, 4.0, 4.9, 0, 0, Math.PI * 2);
-    ctx.stroke();
-  } else if (viseme === 'ee') {
-    // Wide articulated 'EE / ই' showing teeth
-    ctx.fillStyle = '#450a0a';
-    ctx.beginPath();
-    ctx.roundRect(-6.2, -0.5, 12.4, 5.0, 2.5);
-    ctx.fill();
-    ctx.fillStyle = '#ffffff';
-    ctx.fillRect(-5.0, 0, 10.0, 2.2);
-    ctx.strokeStyle = lipUpper;
-    ctx.lineWidth = 1.5;
-    ctx.beginPath();
-    ctx.roundRect(-6.2, -0.5, 12.4, 5.0, 2.5);
-    ctx.stroke();
-  } else if (viseme === 'slight') {
-    // Natural conversational half-open syllable
-    ctx.fillStyle = '#450a0a';
-    ctx.beginPath();
-    ctx.ellipse(0, 1.5, 4.8, 2.6, 0, 0, Math.PI * 2);
-    ctx.fill();
-    ctx.fillStyle = '#f8fafc';
-    ctx.fillRect(-3.4, -0.6, 6.8, 1.4);
-    ctx.strokeStyle = lipLower;
-    ctx.lineWidth = 1.4;
-    ctx.beginPath();
-    ctx.ellipse(0, 1.5, 4.8, 2.6, 0, 0, Math.PI * 2);
-    ctx.stroke();
-  } else if (viseme === 'mm') {
-    // Bilabial pressed lips 'M / B / P'
-    ctx.fillStyle = lipLower;
-    ctx.beginPath();
-    ctx.ellipse(0, 1.4, 5.2, 1.4, 0, 0, Math.PI);
-    ctx.fill();
-    ctx.strokeStyle = shadeColor(lipUpper, -20);
-    ctx.lineWidth = 1.6;
-    ctx.beginPath();
-    ctx.moveTo(-5.5, 1.2);
-    ctx.quadraticCurveTo(0, 1.8, 5.5, 1.2);
-    ctx.stroke();
-  } else {
-    // Closed expressive mouth with realistic upper & lower lip fullness
-    ctx.lineCap = 'round';
-    if (expression === 'happy') {
-      ctx.fillStyle = lipLower;
-      ctx.beginPath();
-      ctx.moveTo(-5.5, 0.2);
-      ctx.quadraticCurveTo(0, 5.2, 5.8, -0.2);
-      ctx.quadraticCurveTo(0, 2.5, -5.5, 0.2);
-      ctx.fill();
-
-      ctx.strokeStyle = lipUpper;
-      ctx.lineWidth = 1.7;
-      ctx.beginPath();
-      ctx.moveTo(-5.8, 0);
-      ctx.quadraticCurveTo(0, 3.6, 6.0, -0.4);
-      ctx.stroke();
-    } else if (expression === 'sad' || expression === 'angry') {
-      ctx.strokeStyle = lipUpper;
-      ctx.lineWidth = 1.8;
-      ctx.beginPath();
-      ctx.moveTo(-5.0, 3.2);
-      ctx.quadraticCurveTo(0, 0.2, 5.0, 3.2);
-      ctx.stroke();
-    } else if (expression === 'surprised') {
-      ctx.fillStyle = '#450a0a';
-      ctx.beginPath();
-      ctx.ellipse(0.4, 2.0, 3.2, 3.8, 0, 0, Math.PI * 2);
-      ctx.fill();
-      ctx.strokeStyle = lipLower;
-      ctx.lineWidth = 1.5;
-      ctx.stroke();
-    } else {
-      // Relaxed realistic lips
-      ctx.fillStyle = lipLower;
-      ctx.beginPath();
-      ctx.moveTo(-4.8, 1.2);
-      ctx.quadraticCurveTo(0, 3.8, 5.0, 1.0);
-      ctx.quadraticCurveTo(0, 1.8, -4.8, 1.2);
-      ctx.fill();
-
-      ctx.strokeStyle = lipUpper;
-      ctx.lineWidth = 1.6;
-      ctx.beginPath();
-      ctx.moveTo(-5.2, 0.2);
-      ctx.quadraticCurveTo(-1.8, 1.7, 0, 1.6);
-      ctx.quadraticCurveTo(2, 1.6, 5.3, -0.1);
-      ctx.stroke();
-    }
-  }
-
-  ctx.restore();
 }
 
 export const MOVABLE_ACTIONS = new Set(['walk', 'run', 'jump', 'sneak']);
@@ -472,7 +132,36 @@ export function computeVisemeForBlock(block, localTime, globalTime, syncOpts = {
 
 const SEATED_ACTIONS = new Set(['sit', 'sit-talk']);
 
+/** Travel speed of a block in stage pixels per second; the step cycle follows it. */
+function blockSpeed(b) {
+  if (!MOVABLE_ACTIONS.has(b.action)) return 0;
+  const dx = (b.toX ?? b.fromX ?? 0) - (b.fromX ?? 0);
+  const dy = (b.toY ?? b.fromY ?? 0) - (b.fromY ?? 0);
+  return Math.hypot(dx, dy) / Math.max(0.1, b.duration);
+}
+
 export function evaluateActorAtTime(actor, currentTime) {
+  const state = evaluateBlocks(actor, currentTime);
+  // What the actor did just before, so the body can ease from one action into the next
+  let from = null;
+  const start = state.activeBlock ? state.activeBlock.startTime : currentTime;
+  for (const b of Array.isArray(actor.blocks) ? actor.blocks : []) {
+    if (b === state.activeBlock) continue;
+    const end = b.startTime + b.duration;
+    if (end <= start + 0.02 && (!from || end > from.startTime + from.duration)) from = b;
+  }
+  if (from) {
+    const end = from.startTime + from.duration;
+    const gap = state.activeBlock && start - end > 0.05;
+    const rest = SEATED_ACTIONS.has(from.action) ? 'sit' : 'idle';
+    state.prev = gap || from.action === 'hide' ? { action: rest } : { action: from.action, speed: blockSpeed(from), duration: from.duration };
+    state.since = currentTime - (state.activeBlock ? start : end);
+  }
+  if (state.activeBlock) state.speed = blockSpeed(state.activeBlock);
+  return state;
+}
+
+function evaluateBlocks(actor, currentTime) {
   const blocks = Array.isArray(actor.blocks) ? actor.blocks : [];
   const activeBlock = blocks.find(
     (b) => currentTime >= b.startTime && currentTime < b.startTime + b.duration
@@ -581,8 +270,8 @@ function drawOverlayMouthAt(ctx, mx, my, mScale, viseme, expression, isFemale) {
   ctx.save();
   ctx.translate(mx, my);
   ctx.scale(mScale, mScale);
-  ctx.translate(-5.2, -11.5);
-  drawRealisticMouthViseme(ctx, viseme, expression, isFemale);
+  ctx.translate(-6.1, -12.4);
+  drawMouth(ctx, mouthTarget(viseme, expression), isFemale, '#d99b66');
   ctx.restore();
 }
 
@@ -747,6 +436,155 @@ function renderCustomSpriteCharacter(ctx, actor, meta, evalState, globalTime, op
   }
 }
 
+/* ------------------------------ Character rig ------------------------------ */
+
+const KIDS = new Set(['rafi', 'tania', 'mimi']);
+const ELDERS = new Set(['karim-chacha', 'dadi', 'abdul-dada']);
+const TUNIC = { kameez: 27, 'panjabi-pajama': 28, 'doctor-coat': 27, 'uniform-girl': 24, 'lungi-fatua': 9, casual: 6, formal: 7 };
+const LONG_WRAP = new Set(['saree', 'lungi-fatua', 'lungi-vest']);
+
+const WARDROBE = {
+  formal: { sleeve: 'full', shoe: 'formal', cuff: '#f8fafc', watch: true },
+  'doctor-coat': { sleeve: 'full', shoe: 'formal' },
+  police: { sleeve: 'full', shoe: 'boots' },
+  'panjabi-pajama': { sleeve: 'full', shoe: 'sandals', pants: 'salwar' },
+  casual: { sleeve: 'short', shoe: 'sneakers', watch: true },
+  'uniform-boy': { sleeve: 'short', shoe: 'school' },
+  'uniform-girl': { sleeve: 'short', shoe: 'school', pants: 'salwar' },
+  'lungi-vest': { sleeve: 'none', shoe: 'sandals' },
+  'lungi-fatua': { sleeve: 'long', shoe: 'sandals' },
+  saree: { sleeve: 'short', shoe: 'sandals' },
+  kameez: { sleeve: 'long', shoe: 'sandals', pants: 'salwar' },
+  ghost: { sleeve: 'full', shoe: 'none' },
+};
+
+// Mouth shape per actor, eased between sounds so the lips glide instead of jumping
+const mouthStates = new Map();
+function easeMouth(id, target) {
+  const now = performance.now();
+  let s = mouthStates.get(id);
+  if (!s || now - s.at > 250) {
+    s = { ...target, at: now };
+    mouthStates.set(id, s);
+    if (mouthStates.size > 60) mouthStates.delete(mouthStates.keys().next().value);
+    return s;
+  }
+  const k = 1 - Math.exp(-(now - s.at) / 42);
+  ['o', 'w', 's'].forEach((n) => (s[n] += (target[n] - s[n]) * k));
+  s.at = now;
+  return s;
+}
+
+function mouthTarget(viseme, expression, action) {
+  const smile =
+    expression === 'happy' || expression === 'laugh' || expression === 'excited'
+      ? 1
+      : expression === 'sad' || expression === 'scared'
+      ? -0.85
+      : expression === 'angry'
+      ? -0.7
+      : 0.18;
+  const base = MOUTHS[viseme] || MOUTHS.closed;
+  const t = { o: base.o, w: base.w, s: base.o > 0.1 ? smile * 0.6 : smile };
+  if (viseme === 'closed' && expression === 'surprised') Object.assign(t, { o: 0.5, w: 0.62, s: 0 });
+  if (action === 'laugh') Object.assign(t, { o: viseme === 'ah' ? 0.8 : 0.55, w: 1.2, s: 1.2 });
+  return t;
+}
+
+/** 0 open .. 1 shut, with an occasional double blink. */
+function blinkAt(t, seed) {
+  const u = (t + seed * 1.7) % 3.9;
+  const once = (d) => (d > 0 && d < 0.2 ? Math.sin((d / 0.2) * Math.PI) : 0);
+  const second = Math.floor((t + seed * 1.7) / 3.9) % 3 === 0 ? once(u - 0.3) : 0;
+  return Math.max(once(u), second);
+}
+
+function drawPhone(ctx, arm) {
+  ctx.save();
+  ctx.translate(arm.wx, arm.wy);
+  ctx.rotate(arm.dir);
+  ctx.translate(1.6, 7);
+  ctx.fillStyle = '#17141f';
+  ctx.beginPath();
+  ctx.roundRect(-3.4, -8.6, 7.4, 17, 1.7);
+  ctx.fill();
+  ctx.fillStyle = '#5b6b86';
+  ctx.beginPath();
+  ctx.roundRect(-2.4, 4.2, 2.6, 3, 0.8);
+  ctx.fill();
+  ctx.restore();
+}
+
+function drawTeacup(ctx, arm, lean, t, sip) {
+  ctx.save();
+  ctx.translate(arm.wx - Math.sin(arm.dir) * 6.2, arm.wy + Math.cos(arm.dir) * 6.2);
+  ctx.rotate(-lean - sip * 0.42);
+  ctx.strokeStyle = '#8d5a2c';
+  ctx.lineWidth = 0.9;
+  // Clear glass of milk tea, as served at a tea stall
+  const glass = new Path2D('M-4.8 -6.4 L4.8 -6.4 L3.7 6 Q0 7.2 -3.7 6 Z');
+  ctx.fillStyle = 'rgba(255,255,255,0.55)';
+  ctx.fill(glass);
+  ctx.fillStyle = '#b8743a';
+  ctx.fill(new Path2D('M-4.5 -3.6 L4.5 -3.6 L3.6 5.6 Q0 6.7 -3.6 5.6 Z'));
+  ctx.fillStyle = '#e2b27c';
+  ctx.beginPath();
+  ctx.ellipse(0, -3.6, 4.5, 1.1, 0, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.stroke(glass);
+  ctx.strokeStyle = 'rgba(255,255,255,0.75)';
+  ctx.lineWidth = 1.1;
+  ctx.beginPath();
+  ctx.moveTo(-3, -4.8);
+  ctx.lineTo(-2.4, 3.6);
+  ctx.stroke();
+  ctx.strokeStyle = 'rgba(255,255,255,0.5)';
+  ctx.lineWidth = 1.3;
+  ctx.lineCap = 'round';
+  ctx.beginPath();
+  [-1.6, 1.8].forEach((x, i) => {
+    const s = Math.sin(t * 3 + i * 2) * 1.8;
+    ctx.moveTo(x, -8.4);
+    ctx.bezierCurveTo(x + s, -12, x - s, -15, x + s * 0.6, -19);
+  });
+  ctx.stroke();
+  ctx.restore();
+}
+
+function drawGroundShadow(ctx, scale, dir, pose, isGhost) {
+  const air = Math.max(0, pose.air || 0);
+  const lie = pose.roll;
+  const cx = pose.seated * 12 * scale * dir;
+  const r = (36 + pose.seated * 6 + lie * 46) * scale * (1 - Math.min(0.4, air / 90));
+  ctx.save();
+  ctx.translate(cx, 4.5);
+  ctx.scale(1, 0.23 * (1 - lie * 0.35));
+  const g = ctx.createRadialGradient(0, 0, 2, 0, 0, r);
+  const a = isGhost ? 0.16 : 0.4 * (1 - Math.min(0.55, air / 60));
+  g.addColorStop(0, `rgba(24,14,40,${a})`);
+  g.addColorStop(0.5, `rgba(24,14,40,${a * 0.55})`);
+  g.addColorStop(1, 'rgba(24,14,40,0)');
+  ctx.fillStyle = g;
+  ctx.beginPath();
+  ctx.arc(0, 0, r, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.restore();
+  if (isGhost || lie > 0.3) return;
+  // Contact shadow under each planted shoe
+  ctx.fillStyle = 'rgba(24,14,40,0.3)';
+  ctx.beginPath();
+  [pose.nearFoot, pose.farFoot].forEach((f) => {
+    const lift = Math.max(0, -1 - f.y - 2.6);
+    if (lift > 5) return;
+    const x = (f.x + 5) * scale * dir;
+    const y = (f === pose.farFoot ? 4.6 : 6.6) * scale;
+    const w = (12.4 - lift) * scale;
+    ctx.moveTo(x + w, y);
+    ctx.ellipse(x, y, w, 2.3 * scale, 0, 0, Math.PI * 2);
+  });
+  ctx.fill();
+}
+
 export function renderCharacter(ctx, actor, charMeta, evalState, globalTime, options = {}) {
   if (evalState?.action === 'hide') return;
   const effectiveMeta = charMeta || actor?.customCharMeta || {};
@@ -757,1046 +595,223 @@ export function renderCharacter(ctx, actor, charMeta, evalState, globalTime, opt
 
   const { isSelected = false, liveViseme = null, syncOpts = {} } = options;
   const { x, y, action, expression, activeBlock, localTime, autoFlip } = evalState;
-
-  const colors = {
-    ...(charMeta?.defaultColors || {}),
-    ...(actor.colors || {}),
-  };
-  const skinBase = colors.skin || '#e0a370';
-  const skinShadow = shadeColor(skinBase, -16);
-  const scale = actor.scale || charMeta?.defaultScale || 1.0;
-  const outfit = charMeta?.outfitStyle || 'casual';
-  const isFemale = charMeta?.gender === 'female';
-
-  // Outfit-specific styling parameters
-  let sleeveType = 'short';
-  let shoeType = 'formal';
-  let pantsType = 'trousers';
-  if (outfit === 'formal' || outfit === 'doctor-coat' || outfit === 'police') {
-    sleeveType = 'full';
-    shoeType = 'formal';
-  } else if (outfit === 'panjabi-pajama') {
-    sleeveType = 'full';
-    shoeType = 'sandals';
-    pantsType = 'salwar';
-  } else if (outfit === 'casual') {
-    sleeveType = 'short';
-    shoeType = 'sneakers';
-  } else if (outfit === 'uniform-boy' || outfit === 'uniform-girl') {
-    sleeveType = 'short';
-    shoeType = 'school';
-    if (outfit === 'uniform-girl') pantsType = 'shorts-skirt';
-  } else if (outfit === 'lungi-vest') {
-    sleeveType = 'sleeveless';
-    shoeType = 'sandals';
-  } else if (outfit === 'lungi-fatua') {
-    sleeveType = 'three-quarter';
-    shoeType = 'sandals';
-  } else if (outfit === 'saree') {
-    sleeveType = 'short';
-    shoeType = 'sandals';
-  } else if (outfit === 'kameez') {
-    sleeveType = 'three-quarter';
-    shoeType = 'sandals';
-    pantsType = 'salwar';
-  }
-
-  // Smooth Procedural Animation Angles across all Movements (Feet stay planted on ground!)
-  const phaseSeed = ((actor?.x || 0) * 0.017) % 6.28;
-  const breath = Math.sin(globalTime * 2.3 + phaseSeed);
-  let bodyBob = 0; // Root vertical bounce (only for walk/run/jump/dance/happy — standing feet stay planted!)
-  let torsoBreathY = breath * 0.95; // Subtle upper-body breathing while feet stay locked to ground
-  let bodyShiftX = 0;
-  let torsoLean = 0.015 + breath * 0.008;
-  let headTilt = Math.sin(globalTime * 1.8 + phaseSeed) * 0.024;
-
-  // Natural relaxed 3/4 contrapposto standing stance
-  let fArm1 = 0.11 - breath * 0.02, fArm2 = -0.28;
-  let bArm1 = -0.07 + breath * 0.018, bArm2 = -0.20;
-  let fLeg1 = 0.055, fLeg2 = 0.02;
-  let bLeg1 = -0.055, bLeg2 = 0.025;
-  let hipOffsetY = 0;
-  let heldItem = null;
-
-  const viseme = liveViseme || computeVisemeForBlock(activeBlock, localTime, globalTime, syncOpts);
+  const colors = { ...(charMeta.defaultColors || {}), ...(actor.colors || {}) };
+  const skin = colors.skin || '#e0a370';
+  const scale = actor.scale || charMeta.defaultScale || 1.0;
+  const outfit = charMeta.outfitStyle || 'casual';
+  const isFemale = charMeta.gender === 'female';
   const isGhost = outfit === 'ghost';
-  const isSeated = action === 'sit' || action === 'sit-talk';
-  const isSpeakingNow =
-    viseme !== 'closed' || Boolean(activeBlock?.dialogue && localTime < activeBlock.duration * 0.92);
+  const wear = WARDROBE[outfit] || WARDROBE.casual;
+  const seed = ((actor?.x || 0) * 0.017) % 6.28;
+  const viseme = liveViseme || computeVisemeForBlock(activeBlock, localTime, globalTime, syncOpts);
 
-  if (action === 'walk') {
-    const w = globalTime * 8.2;
-    bodyBob = Math.abs(Math.sin(w)) * -3.4;
-    torsoBreathY = 0;
-    torsoLean = 0.045;
-    fLeg1 = Math.sin(w) * 0.5;
-    fLeg2 = Math.max(0, -Math.cos(w) * 0.42);
-    bLeg1 = -Math.sin(w) * 0.5;
-    bLeg2 = Math.max(0, Math.cos(w) * 0.42);
-    fArm1 = -Math.sin(w) * 0.42;
-    fArm2 = -0.32;
-    bArm1 = Math.sin(w) * 0.42;
-    bArm2 = -0.32;
-  } else if (action === 'run') {
-    const r = globalTime * 13.8;
-    bodyBob = Math.abs(Math.sin(r)) * -7.5;
-    torsoBreathY = 0;
-    torsoLean = 0.17;
-    fLeg1 = Math.sin(r) * 0.82;
-    fLeg2 = 0.42 + Math.max(0, -Math.cos(r) * 0.48);
-    bLeg1 = -Math.sin(r) * 0.82;
-    bLeg2 = 0.42 + Math.max(0, Math.cos(r) * 0.48);
-    fArm1 = -Math.sin(r) * 0.78;
-    fArm2 = -0.98;
-    bArm1 = Math.sin(r) * 0.78;
-    bArm2 = -0.98;
-  } else if (action === 'sneak') {
-    const sn = globalTime * 5.6;
-    hipOffsetY = 8;
-    bodyBob = Math.abs(Math.sin(sn)) * -2.8;
-    torsoBreathY = 0;
-    torsoLean = 0.24;
-    headTilt = -0.08;
-    fLeg1 = -0.25 + Math.sin(sn) * 0.42;
-    fLeg2 = 0.45 + Math.max(0, -Math.cos(sn) * 0.35);
-    bLeg1 = -0.25 - Math.sin(sn) * 0.42;
-    bLeg2 = 0.45 + Math.max(0, Math.cos(sn) * 0.35);
-    fArm1 = -0.65 + Math.sin(sn) * 0.15;
-    fArm2 = -1.1;
-    bArm1 = -0.5 - Math.sin(sn) * 0.15;
-    bArm2 = -1.0;
-  } else if (action === 'jump') {
-    const phase = (globalTime * 4.8) % Math.PI;
-    const air = Math.sin(phase);
-    bodyBob = -air * 36;
-    torsoBreathY = 0;
-    torsoLean = air > 0.3 ? -0.05 : 0.12;
-    fLeg1 = -air * 0.55;
-    fLeg2 = air * 0.85;
-    bLeg1 = -air * 0.42;
-    bLeg2 = air * 0.78;
-    fArm1 = -0.4 - air * 2.0;
-    fArm2 = -0.25;
-    bArm1 = -0.3 - air * 1.9;
-    bArm2 = -0.25;
-  } else if (action === 'dance') {
-    const d = globalTime * 8.4;
-    bodyBob = -Math.abs(Math.sin(d)) * 8.5;
-    torsoBreathY = 0;
-    bodyShiftX = Math.cos(d * 0.5) * 6;
-    torsoLean = Math.sin(d * 0.5) * 0.14;
-    headTilt = -Math.sin(d * 0.5) * 0.12;
-    fLeg1 = Math.sin(d) * 0.38 - 0.12;
-    fLeg2 = Math.abs(Math.sin(d)) * 0.48;
-    bLeg1 = -Math.sin(d) * 0.38 - 0.12;
-    bLeg2 = Math.abs(Math.cos(d)) * 0.48;
-    fArm1 = -2.1 + Math.sin(d) * 0.55;
-    fArm2 = -0.55 + Math.cos(d) * 0.35;
-    bArm1 = -1.9 - Math.sin(d) * 0.55;
-    bArm2 = -0.55 - Math.cos(d) * 0.35;
-  } else if (action === 'laugh') {
-    const lf = globalTime * 15;
-    torsoBreathY = -Math.abs(Math.sin(lf)) * 2.6;
-    torsoLean = -0.09;
-    headTilt = -0.17 + Math.sin(lf) * 0.05;
-    fArm1 = -0.35;
-    fArm2 = -1.35; // holding belly laughing
-    bArm1 = -0.25;
-    bArm2 = -1.1;
-  } else if (action === 'cry') {
-    const sob = Math.sin(globalTime * 12) * 1.4;
-    torsoBreathY = Math.abs(sob);
-    torsoLean = 0.14;
-    headTilt = 0.22;
-    fArm1 = -1.42 + sob * 0.04;
-    fArm2 = -1.32; // wiping tears near eye
-    bArm1 = 0.22;
-    bArm2 = -0.18;
-  } else if (action === 'phone') {
-    heldItem = 'phone';
-    fArm1 = -1.48;
-    fArm2 = -1.38; // phone held steady at ear
-    bArm1 = -0.32 + Math.sin(globalTime * 4.5) * 0.16;
-    bArm2 = -0.72 + Math.cos(globalTime * 4.5) * 0.14;
-    headTilt = 0.05 + Math.sin(globalTime * 3.2) * 0.04;
-  } else if (action === 'drink-tea') {
-    heldItem = 'teacup';
-    // Periodic sipping cycle: raise cup to lips, pause to sip, lower gently
-    const cycle = (Math.sin(globalTime * 1.9) + 1) * 0.5; // 0..1
-    const sip = Math.pow(cycle, 1.5);
-    fArm1 = -0.52 - sip * 0.86;
-    fArm2 = -0.88 - sip * 0.52;
-    headTilt = sip * 0.09;
-    bArm1 = 0.12;
-    bArm2 = -0.25;
-  } else if (action === 'clap') {
-    const cl = Math.abs(Math.sin(globalTime * 10.5));
-    fArm1 = -0.88 - cl * 0.16;
-    fArm2 = -1.05 + cl * 0.26;
-    bArm1 = -0.82 - cl * 0.16;
-    bArm2 = -0.98 + cl * 0.26;
-    headTilt = Math.sin(globalTime * 5) * 0.06;
-  } else if (action === 'think') {
-    torsoLean = -0.03;
-    headTilt = -0.09 + Math.sin(globalTime * 2) * 0.03;
-    fArm1 = -1.22;
-    fArm2 = -1.42; // hand resting on chin
-    bArm1 = 0.2;
-    bArm2 = -1.15;
-  } else if (action === 'salute') {
-    torsoLean = 0.04;
-    headTilt = 0.08;
-    fArm1 = -1.68;
-    fArm2 = -1.45; // crisp salam/salute to forehead
-    bArm1 = 0.08;
-    bArm2 = -0.12;
-    fLeg1 = 0.02;
-    bLeg1 = -0.02;
-  } else if (action === 'shocked') {
-    const sh = Math.sin(globalTime * 22) * 0.04;
-    bodyBob = -3;
-    torsoLean = -0.14;
-    headTilt = -0.12;
-    fArm1 = -1.85 + sh;
-    fArm2 = -0.45;
-    bArm1 = -1.7 - sh;
-    bArm2 = -0.45;
-    fLeg1 = -0.1;
-    bLeg1 = 0.1;
-  } else if (action === 'sleep') {
-    const br = Math.sin(globalTime * 1.5);
-    torsoBreathY = br * 1.6;
-    torsoLean = 0.11;
-    headTilt = 0.26 + br * 0.04;
-    fArm1 = 0.18;
-    fArm2 = -0.12;
-    bArm1 = 0.14;
-    bArm2 = -0.1;
-  } else if (action === 'wave') {
-    fArm1 = -2.28;
-    fArm2 = Math.sin(globalTime * 9.5) * 0.42 - 0.18;
-    headTilt = 0.07;
-  } else if (action === 'talk') {
-    const g = globalTime * 5.0 + phaseSeed;
-    torsoLean = 0.028 + Math.sin(g * 0.5) * 0.015;
-    fArm1 = -0.42 + Math.sin(g) * 0.19;
-    fArm2 = -0.86 + Math.cos(g) * 0.17;
-    bArm1 = 0.08 + Math.sin(g * 0.7) * 0.05;
-    bArm2 = -0.38;
-    headTilt = Math.sin(globalTime * 3.8) * 0.058;
-  } else if (action === 'teach') {
-    fArm1 = -1.36 + Math.sin(globalTime * 4) * 0.11;
-    fArm2 = -0.34;
-    bArm1 = 0.14;
-    bArm2 = -0.36;
-  } else if (isSeated) {
-    // Professional Anatomical Seated Rig:
-    // Hips lowered onto chair/bench surface, 90-deg bent knees in 3/4 depth, feet flat on floor!
-    hipOffsetY = 23;
-    bodyBob = 0;
-    torsoBreathY = breath * 0.65;
-    fLeg1 = -1.43;
-    fLeg2 = 1.43;
-    bLeg1 = -1.34;
-    bLeg2 = 1.34;
-
-    if (action === 'sit-talk' || isSpeakingNow) {
-      const g = globalTime * 4.8 + phaseSeed;
-      torsoLean = 0.045 + Math.sin(g * 0.5) * 0.016;
-      headTilt = 0.02 + Math.sin(globalTime * 3.6) * 0.052;
-      fArm1 = -0.58 + Math.sin(g) * 0.18;
-      fArm2 = -0.92 + Math.cos(g) * 0.17;
-      bArm1 = -0.42;
-      bArm2 = -0.62;
-    } else {
-      torsoLean = 0.025;
-      fArm1 = -0.46;
-      fArm2 = -0.74; // forearm resting naturally on lap / armrest / table
-      bArm1 = -0.40;
-      bArm2 = -0.62;
-    }
-  } else if (action === 'happy') {
-    const j = Math.abs(Math.sin(globalTime * 8));
-    bodyBob = -j * 13;
-    torsoBreathY = 0;
-    fArm1 = -2.38 + Math.sin(globalTime * 10) * 0.18;
-    fArm2 = -0.18;
-    bArm1 = -2.2 - Math.sin(globalTime * 10) * 0.18;
-    bArm2 = -0.18;
-  } else if (action === 'angry') {
-    torsoLean = 0.1;
-    const shake = Math.sin(globalTime * 22) * 0.055;
-    fArm1 = -0.58 + shake;
-    fArm2 = -1.08;
-    bArm1 = -0.38 - shake;
-    bArm2 = -0.98;
-  } else if (action === 'sad') {
-    torsoLean = 0.12;
-    headTilt = 0.21;
-    fArm1 = 0.22;
-    fArm2 = -0.05;
-    bArm1 = 0.16;
-    bArm2 = -0.05;
-  }
-
+  const pose = computePose(
+    action,
+    {
+      g: globalTime,
+      lt: MOVABLE_ACTIONS.has(action) || action === 'dance' || action === 'happy' ? localTime || 0 : globalTime,
+      speed: (evalState.speed || 0) / scale,
+      prevSpeed: (evalState.prev?.speed || 0) / scale,
+      prevDuration: evalState.prev?.duration || 0,
+      isFemale,
+      seed,
+      talking: viseme !== 'closed' || Boolean(activeBlock?.dialogue && localTime < activeBlock.duration * 0.92),
+    },
+    evalState.prev?.action,
+    evalState.since ?? Infinity
+  );
   if (isGhost) {
-    // Ethereal hovering spectral motion for Ghost / Bhoot characters
-    bodyBob = Math.sin(globalTime * 3.1 + phaseSeed) * 6.5 - 8;
-    bodyShiftX += Math.cos(globalTime * 1.9 + phaseSeed) * 3.5;
+    pose.hipY += Math.sin(globalTime * 2.2 + seed) * 5 - 8;
+    pose.hipX += Math.cos(globalTime * 1.3 + seed) * 3;
+    pose.drag += Math.sin(globalTime * 2.6) * 2;
   }
+  const seated = pose.seated > 0.5;
+  const dir = autoFlip ? -1 : 1;
 
   ctx.save();
-  ctx.translate(x + bodyShiftX, y);
-
-  // Soft Gradient Contact Ground Shadow + Foot/Seat Contact Occlusion
-  if (isGhost) {
-    const glowGrad = ctx.createRadialGradient(0, 4, 2, 0, 4, 34 * scale);
-    glowGrad.addColorStop(0, 'rgba(56, 189, 248, 0.24)');
-    glowGrad.addColorStop(1, 'rgba(15, 23, 42, 0)');
-    ctx.fillStyle = glowGrad;
-    ctx.beginPath();
-    ctx.ellipse(0, 4, 34 * scale, 7 * scale, 0, 0, Math.PI * 2);
-    ctx.fill();
-  } else {
-    const dirSign = autoFlip ? -1 : 1;
-    const shCenterX = isSeated ? 11 * scale * dirSign : 0;
-    const shR = (isSeated ? 40 : 35) * scale;
-    ctx.save();
-    ctx.translate(shCenterX, 4);
-    ctx.scale(1, 0.24);
-    const shadowGrad = ctx.createRadialGradient(0, 0, 3, 0, 0, shR);
-    shadowGrad.addColorStop(0, 'rgba(15, 23, 42, 0.42)');
-    shadowGrad.addColorStop(0.55, 'rgba(15, 23, 42, 0.2)');
-    shadowGrad.addColorStop(1, 'rgba(15, 23, 42, 0)');
-    ctx.fillStyle = shadowGrad;
-    ctx.beginPath();
-    ctx.arc(0, 0, shR, 0, Math.PI * 2);
-    ctx.fill();
-    ctx.restore();
-
-    // Crisp dark shoe-sole contact shadows so standing/seated feet look firmly planted
-    if (bodyBob > -2) {
-      ctx.fillStyle = 'rgba(15, 23, 42, 0.32)';
-      const footBaseX = isSeated ? 24 * scale * dirSign : 2 * scale * dirSign;
+  ctx.translate(x, y);
+  drawGroundShadow(ctx, scale, dir, pose, isGhost);
+  ctx.scale(scale * dir, scale);
+  if (pose.roll > 0) {
+    // Lying down: the body turns onto its back around the feet
+    ctx.translate(74 * pose.roll, -11 * pose.roll);
+    ctx.rotate((-Math.PI / 2) * pose.roll);
+    if (pose.roll > 0.6 && !isGhost) {
+      ctx.fillStyle = '#e9e4f2';
+      ctx.strokeStyle = '#8f86a8';
+      ctx.lineWidth = 1;
       ctx.beginPath();
-      ctx.ellipse(footBaseX - 5 * scale, 4.5, 9 * scale, 2.8 * scale, 0, 0, Math.PI * 2);
-      ctx.ellipse(footBaseX + 7 * scale, 5.2, 9.5 * scale, 3.0 * scale, 0, 0, Math.PI * 2);
+      ctx.roundRect(-20, -158, 13, 50, 6);
+      ctx.fill();
+      ctx.stroke();
+    }
+  }
+  if (isGhost) ctx.globalAlpha *= 0.86 + Math.sin(globalTime * 3.1) * 0.06;
+
+  const armBase = {
+    skin,
+    cloth: colors.top || '#4f46e5',
+    isFemale,
+    sleeve: wear.sleeve,
+    cuff: wear.cuff,
+    trim: outfit === 'saree' || outfit === 'kameez' ? colors.accent : null,
+    bangles: (outfit === 'saree' || outfit === 'kameez') && !KIDS.has(charMeta.id),
+    polish: outfit === 'saree' && !ELDERS.has(charMeta.id) ? '#c2305a' : null,
+  };
+  const shapes = `${pose.nearArm.shape}|${pose.farArm.shape}`;
+  const inTorso = (fn) => {
+    ctx.save();
+    ctx.translate(pose.hipX, pose.hipY + pose.rise);
+    ctx.rotate(pose.lean);
+    fn();
+    ctx.restore();
+  };
+  const farArm = () =>
+    drawArm(ctx, pose.farArm, {
+      ...armBase,
+      back: true,
+      beforeHand: shapes.endsWith('cup') ? (c, a) => drawTeacup(c, a, pose.lean, globalTime, pose.sip || 0) : null,
+    });
+
+  const kid = KIDS.has(charMeta.id);
+  const headMeta = {
+    isFemale,
+    kid,
+    elder: ELDERS.has(charMeta.id),
+    style: isGhost ? 'ghost-long' : charMeta.hairStyle || 'short-wave',
+    glasses: charMeta.accessory === 'glasses',
+    bindi:
+      charMeta.accessory === 'bindi' || charMeta.id === 'rima'
+        ? '#d61f45'
+        : charMeta.id === 'shila-apa'
+        ? '#0284c7'
+        : null,
+  };
+  const customHead = charMeta.isCustom && charMeta.importType === 'head-rig' && charMeta.imageUrl;
+  const headScale = kid ? 1.1 : 0.98;
+  const toHead = () => {
+    ctx.translate(1, -54);
+    ctx.rotate(pose.head);
+    ctx.translate(-0.4, -20.5 * headScale);
+    ctx.scale(headScale, headScale);
+  };
+
+  // 1. Behind the body: far arm, hair, loose cloth
+  inTorso(() => {
+    if (!pose.farOver) farArm();
+    if (!customHead) {
+      ctx.save();
+      toHead();
+      const sway = Math.sin(globalTime * 1.8 + seed) * 1.2 + pose.drag;
+      if (headMeta.style === 'long-side' || headMeta.style === 'pigtails' || isGhost) {
+        drawBackHair(ctx, headMeta.style, colors, isFemale, sway);
+      } else {
+        drawCachedPart(ctx, `back|${headMeta.style}|${colors.hair}|${colors.accent}`, [-37, -26, 48, 42], (g) =>
+          drawBackHair(g, headMeta.style, colors, isFemale, 0)
+        );
+      }
+      ctx.restore();
+    }
+    if (outfit === 'saree' || outfit === 'kameez') {
+      drawLooseEnd(ctx, outfit === 'saree' ? colors.bottom : colors.accent || '#fef08a', colors.accent || '#facc15', pose.drag, globalTime, seated, outfit === 'saree');
+    }
+  });
+
+  // 2. Legs and everything that hangs from the hips
+  const hy = pose.hipY;
+  const leg = (f, dx, up) => {
+    const hx = pose.hipX + dx;
+    const top = hy - up;
+    const k = solveKnee(hx, top, f.x, f.y);
+    return { hx, hy: top, kx: k.x, ky: k.y, ax: f.x, ay: f.y, pitch: f.pitch };
+  };
+  if (isGhost) {
+    drawGhostTail(ctx, pose, colors, globalTime);
+  } else {
+    const near = leg(pose.nearFoot, seated ? -3 : -5, 0.4);
+    const far = leg(pose.farFoot, seated ? 4 : 5.5, seated ? 0.4 : 2.4);
+    const legStyle = {
+      isFemale,
+      skin,
+      cloth: outfit === 'uniform-girl' ? colors.bottom || '#f8fafc' : colors.bottom || '#1e293b',
+      pants: wear.pants,
+      bare: LONG_WRAP.has(outfit) ? 0.3 : 0,
+      shoe: wear.shoe,
+      shoeColor: '#2b3350',
+      accent: colors.accent || '#38bdf8',
+    };
+    drawLeg(ctx, far, { ...legStyle, back: true });
+    if (!LONG_WRAP.has(outfit)) {
+      // Seat and hips join the two legs
+      ctx.fillStyle = legStyle.cloth;
+      ctx.beginPath();
+      ctx.roundRect(pose.hipX - 13, hy - 6, 26.4, seated ? 14 : 12.5, 6);
       ctx.fill();
     }
+    drawLeg(ctx, near, legStyle);
+    drawLowerCloth(ctx, { pose, near, far, outfit, colors, seated, hy });
   }
 
-  ctx.scale(autoFlip ? -scale : scale, scale);
-  ctx.translate(0, hipOffsetY + bodyBob);
-
-  if (isGhost) {
-    ctx.globalAlpha = 0.86 + Math.sin(globalTime * 4.2) * 0.08;
-  }
-
-  const hasBangles = outfit === 'saree' || outfit === 'kameez';
-  const hasWatch = outfit === 'formal' || outfit === 'casual';
-
-  // Seated Cushion / Bench Contact Shadow directly under pelvis & thighs
-  if (isSeated && !isGhost) {
-    ctx.fillStyle = 'rgba(15, 23, 42, 0.28)';
-    ctx.beginPath();
-    ctx.ellipse(11, -44, 19, 4.8, 0, 0, Math.PI * 2);
-    ctx.fill();
-  }
-
-  // 1. Back Arm (Shaded for 2.5D depth — breathes subtly with upper torso)
-  ctx.save();
-  ctx.translate(0, -101 + torsoBreathY);
-  ctx.rotate(torsoLean);
-  drawSculptedArm(ctx, -6, 6, bArm1, bArm2, {
-    sleeveType,
-    sleeveColor: colors.top,
-    sleeveTrimColor: outfit === 'saree' ? colors.accent : null,
-    skinBase,
-    skinShadow,
-    isFemale,
-    hasBangles,
-    hasWatch: false,
-    isBack: true,
+  // 3. Upper body
+  inTorso(() => {
+    const paint = [colors.top, colors.bottom, colors.accent, skin].join();
+    drawCachedPart(ctx, `torso|${outfit}|${charMeta.accessory}|${paint}|${isFemale}`, [-20, -56, 40, 66], (g) =>
+      drawTorso(g, outfit, colors, skin, isFemale, charMeta.accessory)
+    );
+    if (customHead) {
+      drawCustomHead(ctx, { actor, charMeta, pose, viseme, expression, isFemale, skin });
+    } else {
+      drawCachedPart(ctx, `neck|${outfit}|${paint}|${isFemale}`, [-14, -68, 34, 32], (g) => drawNeck(g, outfit, colors, skin, isFemale));
+      ctx.save();
+      toHead();
+      const mouth = easeMouth(actor.instanceId || charMeta.id, mouthTarget(viseme, expression, action));
+      const jaw = Math.round(Math.max(0, Math.min(1, mouth.o)) * 4) * 0.8;
+      const hairKey = `${charMeta.id}|${headMeta.style}|${charMeta.accessory}|${colors.hair}|${colors.top}|${colors.accent}`;
+      const bearded = headMeta.style === 'beard-cap';
+      drawCachedPart(ctx, `face|${hairKey}|${skin}|${jaw}`, [-22, -28, 44, 66], (g) => {
+        drawFace(g, headMeta, skin, jaw);
+        if (bearded) drawBeard(g, colors, jaw);
+      });
+      if (isGhost) {
+        drawGhostEyes(ctx, colors, globalTime);
+      } else {
+        const lids = Math.max(pose.lids, blinkAt(globalTime, seed));
+        drawEyes(ctx, headMeta, colors.hair || '#1c1917', expression, lids, pose.lookX, pose.lookY);
+      }
+      drawMouth(ctx, mouth, isFemale && !kid, skin);
+      drawCachedPart(ctx, `front|${hairKey}`, [-28, -40, 54, 60], (g) => drawFrontHair(g, headMeta, colors));
+      drawFaceEffects(ctx, action, globalTime);
+      ctx.restore();
+    }
+    if (pose.farOver) farArm();
+    // 4. Near arm in front of everything
+    drawArm(ctx, pose.nearArm, {
+      ...armBase,
+      watch: wear.watch,
+      beforeHand: pose.nearArm.shape === 'phone' ? drawPhone : null,
+    });
+    if (pose.clap > 0.7) {
+      ctx.strokeStyle = '#ffd75e';
+      ctx.lineWidth = 1.7;
+      ctx.lineCap = 'round';
+      ctx.beginPath();
+      [[27, -52, 31, -57], [31, -46, 37, -48], [20, -54, 20, -60]].forEach(([a, b, c, d]) => {
+        ctx.moveTo(a, b);
+        ctx.lineTo(c, d);
+      });
+      ctx.stroke();
+    }
   });
   ctx.restore();
 
-  // 2. Back Saree Anchal / Dupatta flowing corner (if applicable)
-  if (outfit === 'saree' || outfit === 'kameez') {
-    const breeze = Math.sin(globalTime * 2.4) * 3.5;
-    ctx.save();
-    ctx.translate(0, torsoBreathY);
-    ctx.fillStyle = outfit === 'saree' ? shadeColor(colors.bottom, -10) : colors.accent || '#fde047';
-    ctx.globalAlpha = outfit === 'kameez' ? 0.85 : 0.95;
-    ctx.beginPath();
-    ctx.moveTo(-14, -96);
-    ctx.quadraticCurveTo(-28 + breeze, -68, -22 + breeze * 1.4, -40);
-    ctx.lineTo(-10 + breeze, -38);
-    ctx.lineTo(-8, -90);
-    ctx.closePath();
-    ctx.fill();
-    ctx.restore();
-  }
-
-  // 3. Lower Body: Floating Spectral Tail for Ghost OR Sculpted Pelvis + Legs!
-  if (isGhost) {
-    const wisp1 = Math.sin(globalTime * 4.5) * 8;
-    const wisp2 = Math.cos(globalTime * 3.7) * 6;
-    const ghostGrad = ctx.createLinearGradient(0, -56, 0, 10);
-    ghostGrad.addColorStop(0, shadeColor(colors.top || '#cbd5e1', -8));
-    ghostGrad.addColorStop(0.65, colors.bottom || '#64748b');
-    ghostGrad.addColorStop(1, 'rgba(148, 163, 184, 0.05)');
-    ctx.fillStyle = ghostGrad;
-    ctx.beginPath();
-    ctx.moveTo(-15, -54);
-    ctx.lineTo(15, -54);
-    ctx.quadraticCurveTo(19 + wisp2 * 0.4, -22, 8 + wisp1, 6);
-    ctx.quadraticCurveTo(1 + wisp1 * 0.6, -4, -4 + wisp2, 8);
-    ctx.quadraticCurveTo(-16 + wisp1 * 0.5, -18, -15, -54);
-    ctx.closePath();
-    ctx.fill();
-  } else {
-    // Sculpted Anatomical Pelvis / Hip Bridge so waist-to-leg joint is seamless standing or sitting!
-    const pelvisColor =
-      outfit === 'saree' || outfit === 'lungi-fatua' || outfit === 'lungi-vest'
-        ? colors.bottom
-        : outfit === 'uniform-girl'
-        ? colors.top
-        : colors.bottom;
-    const pelvisGrad = ctx.createLinearGradient(-14, -56, 15, -44);
-    pelvisGrad.addColorStop(0, shadeColor(pelvisColor, -14));
-    pelvisGrad.addColorStop(0.5, shadeColor(pelvisColor, 6));
-    pelvisGrad.addColorStop(1, shadeColor(pelvisColor, -18));
-    ctx.fillStyle = pelvisGrad;
-    ctx.beginPath();
-    if (isSeated) {
-      ctx.roundRect(-14.2, -57, 29.5, 13.5, 6.5);
-    } else {
-      ctx.roundRect(-13.8, -56, 27.6, 11.5, 5.5);
-    }
-    ctx.fill();
-
-    // Back Leg & Front Leg (with natural 3/4 hip spacing & flat-planted feet when standing/sitting)
-    const keepFlat =
-      isSeated ||
-      (!MOVABLE_ACTIONS.has(action) && action !== 'dance' && action !== 'happy');
-
-    drawSculptedLeg(ctx, isSeated ? -2.5 : -6.2, isSeated ? -52.5 : -52, bLeg1, bLeg2, {
-      pantsType,
-      pantsColor: colors.bottom,
-      skinBase,
-      skinShadow,
-      shoeType,
-      accentColor: colors.accent,
-      isFemale,
-      isBack: true,
-      keepFootFlat: keepFlat,
-    });
-
-    drawSculptedLeg(ctx, isSeated ? 3.2 : 6.0, isSeated ? -50.5 : -52, fLeg1, fLeg2, {
-      pantsType,
-      pantsColor: colors.bottom,
-      skinBase,
-      skinShadow,
-      shoeType,
-      accentColor: colors.accent,
-      isFemale,
-      isBack: false,
-      keepFootFlat: keepFlat,
-    });
-  }
-
-  // 4. Lower Drapes: Pleated Saree / Textured Lungi / School Skirt (BOTH Standing AND Seated!)
-  if (!isGhost && (outfit === 'saree' || outfit === 'lungi-fatua' || outfit === 'lungi-vest')) {
-    if (isSeated) {
-      // Tailored Seated Saree / Lungi Drape: wraps smoothly over lap/thighs and drapes down over shins!
-      const lapGrad = ctx.createLinearGradient(-14, -55, 34, -18);
-      lapGrad.addColorStop(0, shadeColor(colors.bottom, -12));
-      lapGrad.addColorStop(0.45, shadeColor(colors.bottom, 10));
-      lapGrad.addColorStop(1, shadeColor(colors.bottom, -16));
-
-      ctx.fillStyle = lapGrad;
-      ctx.beginPath();
-      ctx.moveTo(-13.8, -54);
-      ctx.quadraticCurveTo(10, -56, 30.5, -52);
-      ctx.quadraticCurveTo(34.5, -50, 34.0, -44);
-      ctx.lineTo(33.2, -23);
-      ctx.lineTo(15.5, -23);
-      ctx.quadraticCurveTo(13.5, -39, -6.5, -42.5);
-      ctx.quadraticCurveTo(-14.2, -43.5, -13.8, -54);
-      ctx.closePath();
-      ctx.fill();
-
-      // Seated Pleat Folds (Kuchi) along shin drape & lap
-      ctx.strokeStyle = shadeColor(colors.bottom, -24);
-      ctx.lineWidth = 0.9;
-      [20, 24.5, 29].forEach((px) => {
-        ctx.beginPath();
-        ctx.moveTo(px - 2, -49);
-        ctx.lineTo(px, -24);
-        ctx.stroke();
-      });
-
-      if (outfit === 'lungi-fatua' || outfit === 'lungi-vest') {
-        ctx.strokeStyle = 'rgba(255,255,255,0.16)';
-        [-38, -31].forEach((hy) => {
-          ctx.beginPath();
-          ctx.moveTo(16.5, hy);
-          ctx.lineTo(32.8, hy);
-          ctx.stroke();
-        });
-      }
-
-      // Ornamental lower border (Paar) at seated ankle hem
-      ctx.fillStyle = colors.accent || '#facc15';
-      ctx.fillRect(15.5, -27.2, 18.0, 4.4);
-    } else {
-      const stride = Math.abs(fLeg1) * 14;
-      drawStandingDrape(
-        ctx,
-        colors.bottom,
-        colors.accent || '#facc15',
-        stride,
-        outfit === 'lungi-fatua' || outfit === 'lungi-vest'
-      );
-    }
-  } else if (!isGhost && outfit === 'uniform-girl') {
-    // Pleated school skirt (standing or draped across lap when seated)
-    if (isSeated) {
-      ctx.fillStyle = volume(ctx, -14, 28, colors.top);
-      ctx.beginPath();
-      ctx.moveTo(-13.5, -54);
-      ctx.quadraticCurveTo(10, -56, 25.5, -52);
-      ctx.quadraticCurveTo(30, -47, 27.5, -40);
-      ctx.quadraticCurveTo(8, -40, -12.5, -43);
-      ctx.closePath();
-      ctx.fill();
-      ctx.strokeStyle = shadeColor(colors.top, -28);
-      ctx.lineWidth = 1;
-      ctx.stroke();
-    } else {
-      drawSchoolSkirt(ctx, colors.top);
-    }
-  }
-
-  // 5. Torso & Tailored Upper Clothing (with subtle natural breathing!)
-  ctx.save();
-  ctx.translate(0, -52 + torsoBreathY);
-  ctx.rotate(torsoLean);
-
-  const partColors = [colors.top, colors.bottom, colors.accent, colors.hair, skinBase, isFemale, isGhost].join();
-  const torsoKey = `torso|${outfit}|${charMeta?.accessory}|${partColors}|${isSeated}`;
-  drawCachedPart(ctx, torsoKey, [-22, -56, 56, 90], (ctx) => {
-    const torsoGrad = volume(ctx, -17, 17, colors.top);
-    ctx.fillStyle = torsoGrad;
-    ctx.beginPath();
-    traceTorso(ctx, isFemale);
-    ctx.fill();
-
-    // Details stay inside the torso; long hems may hang below it
-    ctx.save();
-    ctx.beginPath();
-    traceTorso(ctx, isFemale);
-    ctx.rect(-40, -1, 90, 60);
-    ctx.clip();
-
-    // Outfit-specific Tailoring Details
-    if (outfit === 'saree') {
-      // Exposed midriff skin strip + diagonal pleated Saree Anchal/Pallu with gold border
-      ctx.fillStyle = skinBase;
-      ctx.fillRect(-13.2, -13, 26.4, 8);
-
-      const palluGrad = ctx.createLinearGradient(-15, -50, 15, 0);
-      palluGrad.addColorStop(0, shadeColor(colors.bottom, 10));
-      palluGrad.addColorStop(1, shadeColor(colors.bottom, -12));
-      ctx.fillStyle = palluGrad;
-      ctx.beginPath();
-      ctx.moveTo(-14, -50);
-      ctx.lineTo(3, -50);
-      ctx.lineTo(15, -2);
-      ctx.lineTo(-5, -2);
-      ctx.closePath();
-      ctx.fill();
-
-      // Golden Pallu border stripe
-      ctx.strokeStyle = colors.accent || '#facc15';
-      ctx.lineWidth = 2.4;
-      ctx.beginPath();
-      ctx.moveTo(2.2, -50);
-      ctx.lineTo(14.2, -2);
-      ctx.stroke();
-    } else if (outfit === 'kameez') {
-      // Long Kameez skirt (drapes smoothly across lap when seated!) + embroidered neckline + draped Dupatta
-      drawLongHem(ctx, isSeated, torsoGrad, colors.top, colors.accent || '#fef08a', 26, 18);
-
-      // Neckline embroidery & hem trim
-      ctx.strokeStyle = colors.accent || '#fef08a';
-      ctx.lineWidth = 1.8;
-      ctx.beginPath();
-      ctx.arc(1, -47, 7, 0.15, Math.PI - 0.15);
-      ctx.stroke();
-
-      // Draped Dupatta U-fold across chest
-      ctx.fillStyle = colors.accent || '#fef08a';
-      ctx.globalAlpha = 0.88;
-      ctx.beginPath();
-      ctx.moveTo(-13, -50);
-      ctx.quadraticCurveTo(1, -28, 13, -49);
-      ctx.lineTo(10, -49);
-      ctx.quadraticCurveTo(1, -35, -9, -50);
-      ctx.closePath();
-      ctx.fill();
-      ctx.globalAlpha = 1;
-    } else if (outfit === 'formal') {
-      // Crisp White Inner Dress Shirt V + Silk Tie + Suit Lapels + Belt
-      ctx.fillStyle = '#f8fafc';
-      ctx.beginPath();
-      ctx.moveTo(-6.5, -50);
-      ctx.lineTo(7.5, -50);
-      ctx.lineTo(1.5, -24);
-      ctx.closePath();
-      ctx.fill();
-
-      // Tie
-      ctx.fillStyle = colors.accent || '#06b6d4';
-      ctx.beginPath();
-      ctx.moveTo(1, -48);
-      ctx.lineTo(4, -27);
-      ctx.lineTo(1.2, -22);
-      ctx.lineTo(-1.6, -27);
-      ctx.closePath();
-      ctx.fill();
-
-      // Notched Jacket Lapels + front edge, buttons and pocket square
-      ctx.fillStyle = shadeColor(colors.top, -9);
-      ctx.strokeStyle = shadeColor(colors.top, -28);
-      ctx.lineWidth = 0.9;
-      [-1, 1].forEach((d) => {
-        ctx.beginPath();
-        ctx.moveTo(1 + d * 6.6, -52);
-        ctx.lineTo(1 + d * 11, -40);
-        ctx.lineTo(1 + d * 7.4, -38.4);
-        ctx.lineTo(1 + d * 8.6, -36);
-        ctx.lineTo(1, -20);
-        ctx.closePath();
-        ctx.fill();
-        ctx.stroke();
-      });
-      ctx.beginPath();
-      ctx.moveTo(1, -20);
-      ctx.lineTo(1.6, -2);
-      ctx.stroke();
-      ctx.fillStyle = shadeColor(colors.top, -34);
-      ctx.beginPath();
-      ctx.arc(3, -16, 1.1, 0, Math.PI * 2);
-      ctx.arc(3.2, -9, 1.1, 0, Math.PI * 2);
-      ctx.fill();
-      ctx.fillStyle = '#f8fafc';
-      ctx.fillRect(-10.4, -33, 4.4, 1.8);
-
-      // Belt & Buckle
-      ctx.fillStyle = '#0f172a';
-      ctx.fillRect(-14.4, -2, 28.8, 3.6);
-      ctx.fillStyle = '#eab308';
-      ctx.fillRect(-1, -2, 4, 3.6);
-    } else if (outfit === 'doctor-coat') {
-      // Inner scrub/shirt color V-panel + Long White Medical Lab Coat + Stethoscope!
-      ctx.fillStyle = colors.accent || '#0284c7';
-      ctx.beginPath();
-      ctx.moveTo(-7, -50);
-      ctx.lineTo(8, -50);
-      ctx.lineTo(1, -18);
-      ctx.closePath();
-      ctx.fill();
-
-      // Long Coat Lower Skirt (curves naturally over lap when seated)
-      drawLongHem(ctx, isSeated, torsoGrad, colors.top, null, 23, 17);
-
-      // Coat center opening & red cross pocket badge
-      ctx.strokeStyle = '#cbd5e1';
-      ctx.lineWidth = 1.3;
-      ctx.beginPath();
-      ctx.moveTo(1, -20);
-      ctx.lineTo(1, isSeated ? 8 : 22);
-      ctx.stroke();
-
-      ctx.fillStyle = '#ef4444';
-      ctx.fillRect(6, -37, 6, 2);
-      ctx.fillRect(8, -39, 2, 6);
-
-      // Stethoscope draped around neck
-      if (charMeta?.accessory === 'stethoscope') {
-        ctx.strokeStyle = '#334155';
-        ctx.lineWidth = 2.2;
-        ctx.beginPath();
-        ctx.moveTo(-8, -50);
-        ctx.quadraticCurveTo(-11, -32, -7, -25);
-        ctx.moveTo(8, -50);
-        ctx.quadraticCurveTo(11, -32, 8, -24);
-        ctx.stroke();
-        ctx.fillStyle = '#94a3b8';
-        ctx.beginPath();
-        ctx.arc(8, -23, 3.2, 0, Math.PI * 2);
-        ctx.fill();
-      }
-    } else if (outfit === 'police') {
-      // Police Uniform Epaulettes, Golden Badge, Placket & Belt
-      ctx.fillStyle = colors.accent || '#eab308';
-      ctx.fillRect(-15.5, -50, 7, 3);
-      ctx.fillRect(8.5, -50, 7, 3);
-      // Chest Star Badge & Name Tag
-      ctx.beginPath();
-      ctx.arc(8, -37, 3.2, 0, Math.PI * 2);
-      ctx.fill();
-      ctx.fillStyle = '#f8fafc';
-      ctx.fillRect(-11, -37, 7, 2.5);
-      // Leather Duty Belt
-      ctx.fillStyle = '#090d16';
-      ctx.fillRect(-14.6, -2.5, 29.2, 4.2);
-      ctx.fillStyle = '#facc15';
-      ctx.fillRect(-1.5, -2.5, 4.5, 4.2);
-    } else if (outfit === 'panjabi-pajama') {
-      // Traditional Long Embroidered Bangladeshi Panjabi / Sherwani (drapes over lap when seated)
-      drawLongHem(ctx, isSeated, torsoGrad, colors.top, colors.accent || '#facc15', 25, 17);
-
-      // Embroidered Mandarin Collar & Chest Placket
-      ctx.strokeStyle = colors.accent || '#facc15';
-      ctx.lineWidth = 2.2;
-      ctx.beginPath();
-      ctx.moveTo(1.5, -49);
-      ctx.lineTo(1.5, -24);
-      ctx.stroke();
-    } else if (outfit === 'uniform-boy') {
-      // School collar, tie & pocket badge
-      ctx.fillStyle = colors.accent || '#ef4444';
-      ctx.beginPath();
-      ctx.moveTo(1, -47);
-      ctx.lineTo(4, -25);
-      ctx.lineTo(1, -20);
-      ctx.lineTo(-2, -25);
-      ctx.closePath();
-      ctx.fill();
-      ctx.strokeStyle = '#cbd5e1';
-      ctx.lineWidth = 1.2;
-      ctx.strokeRect(5.5, -38, 6.5, 7);
-    } else if (outfit === 'lungi-fatua') {
-      // Buttoned Fatua placket + Woven Checkered Gamcha on shoulder
-      ctx.strokeStyle = shadeColor(colors.top, -28);
-      ctx.lineWidth = 1.4;
-      ctx.beginPath();
-      ctx.moveTo(2, -49);
-      ctx.lineTo(2, -26);
-      ctx.stroke();
-
-      if (charMeta?.accessory === 'gamcha') {
-        ctx.fillStyle = colors.accent || '#dc2626';
-        ctx.beginPath();
-        ctx.roundRect(-14.5, -51, 8.5, 31, 2);
-        ctx.fill();
-        ctx.strokeStyle = '#ffffff';
-        ctx.lineWidth = 0.9;
-        [-43, -35, -27].forEach((gy) => {
-          ctx.beginPath();
-          ctx.moveTo(-14.5, gy);
-          ctx.lineTo(-6, gy);
-          ctx.stroke();
-        });
-      }
-    } else {
-      // Casual shirt placket, buttons & chest pocket
-      ctx.strokeStyle = shadeColor(colors.top, -24);
-      ctx.lineWidth = 0.9;
-      ctx.beginPath();
-      ctx.moveTo(1.4, -47);
-      ctx.lineTo(1.8, 2);
-      if (!isFemale) ctx.rect(-10.6, -38, 7, 7.4);
-      ctx.stroke();
-      ctx.fillStyle = shadeColor(colors.top, 26);
-      ctx.beginPath();
-      [-40, -30, -20, -10].forEach((by) => {
-        ctx.moveTo(4.4, by);
-        ctx.arc(3.5, by, 0.9, 0, Math.PI * 2);
-      });
-      ctx.fill();
-    }
-
-    ctx.restore(); // end torso detail clip
-    finishTorso(
-      ctx,
-      isFemale,
-      outfit === 'saree' ? colors.bottom : colors.top,
-      outfit === 'kameez' || outfit === 'doctor-coat' || outfit === 'panjabi-pajama' || outfit === 'uniform-girl'
-    );
-  });
-
-  // 6. Neck & Lifelike Sculpted Head (OR Imported Custom Head Cutout!)
-  ctx.save();
-  ctx.translate(0, -52);
-  ctx.rotate(headTilt);
-
-  if (charMeta?.isCustom && charMeta?.importType === 'head-rig' && charMeta?.imageUrl) {
-    // Neck
-    const neckW = isFemale ? 8.6 : 10.6;
-    ctx.fillStyle = skinBase;
-    ctx.beginPath();
-    ctx.roundRect(-neckW / 2, -9, neckW, 13, 3);
-    ctx.fill();
-
-    ctx.translate(0, -25);
-    const headEntry = getCachedCharacterImage(
-      (viseme === 'ah' || viseme === 'oh' || viseme === 'ee' || viseme === 'slight') &&
-        charMeta.talkImageUrl
-        ? charMeta.talkImageUrl
-        : charMeta.imageUrl
-    );
-    const hScale = Number(charMeta.headScale) || 1.0;
-    let hH = 52 * hScale;
-    let hW = 48 * hScale;
-    if (headEntry?.loaded && headEntry.img?.naturalWidth && headEntry.img?.naturalHeight) {
-      const asp = headEntry.img.naturalWidth / headEntry.img.naturalHeight;
-      hW = Math.min(72 * hScale, Math.max(36 * hScale, hH * asp));
-    }
-    if (headEntry?.loaded && headEntry.img) {
-      ctx.drawImage(headEntry.img, -hW / 2, -hH / 2 - 2, hW, hH);
-    } else {
-      ctx.fillStyle = skinBase;
-      ctx.beginPath();
-      ctx.arc(0, 0, 20 * hScale, 0, Math.PI * 2);
-      ctx.fill();
-    }
-
-    const mouthCfg = actor.mouthOverlay || charMeta?.mouthOverlay;
-    if (mouthCfg?.enabled !== false && !charMeta?.talkImageUrl) {
-      const mx = Number(mouthCfg?.x) || 2;
-      const my = Number.isFinite(Number(mouthCfg?.y)) ? Number(mouthCfg.y) : 10;
-      const ms = Number(mouthCfg?.scale) || 0.95;
-      drawOverlayMouthAt(ctx, mx, my, ms, viseme, expression, isFemale);
-    }
-  } else {
-    // Back Hair Layer (Behind neck & jaw)
-    ctx.save();
-    ctx.translate(0, -23);
-    drawBackHairLayer(ctx, charMeta, colors, globalTime);
-    ctx.restore();
-
-    drawNeckAndCollar(ctx, outfit, colors, skinBase, skinShadow, isFemale);
-
-    // Move to Head Center
-    ctx.translate(0, -24);
-
-    const isBlinking = action === 'sleep' || (globalTime * 10) % 39 < 1.3;
-    const headKey = `head|${charMeta?.id}|${charMeta?.hairStyle}|${charMeta?.accessory}|${partColors}|${viseme}|${expression}|${isBlinking}`;
-    drawCachedPart(ctx, headKey, [-27, -38, 56, 74], (ctx) => {
-      // Sculpted Ear with inner helix shadow
-      ctx.fillStyle = skinBase;
-      ctx.strokeStyle = skinShadow;
-      ctx.lineWidth = 1;
-      ctx.beginPath();
-      ctx.ellipse(-15.5, 1, 4.2, 6.2, -0.12, 0, Math.PI * 2);
-      ctx.fill();
-      ctx.stroke();
-      ctx.beginPath();
-      ctx.arc(-15.2, 1, 2.0, -1.2, 1.4);
-      ctx.stroke();
-
-      // Anatomically Sculpted 3/4 Human Face Silhouette + Dynamic Jaw Drop on Vowels!
-      const jawDrop =
-        viseme === 'ah'
-          ? 2.8
-          : viseme === 'oh'
-          ? 2.2
-          : viseme === 'ee'
-          ? 1.1
-          : viseme === 'slight'
-          ? 0.9
-          : 0;
-
-      const faceGrad = ctx.createRadialGradient(4, -5, 3, 0, 0, 23);
-      faceGrad.addColorStop(0, shadeColor(skinBase, 9));
-      faceGrad.addColorStop(0.75, skinBase);
-      faceGrad.addColorStop(1, skinShadow);
-
-      ctx.fillStyle = faceGrad;
-      ctx.strokeStyle = shadeColor(skinShadow, -10);
-      ctx.lineWidth = 0.9;
-      ctx.beginPath();
-      ctx.moveTo(-16.5, -4);
-      // Forehead & cranium
-      ctx.bezierCurveTo(-18, -24, 15, -25, 16.8, -6);
-      // 3/4 Cheekbone & soft jaw taper (moves naturally with speech!)
-      if (isFemale) {
-        ctx.bezierCurveTo(18.2, 4, 14.5, 16.5 + jawDrop * 0.8, 4.5, 19.2 + jawDrop);
-        ctx.bezierCurveTo(-6.5, 19.5 + jawDrop * 0.7, -15.5, 11, -16.5, -4);
-      } else {
-        ctx.bezierCurveTo(18.5, 5, 15.8, 17.5 + jawDrop * 0.8, 5.2, 19.8 + jawDrop);
-        ctx.bezierCurveTo(-6.8, 20.0 + jawDrop * 0.7, -16.0, 12, -16.5, -4);
-      }
-      ctx.closePath();
-      ctx.fill();
-      ctx.stroke();
-
-      // Soft shade along the back of the cheek and jaw
-      ctx.fillStyle = skinShadow;
-      ctx.globalAlpha *= 0.42;
-      ctx.beginPath();
-      ctx.moveTo(-16.2, -6);
-      ctx.bezierCurveTo(-15.6, 11, -6.6, 19.4 + jawDrop * 0.7, 4.8, 19.2 + jawDrop);
-      ctx.bezierCurveTo(-4, 16.5 + jawDrop * 0.7, -10.4, 9, -11.6, -6);
-      ctx.fill();
-      ctx.globalAlpha /= 0.42;
-
-      // Soft Warm Cheek Blush
-      ctx.fillStyle = isFemale ? 'rgba(236, 72, 98, 0.2)' : 'rgba(200, 80, 40, 0.13)';
-      ctx.beginPath();
-      ctx.ellipse(-2.5, 4.5, 4.6, 2.6, 0, 0, Math.PI * 2);
-      ctx.ellipse(14.2, 4.2, 3.0, 2.2, 0, 0, Math.PI * 2);
-      ctx.fill();
-
-      // Sculpted 3/4 Nose Bridge & Tip
-      ctx.strokeStyle = shadeColor(skinShadow, -14);
-      ctx.lineWidth = isFemale ? 1 : 1.2;
-      ctx.lineCap = 'round';
-      ctx.beginPath();
-      ctx.moveTo(9.8, 1);
-      ctx.quadraticCurveTo(12, 3.6, 11, 5);
-      ctx.quadraticCurveTo(9.6, 6, 7.4, 5.1);
-      ctx.stroke();
-      ctx.strokeStyle = 'rgba(255, 255, 255, 0.4)';
-      ctx.lineWidth = 1.2;
-      ctx.beginPath();
-      ctx.moveTo(8.9, -1.4);
-      ctx.lineTo(9.5, 2.6);
-      ctx.stroke();
-
-      // Realistic Almond Eyes + Glossy Catchlights + Eyebrows (Glowing Spectral Eyes for Ghost!)
-      if (isGhost) {
-        ctx.save();
-        [
-          { x: 2.2, y: -2.2, rx: 3.8, ry: 2.9 },
-          { x: 13.6, y: -2.2, rx: 3.5, ry: 2.8 },
-        ].forEach((ep) => {
-          ctx.fillStyle = '#090d16';
-          ctx.beginPath();
-          ctx.ellipse(ep.x, ep.y, ep.rx + 1.2, ep.ry + 1.1, 0, 0, Math.PI * 2);
-          ctx.fill();
-          ctx.fillStyle = colors.accent || '#22d3ee';
-          ctx.shadowColor = colors.accent || '#22d3ee';
-          ctx.shadowBlur = 10;
-          ctx.beginPath();
-          ctx.ellipse(ep.x + 0.3, ep.y, ep.rx * 0.72, ep.ry * 0.72, 0, 0, Math.PI * 2);
-          ctx.fill();
-        });
-        ctx.restore();
-      } else {
-        drawRealisticEyes(ctx, isBlinking, expression, isFemale, colors.hair, skinShadow);
-      }
-
-      // Realistic Lip-Sync Mouth (shifts slightly with jawDrop!)
-      ctx.save();
-      ctx.translate(0, jawDrop * 0.45);
-      drawRealisticMouthViseme(ctx, viseme, expression, isFemale);
-      ctx.restore();
-
-      // Elder subtle smile lines for Karim Chacha / Rahima Dadi / Abdul Dada
-      if (
-        charMeta?.id === 'karim-chacha' ||
-        charMeta?.id === 'dadi' ||
-        charMeta?.id === 'abdul-dada'
-      ) {
-        ctx.strokeStyle = 'rgba(120, 53, 15, 0.28)';
-        ctx.lineWidth = 0.9;
-        ctx.beginPath();
-        ctx.moveTo(-1, 6);
-        ctx.quadraticCurveTo(-3, 10, -2, 14);
-        ctx.stroke();
-      }
-
-      // Front Hair Strands, Beard, Cap, Bindi, Earrings & Glasses
-      drawFrontHairAndAccessories(ctx, charMeta, colors);
-    });
-
-    // Falling Teardrops when Crying!
-    if (action === 'cry') {
-      const tearY = (globalTime * 22) % 14;
-      ctx.fillStyle = '#38bdf8';
-      ctx.beginPath();
-      ctx.arc(2.5, 2 + tearY, 1.8, 0, Math.PI * 2);
-      ctx.arc(14.0, 2 + ((tearY + 7) % 14), 1.6, 0, Math.PI * 2);
-      ctx.fill();
-    }
-
-    // Expressive Head Floating FX for Sleep (Zzz), Think (?), Shocked (!)
-    if (action === 'sleep') {
-      const zOff = (globalTime * 14) % 18;
-      ctx.fillStyle = '#7dd3fc';
-      ctx.font = 'bold 11px Inter, sans-serif';
-      ctx.fillText('z', 18, -14 - zOff * 0.5);
-      ctx.font = 'bold 14px Inter, sans-serif';
-      ctx.fillText('Z', 26, -24 - zOff * 0.7);
-    } else if (action === 'think') {
-      const bobT = Math.sin(globalTime * 3) * 2.5;
-      ctx.fillStyle = 'rgba(255,255,255,0.92)';
-      ctx.beginPath();
-      ctx.arc(24, -22 + bobT, 3, 0, Math.PI * 2);
-      ctx.arc(33, -33 + bobT, 10, 0, Math.PI * 2);
-      ctx.fill();
-      ctx.fillStyle = '#0284c7';
-      ctx.font = 'bold 12px Inter, sans-serif';
-      ctx.textAlign = 'center';
-      ctx.fillText('?', 33, -29 + bobT);
-    } else if (action === 'shocked') {
-      ctx.strokeStyle = '#facc15';
-      ctx.lineWidth = 2.2;
-      [[-20, -26, -26, -34], [0, -30, 0, -40], [20, -26, 26, -34]].forEach(([x1, y1, x2, y2]) => {
-        ctx.beginPath();
-        ctx.moveTo(x1, y1);
-        ctx.lineTo(x2, y2);
-        ctx.stroke();
-      });
-    }
-  }
-
-  ctx.restore(); // end head
-
-  // 7. Front Arm (Foreground layer with full anatomical hand, sleeve & held props!)
-  drawSculptedArm(ctx, 5, -45, fArm1, fArm2, {
-    sleeveType,
-    sleeveColor: colors.top,
-    sleeveTrimColor: outfit === 'saree' ? colors.accent : null,
-    skinBase,
-    skinShadow,
-    isFemale,
-    hasBangles,
-    hasWatch,
-    isBack: false,
-    heldItem,
-    globalTime,
-  });
-
-  // Clap Spark Lines when hands meet
-  if (action === 'clap' && Math.abs(Math.sin(globalTime * 10.5)) < 0.35) {
-    ctx.strokeStyle = '#fde047';
-    ctx.lineWidth = 1.8;
-    [[24, -24, 30, -28], [25, -18, 32, -18], [24, -12, 30, -8]].forEach(([x1, y1, x2, y2]) => {
-      ctx.beginPath();
-      ctx.moveTo(x1, y1);
-      ctx.lineTo(x2, y2);
-      ctx.stroke();
-    });
-  }
-
-  ctx.restore(); // end torso
-  ctx.restore(); // end actor transform
-
-  // Studio Selection Frame
   if (isSelected) {
     ctx.save();
     ctx.strokeStyle = '#38bdf8';
     ctx.lineWidth = 2;
     ctx.setLineDash([6, 4]);
     const boxW = 76 * scale;
-    const boxH = 156 * scale;
+    const boxH = 162 * scale;
     ctx.strokeRect(x - boxW / 2, y - boxH + 8, boxW, boxH);
-
     ctx.setLineDash([]);
     ctx.fillStyle = '#0284c7';
     ctx.beginPath();
@@ -1808,4 +823,269 @@ export function renderCharacter(ctx, actor, charMeta, evalState, globalTime, opt
     ctx.fillText(actor.name || charMeta?.name || 'Actor', x, y - boxH - 4);
     ctx.restore();
   }
+}
+
+/** Pallu or dupatta that falls behind the near shoulder. */
+function drawLooseEnd(ctx, color, trim, drag, t, seated, border) {
+  const b = Math.sin(t * 1.9) * 1.6 + drag * 1.6;
+  const end = seated ? -4 : 6;
+  const shape = (c) => {
+    c.moveTo(-7, -50);
+    c.bezierCurveTo(-17, -47, -17 + b * 0.3, -26, -21 + b, end);
+    c.quadraticCurveTo(-15 + b, end + 3, -8 + b * 0.8, end + 0.6);
+    c.bezierCurveTo(-8, -18, -6, -34, -4, -48);
+  };
+  ctx.fillStyle = dark(color, 0.14);
+  ctx.beginPath();
+  shape(ctx);
+  ctx.fill();
+  ctx.strokeStyle = dark(color, 0.32);
+  ctx.lineWidth = 0.9;
+  ctx.beginPath();
+  ctx.moveTo(-11, -44);
+  ctx.quadraticCurveTo(-13 + b * 0.3, -22, -16.4 + b, end);
+  ctx.moveTo(-8, -44);
+  ctx.quadraticCurveTo(-9.4 + b * 0.3, -22, -12 + b, end);
+  ctx.stroke();
+  if (border) {
+    ctx.strokeStyle = trim;
+    ctx.lineWidth = 3;
+    ctx.beginPath();
+    ctx.moveTo(-20.4 + b, end - 2.6);
+    ctx.quadraticCurveTo(-15 + b, end + 0.4, -8.4 + b * 0.8, end - 2);
+    ctx.stroke();
+  }
+  ctx.strokeStyle = dark(color, 0.7);
+  ctx.lineWidth = 0.95;
+  ctx.beginPath();
+  shape(ctx);
+  ctx.stroke();
+}
+
+function drawLowerCloth(ctx, { pose, near, far, outfit, colors, seated, hy }) {
+  const hx = pose.hipX;
+  const wrap = LONG_WRAP.has(outfit);
+  const len = TUNIC[outfit];
+  const minX = (a, b) => Math.min(a, b);
+  const maxX = (a, b) => Math.max(a, b);
+  if (seated) {
+    ctx.save();
+    ctx.translate(hx, hy);
+    const k = { x: near.kx - hx + 2.6, y: near.ky - hy };
+    const a = { x: (near.ax + far.ax) / 2 - hx, y: near.ay - hy };
+    if (wrap) {
+      const saree = outfit === 'saree';
+      drawLapDrape(ctx, k, a, {
+        color: colors.bottom,
+        trim: colors.accent || '#facc15',
+        long: true,
+        pattern: saree ? 'motif' : 'check',
+        band: saree ? 4.6 : 2.2,
+      });
+    }
+    if (len > 20) {
+      drawLapDrape(ctx, k, a, {
+        color: colors.top,
+        trim: outfit === 'doctor-coat' || outfit === 'uniform-girl' ? null : colors.accent,
+        pattern: outfit === 'kameez' ? 'print' : null,
+        band: 2.2,
+      });
+    } else if (len) {
+      drawDrape(ctx, { hl: -13.6, hr: 14, y0: -2, kl: -14.4, kr: 16, l: -14.6, r: 17, y1: len - 1, dip: 1 }, { color: colors.top, folds: [0.5] });
+    }
+    ctx.restore();
+    return;
+  }
+  const drag = pose.drag;
+  if (wrap) {
+    const saree = outfit === 'saree';
+    const y1 = maxX(near.ay, far.ay) - 7.4;
+    drawDrape(
+      ctx,
+      {
+        hl: hx - 13.4,
+        hr: hx + 13.4,
+        y0: hy - 3,
+        kl: minX(near.kx, far.kx) - (saree ? 8 : 9.4) + drag * 0.3,
+        kr: maxX(near.kx, far.kx) + (saree ? 7.6 : 9),
+        l: minX(near.ax, far.ax) - (saree ? 8.4 : 9.6) + drag,
+        r: maxX(near.ax, far.ax) + (saree ? 9.4 : 9.8) + drag * 0.4,
+        y1,
+        dip: 2.2,
+      },
+      { color: colors.bottom, trim: colors.accent || '#facc15', pattern: saree ? 'motif' : 'check', band: saree ? 5.4 : 2.2 }
+    );
+  }
+  if (len) {
+    const long = len > 20;
+    const t = long ? 0.95 : 0.3;
+    const at = (l, f) => l.hx + (l.kx - l.hx) * f;
+    drawDrape(
+      ctx,
+      {
+        hl: hx - 13.6,
+        hr: hx + 13.9,
+        y0: hy - 1,
+        kl: minX(at(near, t / 2), at(far, t / 2)) - (long ? 9.8 : 9.4) + drag * 0.2,
+        kr: maxX(at(near, t / 2), at(far, t / 2)) + (long ? 9.6 : 9.2),
+        l: minX(at(near, t), at(far, t)) - (long ? 12.4 : 9.9) + drag * 0.7,
+        r: maxX(at(near, t), at(far, t)) + (long ? 11.8 : 9.8) + drag * 0.2,
+        y1: hy + len,
+        dip: long ? 2 : 1.2,
+      },
+      {
+        color: colors.top,
+        trim: outfit === 'kameez' || outfit === 'panjabi-pajama' ? colors.accent : null,
+        band: outfit === 'kameez' ? 3.4 : 1.5,
+        pattern: outfit === 'kameez' ? 'print' : null,
+        folds: outfit === 'uniform-girl' ? [0.24, 0.4, 0.56, 0.72] : long ? [0.36, 0.72] : [0.5],
+        split: outfit === 'doctor-coat' || outfit === 'formal' ? 0.64 : 0,
+      }
+    );
+  }
+}
+
+function drawGhostTail(ctx, pose, colors, t) {
+  const y = pose.hipY;
+  const a = Math.sin(t * 2.7) * 5 + pose.drag;
+  const b = Math.cos(t * 2.1) * 4 + pose.drag * 1.4;
+  const g = ctx.createLinearGradient(0, y - 6, 0, y + 62);
+  g.addColorStop(0, colors.top || '#e2e8f0');
+  g.addColorStop(0.5, colors.bottom || '#64748b');
+  g.addColorStop(1, 'rgba(120,140,170,0)');
+  ctx.fillStyle = g;
+  ctx.beginPath();
+  ctx.moveTo(pose.hipX - 13.4, y - 4);
+  ctx.lineTo(pose.hipX + 13.8, y - 4);
+  ctx.bezierCurveTo(20, y + 20, 16 + a, y + 34, 13 + a, y + 56);
+  ctx.quadraticCurveTo(9 + a, y + 42, 5 + b, y + 60);
+  ctx.quadraticCurveTo(0 + b, y + 42, -5 + a, y + 62);
+  ctx.quadraticCurveTo(-8 + a, y + 40, -15 + b, y + 52);
+  ctx.bezierCurveTo(-17 + b, y + 30, -18, y + 18, pose.hipX - 13.4, y - 4);
+  ctx.fill();
+}
+
+function drawGhostEyes(ctx, colors, t) {
+  const glow = colors.accent || '#22d3ee';
+  ctx.save();
+  [[-0.4, -0.6, 4.6], [11, -0.6, 3.6]].forEach(([x, y, r]) => {
+    ctx.fillStyle = '#0b0f1c';
+    ctx.beginPath();
+    ctx.ellipse(x, y, r, 5, 0, 0, Math.PI * 2);
+    ctx.fill();
+    const g = ctx.createRadialGradient(x, y, 0, x, y, 9);
+    g.addColorStop(0, glow);
+    g.addColorStop(0.35, `${glow}88`);
+    g.addColorStop(1, `${glow}00`);
+    ctx.fillStyle = g;
+    ctx.fillRect(x - 9, y - 9, 18, 18);
+    ctx.fillStyle = '#ffffff';
+    ctx.beginPath();
+    ctx.arc(x + 0.6 + Math.sin(t) * 0.8, y, 1.2, 0, Math.PI * 2);
+    ctx.fill();
+  });
+  ctx.restore();
+}
+
+/** Tears, sleep letters, thought bubble and surprise marks, in head space. */
+function drawFaceEffects(ctx, action, t) {
+  if (action === 'cry') {
+    ctx.fillStyle = '#7cc8f5';
+    ctx.strokeStyle = '#3f8fc4';
+    ctx.lineWidth = 0.6;
+    [[-1.5, 0], [11.5, 0.5]].forEach(([x, o]) => {
+      const u = (t * 1.1 + o) % 1;
+      const y = 4 + u * 14;
+      ctx.globalAlpha = 1 - u * u * 0.8;
+      ctx.beginPath();
+      ctx.moveTo(x, y - 3.4);
+      ctx.bezierCurveTo(x + 2.8, y + 0.6, x + 1.6, y + 2.4, x, y + 2.4);
+      ctx.bezierCurveTo(x - 1.6, y + 2.4, x - 2.8, y + 0.6, x, y - 3.4);
+      ctx.fill();
+      ctx.stroke();
+    });
+    ctx.globalAlpha = 1;
+  } else if (action === 'sleep') {
+    ctx.save();
+    ctx.rotate(Math.PI / 2);
+    ctx.fillStyle = '#6fb7e8';
+    [0, 0.33, 0.66].forEach((o) => {
+      const u = (t * 0.35 + o) % 1;
+      ctx.globalAlpha = Math.sin(u * Math.PI);
+      ctx.font = `800 ${8 + u * 9}px Inter, sans-serif`;
+      ctx.fillText('z', -4 + u * 16 + Math.sin(u * 6) * 3, -28 - u * 26);
+    });
+    ctx.restore();
+  } else if (action === 'think') {
+    const b = Math.sin(t * 2) * 1.6;
+    ctx.fillStyle = '#ffffff';
+    ctx.strokeStyle = 'rgba(70,60,110,0.55)';
+    ctx.lineWidth = 0.9;
+    [[21, -21, 2], [26, -28, 3.2]].forEach(([x, y, r]) => {
+      ctx.beginPath();
+      ctx.arc(x, y + b, r, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+    });
+    const cloud = new Path2D();
+    [[36, -42, 9], [45, -46, 9.6], [54, -41, 8.4], [45, -37, 9]].forEach(([x, y, r]) => {
+      cloud.moveTo(x + r, y + b);
+      cloud.arc(x, y + b, r, 0, Math.PI * 2);
+    });
+    ctx.lineWidth = 1.8;
+    ctx.stroke(cloud);
+    ctx.fill(cloud);
+    ctx.fillStyle = '#6d5bd0';
+    [38, 45, 52].forEach((x, i) => {
+      ctx.beginPath();
+      ctx.arc(x, -41 + b - Math.max(0, Math.sin(t * 4 - i * 0.8)) * 2.4, 2, 0, Math.PI * 2);
+      ctx.fill();
+    });
+  } else if (action === 'shocked') {
+    ctx.strokeStyle = '#ffd24a';
+    ctx.lineWidth = 2.6;
+    ctx.lineCap = 'round';
+    const k = 1 + Math.sin(t * 12) * 0.05;
+    ctx.beginPath();
+    [[-22, -30, -28, -38], [0, -37, 0, -47], [22, -31, 28, -39]].forEach(([a, b, c, d]) => {
+      ctx.moveTo(a, b);
+      ctx.lineTo(c * k, d * k);
+    });
+    ctx.stroke();
+  }
+}
+
+/** Uploaded photo head on the drawn body. */
+function drawCustomHead(ctx, { actor, charMeta, pose, viseme, expression, isFemale, skin }) {
+  ctx.save();
+  ctx.translate(0, -52);
+  ctx.rotate(pose.head);
+  const neckW = isFemale ? 8.6 : 10.6;
+  ctx.fillStyle = skin;
+  ctx.beginPath();
+  ctx.roundRect(-neckW / 2, -9, neckW, 13, 3);
+  ctx.fill();
+  ctx.translate(0, -25);
+  const open = viseme === 'ah' || viseme === 'oh' || viseme === 'ee' || viseme === 'slight';
+  const entry = getCachedCharacterImage(open && charMeta.talkImageUrl ? charMeta.talkImageUrl : charMeta.imageUrl);
+  const hScale = Number(charMeta.headScale) || 1.0;
+  const hH = 52 * hScale;
+  let hW = 48 * hScale;
+  if (entry?.loaded && entry.img?.naturalWidth && entry.img?.naturalHeight) {
+    hW = Math.min(72 * hScale, Math.max(36 * hScale, (hH * entry.img.naturalWidth) / entry.img.naturalHeight));
+  }
+  if (entry?.loaded && entry.img) {
+    ctx.drawImage(entry.img, -hW / 2, -hH / 2 - 2, hW, hH);
+  } else {
+    ctx.beginPath();
+    ctx.arc(0, 0, 20 * hScale, 0, Math.PI * 2);
+    ctx.fill();
+  }
+  const cfg = actor.mouthOverlay || charMeta.mouthOverlay;
+  if (cfg?.enabled !== false && !charMeta.talkImageUrl) {
+    const mx = Number(cfg?.x) || 2;
+    const my = Number.isFinite(Number(cfg?.y)) ? Number(cfg.y) : 10;
+    drawOverlayMouthAt(ctx, mx, my, Number(cfg?.scale) || 0.95, viseme, expression, isFemale);
+  }
+  ctx.restore();
 }

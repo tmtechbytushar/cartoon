@@ -69,6 +69,7 @@ import {
   STAGE_WIDTH,
   STAGE_HEIGHT,
 } from './engine/sceneRenderer';
+import { createStageScale } from './engine/stageScale';
 import { evaluateActorAtTime, renderCharacter, MOVABLE_ACTIONS } from './engine/characterRenderer';
 import {
   createLiveMicRecorder,
@@ -139,7 +140,8 @@ const VEHICLE_OPTIONS = [
   { id: 'bus', label: '🚌 বাস (Bus)' },
   { id: 'truck', label: '🚚 ট্রাক (Truck)' },
   { id: 'train', label: '🚆 ট্রেন (Train)' },
-  { id: 'road-mix', label: '🚌+🚐 বাস ও মাইক্রো' },
+  { id: 'cng', label: '🛺 সিএনজি' },
+  { id: 'road-mix', label: '🚌+🛺 বাস ও সিএনজি' },
   { id: 'none', label: '🚫 গাড়ি নেই' },
 ];
 
@@ -245,6 +247,7 @@ export default function App() {
   }, []);
   const activeClipIdRef = useRef(null);
   const bgLayerRef = useRef({ canvas: null, key: '', at: 0 });
+  const [stageScale] = useState(createStageScale);
   const drawCostRef = useRef(0);
   const frameGapRef = useRef(16);
   const lowPowerRef = useRef(false);
@@ -835,6 +838,13 @@ export default function App() {
     };
     const animT = isPlaying ? renderTime : ambTime;
 
+    // Drawn at a higher pixel size; every coordinate below stays in 960x540 stage units
+    const px = stageScale({ gap: frameGapRef.current, isPlaying, isExporting });
+    if (canvas.width !== Math.round(STAGE_WIDTH * px)) {
+      canvas.width = Math.round(STAGE_WIDTH * px);
+      canvas.height = Math.round(STAGE_HEIGHT * px);
+    }
+    ctx.setTransform(px, 0, 0, px, 0, 0);
     ctx.clearRect(0, 0, STAGE_WIDTH, STAGE_HEIGHT);
 
     // Apply Camera Zoom & Pan
@@ -851,8 +861,11 @@ export default function App() {
       const layer = bgLayerRef.current;
       if (!layer.canvas) {
         layer.canvas = document.createElement('canvas');
-        layer.canvas.width = STAGE_WIDTH;
-        layer.canvas.height = STAGE_HEIGHT;
+      }
+      if (layer.canvas.width !== canvas.width) {
+        layer.canvas.width = canvas.width;
+        layer.canvas.height = canvas.height;
+        layer.key = '';
       }
       const key = `${scene?.id}|${frameTimeOfDay}|${JSON.stringify(frameSceneSettings)}`;
       const nowMs = performance.now();
@@ -860,6 +873,7 @@ export default function App() {
         layer.key = key;
         layer.at = nowMs;
         const bctx = layer.canvas.getContext('2d');
+        bctx.setTransform(px, 0, 0, px, 0, 0);
         bctx.clearRect(0, 0, STAGE_WIDTH, STAGE_HEIGHT);
         bctx.save();
         bctx.translate(STAGE_WIDTH / 2, STAGE_HEIGHT / 2);
@@ -2101,9 +2115,11 @@ export default function App() {
           ];
       const mimeType = candidates.find((m) => MediaRecorder.isTypeSupported(m)) || '';
 
+      // HD frames need more data per second than the browser's default
+      const quality = { videoBitsPerSecond: isMobileDevice ? 5_000_000 : 9_000_000 };
       const recorder = mimeType
-        ? new MediaRecorder(combinedStream, { mimeType })
-        : new MediaRecorder(combinedStream);
+        ? new MediaRecorder(combinedStream, { mimeType, ...quality })
+        : new MediaRecorder(combinedStream, quality);
       const chunks = [];
       recorder.ondataavailable = (ev) => {
         if (ev.data && ev.data.size > 0) chunks.push(ev.data);
