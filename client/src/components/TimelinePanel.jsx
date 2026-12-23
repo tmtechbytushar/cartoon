@@ -36,6 +36,8 @@ const ACTION_COLORS = {
   sneak: '#6d28d9',
 };
 
+import { TimelinePlayhead } from './PlayheadViews';
+
 const DURATION_PRESETS = [
   { sec: 10, label: '10s' },
   { sec: 15, label: '15s' },
@@ -76,7 +78,6 @@ const VEHICLE_SHORT_ICONS = {
 const TimelinePanel = memo(function TimelinePanel({
   project,
   sceneMap = {},
-  currentTime,
   isPlaying = false,
   onSeek,
   selectedSceneClipId,
@@ -108,20 +109,6 @@ const TimelinePanel = memo(function TimelinePanel({
       setZoomLevel(1);
     }
   }, [project?.title, totalDuration]);
-
-  // Smoothly keep playhead in view during zoomed playback
-  useEffect(() => {
-    if (!isPlaying || zoomLevel <= 1) return;
-    const scroller = trackScrollRef.current;
-    const inner = trackInnerRef.current;
-    if (!scroller || !inner) return;
-    const playX = (currentTime / Math.max(1, totalDuration)) * inner.offsetWidth;
-    const viewLeft = scroller.scrollLeft;
-    const viewW = scroller.clientWidth;
-    if (playX > viewLeft + viewW * 0.85 || playX < viewLeft) {
-      scroller.scrollLeft = Math.max(0, playX - viewW * 0.2);
-    }
-  }, [currentTime, isPlaying, zoomLevel, totalDuration]);
 
   const sceneClips =
     Array.isArray(project?.sceneClips) && project.sceneClips.length > 0
@@ -327,8 +314,6 @@ const TimelinePanel = memo(function TimelinePanel({
     ticks.push(s);
   }
 
-  const playheadPct = Math.min(100, Math.max(0, (currentTime / totalDuration) * 100));
-
   return (
     <div
       className={`timeline-panel ${className} ${
@@ -441,9 +426,13 @@ const TimelinePanel = memo(function TimelinePanel({
             style={{ width: `${zoomLevel * 100}%` }}
           >
             {/* Playhead vertical line */}
-            <div className="playhead-line" style={{ left: `${playheadPct}%` }}>
-              <div className="playhead-cap" />
-            </div>
+            <TimelinePlayhead
+              totalDuration={totalDuration}
+              isPlaying={isPlaying}
+              zoomLevel={zoomLevel}
+              scrollRef={trackScrollRef}
+              innerRef={trackInnerRef}
+            />
 
             {/* Live Drag-and-Drop Time Indicator Line */}
             {isDragOverTimeline && dropPreviewTime !== null && (

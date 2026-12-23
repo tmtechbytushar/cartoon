@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   Play,
   Pause,
@@ -83,6 +83,8 @@ import {
 } from './engine/voiceLipSync';
 import CharacterAvatarCanvas from './components/CharacterAvatarCanvas';
 import ScenePreviewCanvas from './components/ScenePreviewCanvas';
+import { PlayheadPercent, PlayheadScrubber, PlayheadText } from './components/PlayheadViews';
+import { playhead } from './engine/playhead';
 import TimelinePanel, { formatTimeMMSS } from './components/TimelinePanel';
 import ApiExplorerModal from './components/ApiExplorerModal';
 import LoginScreen from './components/LoginScreen';
@@ -232,9 +234,22 @@ export default function App() {
   // Playback State (ambientClock kept in ref so idle canvas never triggers 60fps React DOM re-renders on mobile!)
   const [isPlaying, setIsPlaying] = useState(false);
   const [loopPlayback, setLoopPlayback] = useState(true);
-  const [currentTime, setCurrentTime] = useState(0);
+  // Committed time only: while playing this changes on scene change/stop, the live value is in `playhead`.
+  const [currentTime, setCommittedTime] = useState(0);
   const ambientClockRef = useRef(0);
   const currentTimeRef = useRef(0);
+  const setCurrentTime = useCallback((t) => {
+    currentTimeRef.current = t;
+    playhead.set(t);
+    setCommittedTime(t);
+  }, []);
+  const activeClipIdRef = useRef(null);
+  const bgLayerRef = useRef({ canvas: null, key: '', at: 0 });
+  const drawCostRef = useRef(0);
+  const frameGapRef = useRef(16);
+  const lowPowerRef = useRef(false);
+  const subtitleCacheRef = useRef({ text: '', lines: [], widest: 0 });
+  const lastTouchRef = useRef(0);
   const lastUiTimeCommitRef = useRef(0);
   const sharedAudioCtxRef = useRef(null);
   const audioBufferCacheRef = useRef(new Map());
@@ -674,9 +689,24 @@ export default function App() {
     }
   };
 
+  // Commit the live playhead to React state once playback stops
   useEffect(() => {
-    currentTimeRef.current = currentTime;
-  }, [currentTime]);
+    if (!isPlaying) setCurrentTime(currentTimeRef.current);
+  }, [isPlaying, setCurrentTime]);
+
+  // Remember recent scroll/touch so idle canvas drawing yields to it
+  useEffect(() => {
+    const mark = () => {
+      lastTouchRef.current = performance.now();
+    };
+    const opts = { capture: true, passive: true };
+    window.addEventListener('scroll', mark, opts);
+    window.addEventListener('touchmove', mark, opts);
+    return () => {
+      window.removeEventListener('scroll', mark, opts);
+      window.removeEventListener('touchmove', mark, opts);
+    };
+  }, []);
 
   const syncAudioAtTime = (playTime, proj, exporting) => {
     if (!proj) return;
@@ -816,7 +846,35 @@ export default function App() {
     ctx.translate(-STAGE_WIDTH / 2 - panX, -STAGE_HEIGHT / 2);
 
     // 1. Rich Background Scene + Controllable Vehicles + Calibrated Furniture
-    renderSceneBackground(ctx, scene, frameTimeOfDay, animT, frameSceneSettings);
+    // Low-power mode: reuse a cached background for a few frames, characters are drawn every frame
+    if (isPlaying && !isExporting && lowPowerRef.current) {
+      const layer = bgLayerRef.current;
+      if (!layer.canvas) {
+        layer.canvas = document.createElement('canvas');
+        layer.canvas.width = STAGE_WIDTH;
+        layer.canvas.height = STAGE_HEIGHT;
+      }
+      const key = `${scene?.id}|${frameTimeOfDay}|${JSON.stringify(frameSceneSettings)}`;
+      const nowMs = performance.now();
+      if (layer.key !== key || nowMs - layer.at >= Math.min(200, Math.max(66, frameGapRef.current * 3))) {
+        layer.key = key;
+        layer.at = nowMs;
+        const bctx = layer.canvas.getContext('2d');
+        bctx.clearRect(0, 0, STAGE_WIDTH, STAGE_HEIGHT);
+        bctx.save();
+        bctx.translate(STAGE_WIDTH / 2, STAGE_HEIGHT / 2);
+        bctx.scale(zoom, zoom);
+        bctx.translate(-STAGE_WIDTH / 2 - panX, -STAGE_HEIGHT / 2);
+        renderSceneBackground(bctx, scene, frameTimeOfDay, animT, frameSceneSettings);
+        bctx.restore();
+      }
+      ctx.save();
+      ctx.setTransform(1, 0, 0, 1, 0, 0);
+      ctx.drawImage(layer.canvas, 0, 0);
+      ctx.restore();
+    } else {
+      renderSceneBackground(ctx, scene, frameTimeOfDay, animT, frameSceneSettings);
+    }
 
     // 2. Movement Path Preview in Edit Mode
     if (!isPlaying && selectedActor && selectedBlock) {
@@ -964,9 +1022,11 @@ export default function App() {
         const maxLineW = 780;
 
         const chunkWords = chunkText.split(' ');
-        const lines = [];
+        const cached = subtitleCacheRef.current;
+        const isCached = cached.text === chunkText;
+        const lines = isCached ? [...cached.lines] : [];
         let curLine = '';
-        for (const w of chunkWords) {
+        for (const w of isCached ? [] : chunkWords) {
           const test = curLine ? `${curLine} ${w}` : w;
           if (ctx.measureText(test).width > maxLineW && curLine) {
             lines.push(curLine);
@@ -978,7 +1038,12 @@ export default function App() {
         if (curLine) lines.push(curLine);
         const visibleLines = lines.slice(0, 2);
 
-        const widestLine = Math.max(...visibleLines.map((ln) => ctx.measureText(ln).width));
+        const widestLine = isCached
+          ? cached.widest
+          : Math.max(...visibleLines.map((ln) => ctx.measureText(ln).width));
+        if (!isCached) {
+          subtitleCacheRef.current = { text: chunkText, lines: visibleLines, widest: widestLine };
+        }
         const boxW = Math.min(860, widestLine + 38);
         const lineH = 23;
         const boxH = visibleLines.length * lineH + 16;
@@ -1024,9 +1089,19 @@ export default function App() {
     let rafId;
     let lastTs = performance.now();
     let idleAccum = 0;
+    let lastDrawTs = 0;
+
+    // Draw and keep a running average of how long a frame costs on this device
+    const drawFrame = () => {
+      const started = performance.now();
+      drawStageFrameRef.current?.(currentTimeRef.current, ambientClockRef.current);
+      drawCostRef.current = drawCostRef.current * 0.9 + (performance.now() - started) * 0.1;
+    };
 
     const loop = (now) => {
-      const dt = Math.min(0.08, (now - lastTs) / 1000);
+      // Follow the real clock on slow phones too, or the picture falls behind the voice
+      const dt = Math.min(isPlaying ? 0.5 : 0.08, (now - lastTs) / 1000);
+      const rawGap = Math.min(250, now - lastTs);
       lastTs = now;
 
       if (document.hidden && !isExporting) {
@@ -1066,23 +1141,42 @@ export default function App() {
           }
         } else {
           currentTimeRef.current = next;
-          // Throttle React DOM timeline updates to ~20fps on mobile/desktop while keeping Canvas & Audio at full 60fps!
-          if (now - lastUiTimeCommitRef.current >= 48) {
-            lastUiTimeCommitRef.current = now;
+          const clipId = getActiveSceneClipAtTime(proj, next)?.id ?? null;
+          if (clipId !== activeClipIdRef.current) {
+            // Scene changed: the panels that show the active scene need a real re-render
+            activeClipIdRef.current = clipId;
             setCurrentTime(next);
+          } else if (now - lastUiTimeCommitRef.current >= 66) {
+            lastUiTimeCommitRef.current = now;
+            playhead.set(next);
           }
         }
 
         syncAudioAtTime(currentTimeRef.current, proj, isExporting);
-        drawStageFrameRef.current?.(currentTimeRef.current, ambientClockRef.current);
+
+        // A device that cannot hold ~45fps gets low-power mode: steady 30fps and a cached background
+        if (!isExporting) {
+          frameGapRef.current = frameGapRef.current * 0.95 + rawGap * 0.05;
+          if (frameGapRef.current > 22) lowPowerRef.current = true;
+        }
+        if (isExporting || !lowPowerRef.current || now - lastDrawTs >= 30) {
+          lastDrawTs = now;
+          drawFrame();
+        }
       } else {
         // Paused / Idle mode: zero React setState calls! Gentle ~25fps ambient canvas draw on mobile to save battery
         const isBusy = Boolean(dragStateRef.current) || isRecordingMic;
         idleAccum += dt;
-        const targetIdleStep = isBusy ? 0.016 : window.innerWidth <= 900 ? 0.04 : 0.025;
-        if (idleAccum >= targetIdleStep) {
+        // Idle drawing may use at most ~1/5 of the CPU, and waits while the user scrolls
+        const idleStep = Math.max(
+          window.innerWidth <= 900 ? 0.04 : 0.025,
+          Math.min(0.25, (drawCostRef.current * 5) / 1000)
+        );
+        const isScrolling = now - lastTouchRef.current < 200;
+        const isVisible = canvasRef.current?.offsetParent !== null;
+        if (isBusy ? idleAccum >= 0.016 : isVisible && !isScrolling && idleAccum >= idleStep) {
           idleAccum = 0;
-          drawStageFrameRef.current?.(currentTimeRef.current, ambientClockRef.current);
+          drawFrame();
         }
       }
 
@@ -1158,7 +1252,7 @@ export default function App() {
 
     for (let i = (project.actors || []).length - 1; i >= 0; i--) {
       const actor = project.actors[i];
-      const ev = evaluateActorAtTime(actor, currentTime);
+      const ev = evaluateActorAtTime(actor, currentTimeRef.current);
       const scale = actor.scale || 1;
       const hitW = (isTouch ? 54 : 42) * scale;
       const hitH = (isTouch ? 168 : 154) * scale;
@@ -2144,7 +2238,7 @@ export default function App() {
       const clips = getNormalizedSceneClips(prev);
       const target =
         clips.find((c) => c.id === selectedSceneClipId) ||
-        getActiveSceneClipAtTime(prev, currentTime);
+        getActiveSceneClipAtTime(prev, currentTimeRef.current);
       const next = clips.map((c) => (c.id === target?.id ? { ...c, sceneId } : c));
       return { ...prev, sceneId: next[0]?.sceneId || sceneId, sceneClips: next };
     });
@@ -2900,13 +2994,9 @@ export default function App() {
                 <span>
                   🎬 ভিডিও ও AI ভয়েস এক্সপোর্ট হচ্ছে:{' '}
                   <strong>
-                    {Math.min(
-                      100,
-                      Math.round((currentTime / Math.max(1, project?.duration || 60)) * 100)
-                    )}
-                    %
+                    <PlayheadPercent duration={project?.duration || 60} />
                   </strong>{' '}
-                  ({formatTimeMMSS(currentTime)} / {formatTimeMMSS(project?.duration || 60)})
+                  (<PlayheadText format={formatTimeMMSS} duration={project?.duration || 60} />)
                 </span>
                 <button
                   type="button"
@@ -2981,23 +3071,16 @@ export default function App() {
                 <span className="play-btn-txt">{isPlaying ? 'Pause' : 'Play'}</span>
               </button>
               <span className="time-readout">
-                {formatTimeMMSS(currentTime)} / {formatTimeMMSS(project?.duration || 12)}
+                <PlayheadText format={formatTimeMMSS} duration={project?.duration || 12} />
               </span>
             </div>
 
-            <input
-              type="range"
-              className="stage-scrubber"
-              min={0}
-              max={project?.duration || 12}
-              step={0.05}
-              value={currentTime}
-              onChange={(e) => {
+            <PlayheadScrubber
+              duration={project?.duration || 12}
+              onSeek={(t) => {
                 stopAllAudio();
                 setIsPlaying(false);
-                const nextT = Number(e.target.value);
-                currentTimeRef.current = nextT;
-                setCurrentTime(nextT);
+                setCurrentTime(t);
               }}
             />
 
@@ -4198,7 +4281,6 @@ export default function App() {
         onUpdateSceneClipTiming={handleUpdateSceneClipTiming}
         onRemoveSceneClip={handleRemoveSceneClip}
         onDropAssetOnTimeline={handleDropAsset}
-        currentTime={currentTime}
         onSeek={(t) => {
           stopAllAudio();
           setIsPlaying(false);
