@@ -36,6 +36,7 @@ const {
   PROPS_CATALOG,
   DEFAULT_TEMPLATES,
 } = require('./seedData');
+const azureTts = require('./azureTts');
 
 const app = express();
 app.set('trust proxy', 1);
@@ -215,6 +216,21 @@ const uploadRateLimit = rateLimit({
   max: 20,
   keyFn: (req) => `user:${req.user?.id || req.ip}`,
   message: 'Upload limit: ১০ মিনিটে সর্বোচ্চ ২০টি। একটু পরে আবার চেষ্টা করুন।',
+});
+
+// Azure's free plan takes 20 requests a minute for the whole site
+const ttsUserRateLimit = rateLimit({
+  windowMs: 60 * 1000,
+  max: 8,
+  keyFn: (req) => `tts:${req.user.id}`,
+  message: 'এক মিনিটে সর্বোচ্চ ৮টি ভয়েস। একটু পরে আবার চেষ্টা করুন।',
+});
+
+const ttsSiteRateLimit = rateLimit({
+  windowMs: 60 * 1000,
+  max: 18,
+  keyFn: () => 'tts-site',
+  message: 'এখন অনেকে ভয়েস বানাচ্ছেন। এক মিনিট পরে চেষ্টা করুন।',
 });
 
 const authRateLimit = rateLimit({
@@ -1166,6 +1182,8 @@ app.get('/api/v1/docs', (req, res) => {
       { method: 'DELETE', path: '/api/v1/projects/:id', summary: 'Delete a saved project' },
       { method: 'POST', path: '/api/v1/voice/upload', summary: 'Upload recorded voice audio (base64) + 25fps lip-sync viseme envelope' },
       { method: 'GET', path: '/api/v1/voice', summary: 'List uploaded voice dialogue clips' },
+      { method: 'GET', path: '/api/v1/tts/config', summary: 'List Bangla AI voices and the characters left today' },
+      { method: 'POST', path: '/api/v1/tts', summary: 'Generate Bangla AI voice audio (mp3) from dialogue' },
       { method: 'POST', path: '/api/v1/openrouter/models', summary: 'Validate OpenRouter API key and list Voice/TTS models with FREE models sorted to top' },
       { method: 'POST', path: '/api/v1/openrouter/tts', summary: 'Generate character voice audio or AI dialogue using selected OpenRouter model' },
     ],
@@ -1555,6 +1573,56 @@ app.post('/api/v1/voice/upload', requireAuth, uploadRateLimit, (req, res) => {
 app.get('/api/v1/voice', (req, res) => {
   const db = loadDb();
   res.json(db.voices || []);
+});
+
+// ---------------------------------------------------------------------------
+// Bangla AI voice (Azure AI Speech). Audio goes straight back to the user's
+// device; nothing is stored on the server except the character counts.
+// ---------------------------------------------------------------------------
+app.get('/api/v1/tts/config', requireAuth, (req, res) => {
+  const config = azureTts.readConfig();
+  res.setHeader('Cache-Control', 'no-store');
+  if (!config.enabled) return res.json({ enabled: false, voices: [] });
+  res.json({
+    enabled: true,
+    voices: azureTts.VOICES,
+    maxChars: azureTts.MAX_CHARS,
+    remainingToday: azureTts.remainingToday(loadDb(), req.user.id, config),
+  });
+});
+
+app.post('/api/v1/tts', requireAuth, ttsUserRateLimit, ttsSiteRateLimit, async (req, res) => {
+  const config = azureTts.readConfig();
+  if (!config.enabled) return res.status(503).json({ error: 'AI ভয়েস এখনো চালু করা হয়নি।' });
+  if (!formatPublicUser(req.user).permissions.canAiVoice) {
+    return res.status(403).json({ error: 'অ্যাডমিন আপনার অ্যাকাউন্টে ভয়েস ফিচার সীমাবদ্ধ করেছেন।' });
+  }
+
+  const userId = req.user.id;
+  let reserved = 0;
+  try {
+    const { ssml, chars } = azureTts.buildRequest(req.body);
+    const db = loadDb();
+    azureTts.reserve(db, userId, chars, config);
+    saveDb(db);
+    reserved = chars;
+
+    const audio = await azureTts.synthesize(ssml, config);
+    res.setHeader('Content-Type', 'audio/mpeg');
+    res.setHeader('Cache-Control', 'no-store');
+    res.setHeader('X-Voice-Remaining', azureTts.remainingToday(loadDb(), userId, config));
+    res.send(audio);
+  } catch (err) {
+    if (reserved) {
+      const db = loadDb();
+      azureTts.refund(db, userId, reserved);
+      saveDb(db);
+    }
+    if (!(err instanceof azureTts.TtsError)) console.error('TTS failed:', err.message);
+    res.status(err.status || 500).json({
+      error: err instanceof azureTts.TtsError ? err.message : 'ভয়েস তৈরি করা যায়নি। আবার চেষ্টা করুন।',
+    });
+  }
 });
 
 // ---------------------------------------------------------------------------

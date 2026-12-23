@@ -49,6 +49,8 @@ import {
   uploadVoiceClip,
   fetchOpenRouterModels,
   generateOpenRouterTTS,
+  fetchTtsConfig,
+  generateAiVoice,
   normalizeAudioBlob,
   fetchCurrentUser,
   logoutUserSession,
@@ -274,6 +276,10 @@ export default function App() {
   const [ttsPitch, setTtsPitch] = useState(1.0);
   const [ttsRate, setTtsRate] = useState(1.0);
 
+  // Bangla AI voice (Azure). Until the server has a key, the browser voice is used.
+  const [aiVoice, setAiVoice] = useState({ enabled: false, voices: [], maxChars: 500, remainingToday: 0 });
+  const [aiVoiceId, setAiVoiceId] = useState('');
+
   // OpenRouter API Key & Free-First Voice Models State
   const [openRouterKey, setOpenRouterKey] = useState(
     () => localStorage.getItem('toongram_openrouter_key') || ''
@@ -307,6 +313,17 @@ export default function App() {
       setToast((prev) => (prev?.msg === msg ? null : prev));
     }, 3500);
   };
+
+  useEffect(() => {
+    if (!currentUser?.id) return undefined;
+    let active = true;
+    fetchTtsConfig()
+      .then((cfg) => active && setAiVoice(cfg))
+      .catch(() => {});
+    return () => {
+      active = false;
+    };
+  }, [currentUser?.id]);
 
   // Subscribe to Browser Native TTS Voices
   useEffect(() => {
@@ -602,6 +619,15 @@ export default function App() {
       setSelectedOrVoice('auto');
     }
 
+    if (aiVoice.enabled) {
+      const clip = selectedBlock?.voiceClip?.mode === 'ai-voice' ? selectedBlock.voiceClip : null;
+      const gender = charMeta?.gender === 'female' ? 'female' : 'male';
+      setAiVoiceId(clip?.voiceId || aiVoice.voices.find((v) => v.gender === gender)?.id || '');
+      setTtsPitch(clip?.ttsPitch ?? charMeta?.voicePreset?.pitchRate ?? 1.0);
+      setTtsRate(clip?.ttsRate ?? 1.0);
+      return;
+    }
+
     if (browserVoices.length === 0) return;
     if (selectedBlock?.voiceClip?.mode === 'browser-tts') {
       if (selectedBlock.voiceClip.voiceURI) setSelectedVoiceURI(selectedBlock.voiceClip.voiceURI);
@@ -618,7 +644,7 @@ export default function App() {
     if (best) setSelectedVoiceURI(best.voiceURI);
     setTtsPitch(charMeta?.voicePreset?.pitchRate || 1.0);
     setTtsRate(1.0);
-  }, [selectedActor?.instanceId, selectedBlock?.id, browserVoices, characterMap]);
+  }, [selectedActor?.instanceId, selectedBlock?.id, browserVoices, characterMap, aiVoice.enabled]);
 
   const ensureUnlockedAudioCtx = () => {
     const AudioCtx = window.AudioContext || window.webkitAudioContext;
@@ -1631,6 +1657,78 @@ export default function App() {
     return phonetic;
   };
 
+  // Real audio file: it plays the same on every device and is part of exported videos
+  const applyAiVoice = async (finalText) => {
+    const { blob, remainingToday } = await generateAiVoice({
+      text: finalText,
+      voice: aiVoiceId,
+      rate: ttsRate,
+      pitch: ttsPitch,
+    });
+    if (remainingToday !== null) setAiVoice((prev) => ({ ...prev, remainingToday }));
+    const analyzed = await analyzeAudioBlob(blob);
+    const saved = await uploadVoiceClip({
+      ...analyzed,
+      pitchRate: 1,
+      transcript: finalText,
+      actorName: selectedActor.name,
+    });
+
+    const effectiveDuration = Math.min(
+      MAX_VIDEO_DURATION - selectedBlock.startTime,
+      Math.max(1.5, Number((analyzed.duration + 0.25).toFixed(2)))
+    );
+    updateBlockField(selectedActor.instanceId, selectedBlock.id, {
+      dialogue: finalText,
+      voiceClip: {
+        id: saved.id,
+        mode: 'ai-voice',
+        voiceId: aiVoiceId,
+        ttsPitch: Number(ttsPitch) || 1,
+        ttsRate: Number(ttsRate) || 1,
+        audioUrl: saved.audioUrl,
+        duration: analyzed.duration,
+        fps: analyzed.fps,
+        pitchRate: 1,
+        lipSyncEnvelope: analyzed.lipSyncEnvelope,
+      },
+      action: selectedBlock.action === 'idle' ? 'talk' : selectedBlock.action,
+      duration: effectiveDuration,
+    });
+
+    const neededTotal = Math.min(
+      MAX_VIDEO_DURATION,
+      Math.ceil(selectedBlock.startTime + effectiveDuration)
+    );
+    setProject((prev) => (neededTotal > (prev.duration || 12) ? { ...prev, duration: neededTotal } : prev));
+    stopAllAudio();
+    setCurrentTime(selectedBlock.startTime);
+    setIsPlaying(true);
+    return analyzed;
+  };
+
+  const handleGenerateAiVoice = async () => {
+    if (!selectedActor || !selectedBlock || isProcessingVoice) return;
+    if (currentUser?.permissions?.canAiVoice === false) {
+      showToast('অ্যাডমিন আপনার অ্যাকাউন্টে ভয়েস ফিচার সীমাবদ্ধ করেছেন।', 'error');
+      return;
+    }
+    let finalText = (selectedBlock.dialogue || '').trim();
+    if (!finalText || voicePrompt.trim()) finalText = handlePromptToDialogue();
+
+    ensureUnlockedAudioCtx();
+    setIsProcessingVoice(true);
+    try {
+      const { duration } = await applyAiVoice(finalText);
+      setVoicePrompt('');
+      showToast(`ভয়েস তৈরি হয়েছে (${duration} সেকেন্ড)`);
+    } catch (err) {
+      showToast(err.message, 'error');
+    } finally {
+      setIsProcessingVoice(false);
+    }
+  };
+
   const handlePromptToDialogue = () => {
     if (!selectedActor || !selectedBlock) return '';
     const charMeta = characterMap[selectedActor.characterId];
@@ -1847,7 +1945,8 @@ export default function App() {
       } else {
         // B) Free OpenRouter AI Model generated dialogue -> voice & lip-sync via Browser TTS!
         const aiLine = resp.dialogue || selectedBlock.dialogue || 'Hello!';
-        applyPhoneticBrowserTTS(aiLine);
+        if (aiVoice.enabled) await applyAiVoice(aiLine);
+        else applyPhoneticBrowserTTS(aiLine);
         setVoicePrompt('');
         showToast(`Free OpenRouter AI Dialogue + TTS Lip-Sync applied!`);
       }
@@ -3887,7 +3986,7 @@ export default function App() {
                       className={voiceTab === 'browser-tts' ? 'active' : ''}
                       onClick={() => setVoiceTab('browser-tts')}
                     >
-                      Free Browser
+                      {aiVoice.enabled ? 'AI ভয়েস' : 'Free Browser'}
                     </button>
                     <button
                       className={voiceTab === 'openrouter' ? 'active' : ''}
@@ -3957,8 +4056,62 @@ export default function App() {
                     }
                   />
 
-                  {/* MODE A: FREE BROWSER TTS */}
-                  {voiceTab === 'browser-tts' && (
+                  {/* MODE A: BANGLA AI VOICE, OR THE BROWSER VOICE UNTIL IT IS SET UP */}
+                  {voiceTab === 'browser-tts' && aiVoice.enabled && (
+                    <>
+                      <div className="tts-settings-box">
+                        <label className="field-label">ভয়েস</label>
+                        <select
+                          className="studio-select"
+                          value={aiVoiceId}
+                          onChange={(e) => setAiVoiceId(e.target.value)}
+                        >
+                          {aiVoice.voices.map((v) => (
+                            <option key={v.id} value={v.id}>
+                              {v.label}
+                            </option>
+                          ))}
+                        </select>
+
+                        <div className="tts-sliders-row">
+                          <div>
+                            <span>Pitch: {Number(ttsPitch).toFixed(2)}</span>
+                            <input
+                              type="range"
+                              min={0.7}
+                              max={1.4}
+                              step={0.05}
+                              value={ttsPitch}
+                              onChange={(e) => setTtsPitch(Number(e.target.value))}
+                            />
+                          </div>
+                          <div>
+                            <span>Speed: {Number(ttsRate).toFixed(2)}x</span>
+                            <input
+                              type="range"
+                              min={0.65}
+                              max={1.5}
+                              step={0.05}
+                              value={ttsRate}
+                              onChange={(e) => setTtsRate(Number(e.target.value))}
+                            />
+                          </div>
+                        </div>
+                        <small>
+                          বাংলা হরফে লিখলে উচ্চারণ সবচেয়ে ভালো হয়। আজ আর {aiVoice.remainingToday} অক্ষর বাকি।
+                        </small>
+                      </div>
+
+                      <button
+                        className="btn-ai-voice btn-full"
+                        onClick={handleGenerateAiVoice}
+                        disabled={isProcessingVoice}
+                      >
+                        <Wand2 size={14} /> {isProcessingVoice ? 'ভয়েস তৈরি হচ্ছে...' : 'ভয়েস তৈরি করুন'}
+                      </button>
+                    </>
+                  )}
+                  {voiceTab === 'browser-tts' && !aiVoice.enabled && (
                     <>
                       <div className="tts-settings-box">
                         <label className="field-label">
@@ -4224,7 +4377,9 @@ export default function App() {
                           <Volume2 size={13} /> Preview ({selectedBlock.voiceClip.duration}s)
                         </button>
                         <span className="voice-mode-label">
-                          {selectedBlock.voiceClip.mode === 'openrouter-audio'
+                          {selectedBlock.voiceClip.mode === 'ai-voice'
+                            ? `AI: ${aiVoice.voices.find((v) => v.id === selectedBlock.voiceClip.voiceId)?.label || 'ভয়েস'}`
+                            : selectedBlock.voiceClip.mode === 'openrouter-audio'
                             ? `OR: ${selectedBlock.voiceClip.modelId?.split('/').pop()}`
                             : selectedBlock.voiceClip.mode === 'browser-tts'
                             ? selectedBlock.voiceClip.voiceName?.slice(0, 18) || 'Browser TTS'

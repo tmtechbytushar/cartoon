@@ -569,6 +569,30 @@ export async function uploadVoiceClip(payload) {
   return saveLocalVoiceClip(payload, getActiveLocalOwnerId());
 }
 
+// Bangla AI voice (Azure, through our server so the key stays private)
+export async function fetchTtsConfig() {
+  const res = await fetch(`${API_BASE}/tts/config`, { headers: authHeaders() });
+  if (!res.ok) throw new Error('Could not load AI voices');
+  return res.json();
+}
+
+export async function generateAiVoice(payload) {
+  const res = await fetch(`${API_BASE}/tts`, {
+    method: 'POST',
+    headers: authHeaders({ 'Content-Type': 'application/json' }),
+    body: JSON.stringify(payload),
+  });
+  if (!res.ok) {
+    const data = await res.json().catch(() => ({}));
+    throw new Error(data.error || 'ভয়েস তৈরি করা যায়নি। আবার চেষ্টা করুন।');
+  }
+  const remaining = res.headers.get('X-Voice-Remaining');
+  return {
+    blob: new Blob([await res.arrayBuffer()], { type: 'audio/mpeg' }),
+    remainingToday: remaining === null ? null : Number(remaining),
+  };
+}
+
 export async function fetchApiDocs() {
   const res = await fetch(`${API_BASE}/docs`);
   if (!res.ok) throw new Error('Failed to load API docs');
