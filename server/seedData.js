@@ -818,6 +818,11 @@ const ACTIONS = [
   { id: 'shocked', label: 'Shocked (Obak)', icon: 'AlertTriangle', color: '#e11d48', movable: false },
   { id: 'sleep', label: 'Sleep / Doze (Ghum)', icon: 'Moon', color: '#475569', movable: false },
   { id: 'sneak', label: 'Sneak (Chupichupi)', icon: 'Footprints', color: '#7c3aed', movable: true },
+  { id: 'pickup', label: 'Pick Up (মাটি থেকে তোলা)', icon: 'Hand', color: '#65a30d', movable: false },
+  { id: 'give', label: 'Give / Show (হাতে দেওয়া)', icon: 'Hand', color: '#0f766e', movable: false },
+  { id: 'scared', label: 'Scared (ভয় পাওয়া)', icon: 'AlertTriangle', color: '#9333ea', movable: false },
+  { id: 'drive', label: 'Drive Rickshaw (রিকশা চালানো)', icon: 'Zap', color: '#0d9488', movable: true },
+  { id: 'ride', label: 'Ride Rickshaw (রিকশায় বসা)', icon: 'Armchair', color: '#0891b2', movable: true },
   { id: 'hide', label: 'Off-Stage / Hide', icon: 'EyeOff', color: '#1e293b', movable: false },
 ];
 
@@ -846,6 +851,11 @@ const PROPS_CATALOG = [
   { id: 'giftbox', name: 'Upohar (Gift)', emoji: '🎁', defaultScale: 1.0 },
   { id: 'briefcase', name: 'Office Bag', emoji: '💼', defaultScale: 1.0 },
   { id: 'guitar', name: 'Ektara / Guitar', emoji: '🎸', defaultScale: 1.05 },
+  { id: 'money-bag', name: 'টাকার ব্যাগ', emoji: '💰', defaultScale: 1.0 },
+  { id: 'files', name: 'অফিস ফাইল', emoji: '📁', defaultScale: 1.0 },
+  { id: 'papers', name: 'ছড়ানো কাগজ', emoji: '📄', defaultScale: 1.0 },
+  { id: 'ticket', name: 'টিকিট', emoji: '🎫', defaultScale: 1.0 },
+  { id: 'tin-sheet', name: 'ঘরের টিন', emoji: '🏗️', defaultScale: 1.0 },
 ];
 
 const DEFAULT_TEMPLATES = [

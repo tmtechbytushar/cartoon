@@ -12,7 +12,7 @@ import {
   bunting, fairyLights, bird, smoke, sailBoat, clockFace, clockHands,
 } from './sceneKit.js';
 import { drawProBench, drawProChair, drawProTable } from './furniture.js';
-import { drawTrain } from './vehicles.js';
+import { drawTrain, travel } from './vehicles.js';
 
 const TAU = Math.PI * 2;
 
@@ -237,6 +237,15 @@ function launch(g, name) {
 
 /* --------------------------------- Scenes --------------------------------- */
 
+/** Pavement along the bottom of a street scene. */
+function nearPavement(g) {
+  rect(g, 'rgba(20,18,34,0.28)', 0, 452, W, 5);
+  for (let x = 0; x < W; x += 48) rect(g, x % 96 ? '#efe9e0' : '#3b3f4c', x, 456, 48, 7);
+  rect(g, '#d8cfc6', 0, 462, W, H - 462);
+  paintGround(g, 462, 'concrete', 'day');
+  rect(g, '#f2ebe2', 0, 462, W, 3);
+}
+
 export const OUTDOOR = {
   village: {
     sun: [796, 84],
@@ -381,8 +390,9 @@ export const OUTDOOR = {
       for (let x = 0; x < W; x += 48) rect(g, x % 96 ? '#efe9e0' : '#3b3f4c', x, 402, 48, 8);
       rect(g, lg(g, 0, 410, 0, H, '#6d7180', '#4c4f5e'), 0, 410, W, 130);
       paintGround(g, 410, 'road', 'day');
-      for (let x = -30; x < W; x += 110) poly(g, 'rgba(250,244,230,0.85)', [[x + 8, 470], [x + 62, 470], [x + 58, 477], [x, 477]]);
-      if (k.extra) for (let i = 0; i < 7; i++) poly(g, 'rgba(250,246,238,0.82)', [[690 + i * 26, 414], [705 + i * 26, 414], [712 + i * 32, 536], [690 + i * 32, 536]]);
+      for (let x = -30; x < W; x += 110) poly(g, 'rgba(250,244,230,0.85)', [[x + 6, 432], [x + 58, 432], [x + 55, 436], [x, 436]]);
+      if (k.extra) for (let i = 0; i < 7; i++) poly(g, 'rgba(250,246,238,0.82)', [[690 + i * 26, 414], [705 + i * 26, 414], [708 + i * 28, 454], [691 + i * 28, 454]]);
+      nearPavement(g);
       pole(g, 356, 384, 292);
       wires(g, 96);
       streetLamp(g, 540, 396, 206);
@@ -734,8 +744,8 @@ export const OUTDOOR = {
     },
     mid(ctx, k) {
       if (k.vehicle !== 'train') return;
-      const moving = k.cfg.vehicleMotion !== 'stopped';
-      drawTrain(ctx, moving ? (k.t * 150) % (W + 1700) : 900, 380, k.t, moving, k.tod);
+      const { x, moving } = travel(k.cfg, { rest: 900, enter: -30, exit: W + 1360, speed: 330, gap: 500 });
+      drawTrain(ctx, x, 380, k.t, moving, k.tod, k.cfg.vehicleLook === 'ghost');
     },
     near(g, k) {
       rect(g, lg(g, 0, 384, 0, H, '#cfc6bf', '#a39a98'), 0, 386, W, 154);
@@ -1360,14 +1370,14 @@ export const OUTDOOR = {
       rect(g, '#efe5d8', 0, 406, W, 7);
       rect(g, lg(g, 0, 413, 0, H, '#77727c', '#54505e'), 0, 413, W, 127);
       paintGround(g, 413, 'road', 'day');
+      nearPavement(g);
       pole(g, 164, 398, 312);
       pole(g, 636, 398, 300);
       wires(g, 82);
       wires(g, 112);
       if (k.extra) {
-        rickshaw(g, 236, 412, 1.02);
-        rickshaw(g, 746, 412, 1.02);
-        rickshaw(g, 884, 414, 1.02);
+        rickshaw(g, 96, 408, 1.02);
+        rickshaw(g, 884, 408, 1.02);
       }
     },
     lights(g, k) {

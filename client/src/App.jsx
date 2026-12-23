@@ -65,12 +65,15 @@ import {
 } from './firebasePushClient';
 import {
   renderSceneBackground,
+  renderTraffic,
+  trafficDepth,
   renderSceneForegroundAndAtmosphere,
   renderProp,
   DEFAULT_SCENE_SETTINGS,
   STAGE_WIDTH,
   STAGE_HEIGHT,
 } from './engine/sceneRenderer';
+import { ITEMS } from './engine/items';
 import { createStageScale } from './engine/stageScale';
 import { evaluateActorAtTime, renderCharacter, MOVABLE_ACTIONS } from './engine/characterRenderer';
 import {
@@ -148,7 +151,16 @@ const VEHICLE_OPTIONS = [
   { id: 'train', label: '🚆 ট্রেন (Train)' },
   { id: 'cng', label: '🛺 সিএনজি' },
   { id: 'road-mix', label: '🚌+🛺 বাস ও সিএনজি' },
+  { id: 'jam', label: '🚦 জ্যাম (দাঁড়ানো গাড়ি)' },
   { id: 'none', label: '🚫 গাড়ি নেই' },
+];
+
+const VEHICLE_MOTIONS = [
+  { id: 'moving', label: '🟢 চলতে থাকবে' },
+  { id: 'arrive', label: '🛬 এসে থামবে' },
+  { id: 'visit', label: '🔁 এসে থেমে চলে যাবে' },
+  { id: 'depart', label: '🛫 ছেড়ে যাবে' },
+  { id: 'stopped', label: '🟠 থেমে থাকবে' },
 ];
 
 const MAX_VIDEO_DURATION = 180; // 3 Minutes
@@ -950,6 +962,11 @@ export default function App() {
       ...(activeClip?.sceneSettings || {}),
     };
     const animT = isPlaying ? renderTime : ambTime;
+    // Traffic follows the scene clip: it drives in when the clip starts
+    const clock = {
+      local: Math.max(0, renderTime - (Number(activeClip?.startTime) || 0)),
+      length: Number(activeClip?.duration) || 0,
+    };
 
     // Drawn at a higher pixel size; every coordinate below stays in 960x540 stage units
     const px = stageScale({ gap: frameGapRef.current, isPlaying, isExporting });
@@ -992,7 +1009,7 @@ export default function App() {
         bctx.translate(STAGE_WIDTH / 2, STAGE_HEIGHT / 2);
         bctx.scale(zoom, zoom);
         bctx.translate(-STAGE_WIDTH / 2 - panX, -STAGE_HEIGHT / 2);
-        renderSceneBackground(bctx, scene, frameTimeOfDay, animT, frameSceneSettings);
+        renderSceneBackground(bctx, scene, frameTimeOfDay, animT, frameSceneSettings, { clock, traffic: false });
         bctx.restore();
       }
       ctx.save();
@@ -1000,7 +1017,7 @@ export default function App() {
       ctx.drawImage(layer.canvas, 0, 0);
       ctx.restore();
     } else {
-      renderSceneBackground(ctx, scene, frameTimeOfDay, animT, frameSceneSettings);
+      renderSceneBackground(ctx, scene, frameTimeOfDay, animT, frameSceneSettings, { clock, traffic: false });
     }
 
     // 2. Movement Path Preview in Edit Mode
@@ -1044,7 +1061,9 @@ export default function App() {
     }
 
     // 3. Furniture Props (Behind characters so characters sit naturally on draggable benches/chairs!)
-    const allProps = proj.props || [];
+    const allProps = (proj.props || []).filter(
+      (p) => renderTime >= (p.startTime ?? 0) && renderTime < (p.endTime ?? Infinity)
+    );
     allProps
       .filter((p) => p.propId?.startsWith('wooden-'))
       .forEach((prop) => {
@@ -1057,6 +1076,29 @@ export default function App() {
       return { actor, evalState };
     });
     evaluatedActors.sort((a, b) => a.evalState.y - b.evalState.y);
+    const drawProp = (prop) =>
+      renderProp(ctx, prop, propsMap, !isPlaying && selectedPropId === prop.instanceId);
+    // Everything standing on the ground is drawn from far to near: traffic, things, people
+    const waiting = allProps
+      .filter((p) => !p.propId?.startsWith('wooden-') && p.y >= 426)
+      .map((p) => ({ y: p.y + 12, draw: () => drawProp(p) }));
+    const lane = trafficDepth(scene, frameSceneSettings);
+    if (lane !== null) {
+      waiting.push({
+        y: lane,
+        draw: () => renderTraffic(ctx, scene, frameTimeOfDay, animT, frameSceneSettings, clock),
+      });
+    }
+    waiting.sort((a, b) => a.y - b.y);
+    const drawUpTo = (y) => {
+      while (waiting.length && waiting[0].y <= y) waiting.shift().draw();
+    };
+    const speaking = evaluatedActors.filter(
+      ({ evalState: s }) =>
+        s.action !== 'hide' &&
+        s.activeBlock?.dialogue &&
+        s.localTime < (Number(s.activeBlock.voiceClip?.duration) || s.activeBlock.duration)
+    );
 
     const activeDialogues = [];
 
@@ -1073,6 +1115,7 @@ export default function App() {
         }
         return;
       }
+      drawUpTo(evalState.y);
       const charMeta = characterMap[actor.characterId];
       const isSel = !isPlaying && !isExporting && actor.instanceId === selectedActorId;
       const liveViseme =
@@ -1113,6 +1156,7 @@ export default function App() {
         isSelected: isSel,
         liveViseme,
         syncOpts,
+        listening: speaking.some((s) => s.actor !== actor),
       });
 
       if (evalState.activeBlock?.dialogue) {
@@ -1126,9 +1170,11 @@ export default function App() {
       }
     });
 
-    //Handheld / Tabletop Foreground Props
+    drawUpTo(Infinity);
+
+    // Things on tables and counters
     allProps
-      .filter((p) => !p.propId?.startsWith('wooden-'))
+      .filter((p) => !p.propId?.startsWith('wooden-') && p.y < 426)
       .forEach((prop) => {
         renderProp(ctx, prop, propsMap, !isPlaying && selectedPropId === prop.instanceId);
       });
@@ -1583,6 +1629,13 @@ export default function App() {
     }));
     setSelectedPropId(instanceId);
   };
+
+  const selectedProp = (project?.props || []).find((p) => p.instanceId === selectedPropId);
+  const updateSelectedProp = (patch) =>
+    setProject((prev) => ({
+      ...prev,
+      props: prev.props.map((p) => (p.instanceId === selectedPropId ? { ...p, ...patch } : p)),
+    }));
 
   const updateSelectedActor = (patch) => {
     if (!selectedActorId) return;
@@ -3241,6 +3294,58 @@ export default function App() {
                     </button>
                   ))}
                 </div>
+                {selectedProp && (
+                  <div className="prop-timing">
+                    <label className="field-label">কখন দেখা যাবে (সেকেন্ড)</label>
+                    <div className="prop-timing-row">
+                      <input
+                        type="number"
+                        className="studio-input"
+                        min={0}
+                        step={0.1}
+                        aria-label="শুরু"
+                        value={selectedProp.startTime ?? 0}
+                        onChange={(e) =>
+                          updateSelectedProp({ startTime: Math.max(0, Number(e.target.value) || 0) })
+                        }
+                      />
+                      <span>থেকে</span>
+                      <input
+                        type="number"
+                        className="studio-input"
+                        min={0}
+                        step={0.1}
+                        aria-label="শেষ"
+                        value={selectedProp.endTime ?? project?.duration ?? 12}
+                        onChange={(e) =>
+                          updateSelectedProp({ endTime: Math.max(0.1, Number(e.target.value) || 0.1) })
+                        }
+                      />
+                    </div>
+                    <div className="prop-timing-row">
+                      <button
+                        type="button"
+                        className="btn-secondary btn-xs"
+                        onClick={() => {
+                          const clip = getActiveSceneClipAtTime(project, currentTimeRef.current);
+                          updateSelectedProp({
+                            startTime: clip.startTime,
+                            endTime: Number((clip.startTime + clip.duration).toFixed(2)),
+                          });
+                        }}
+                      >
+                        শুধু এই দৃশ্যে
+                      </button>
+                      <button
+                        type="button"
+                        className="btn-secondary btn-xs"
+                        onClick={() => updateSelectedProp({ startTime: undefined, endTime: undefined })}
+                      >
+                        পুরো ভিডিওতে
+                      </button>
+                    </div>
+                  </div>
+                )}
                 {selectedPropId && (
                   <button
                     className="btn-danger btn-sm btn-full"
@@ -3495,20 +3600,16 @@ export default function App() {
                   গাড়ি বা ট্রেন চলবে নাকি থেমে থাকবে? (Motion State)
                 </label>
                 <div className="vehicle-motion-toggle">
-                  <button
-                    type="button"
-                    className={currentSceneSettings.vehicleMotion !== 'stopped' ? 'active' : ''}
-                    onClick={() => updateSceneSettings({ vehicleMotion: 'moving' })}
-                  >
-                    🟢 চলমান (Moving)
-                  </button>
-                  <button
-                    type="button"
-                    className={currentSceneSettings.vehicleMotion === 'stopped' ? 'active' : ''}
-                    onClick={() => updateSceneSettings({ vehicleMotion: 'stopped' })}
-                  >
-                    🟠 থেমে থাকা (Stopped)
-                  </button>
+                  {VEHICLE_MOTIONS.map((m) => (
+                    <button
+                      key={m.id}
+                      type="button"
+                      className={(currentSceneSettings.vehicleMotion || 'moving') === m.id ? 'active' : ''}
+                      onClick={() => updateSceneSettings({ vehicleMotion: m.id })}
+                    >
+                      {m.label}
+                    </button>
+                  ))}
                 </div>
 
                 <div className="toggle-list" style={{ marginTop: 8 }}>
@@ -4064,6 +4165,46 @@ export default function App() {
                       Tip: Stage-er sobuj <strong>END</strong> circle-ta drag kore movement path set korun!
                     </div>
                   )}
+
+                  <div className="field-row-2col hold-row">
+                    <div>
+                      <label className="field-label">হাতে কী আছে</label>
+                      <select
+                        className="studio-select"
+                        value={selectedBlock.hold || ''}
+                        onChange={(e) =>
+                          updateBlockField(selectedActor.instanceId, selectedBlock.id, {
+                            hold: e.target.value || undefined,
+                          })
+                        }
+                      >
+                        <option value="">কিছু না</option>
+                        {(catalog.props || [])
+                          .filter((p) => ITEMS[p.id] && p.id !== 'papers')
+                          .map((p) => (
+                            <option key={p.id} value={p.id}>
+                              {p.emoji} {p.name}
+                            </option>
+                          ))}
+                      </select>
+                    </div>
+                    <div>
+                      <label className="field-label">কোন দিকে তাকাবে</label>
+                      <select
+                        className="studio-select"
+                        value={selectedBlock.face || ''}
+                        onChange={(e) =>
+                          updateBlockField(selectedActor.instanceId, selectedBlock.id, {
+                            face: e.target.value || undefined,
+                          })
+                        }
+                      >
+                        <option value="">যেমন আছে</option>
+                        <option value="left">বাঁ দিকে</option>
+                        <option value="right">ডান দিকে</option>
+                      </select>
+                    </div>
+                  </div>
 
                   <div className="field-row-3col">
                     <div>

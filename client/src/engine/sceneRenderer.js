@@ -2,9 +2,10 @@
 
 import { paintGrade } from './sceneArt.js';
 import { drawScene, isIndoor } from './scenes.js';
-import { lg, oval, path, line, rect, glow, tuft } from './sceneKit.js';
+import { lg, oval, path, line, rect, glow, smoke, tuft } from './sceneKit.js';
 import { drawProBench, drawProChair, drawProTable } from './furniture.js';
-import { drawBus, drawCng, drawMicro, drawTruck, drawTrain } from './vehicles.js';
+import { drawBus, drawCng, drawMicro, drawTruck, drawTrain, travel } from './vehicles.js';
+import { ITEMS, drawItem } from './items.js';
 
 const STAGE_WIDTH = 960;
 const STAGE_HEIGHT = 540;
@@ -29,43 +30,80 @@ function resolveVehicle(id, type) {
   return { 'railway-station': 'train', town: 'road-mix', 'rickshaw-street': 'cng' }[id] || 'none';
 }
 
-const ROAD_Y = { town: 438, village: 430, bazar: 412, 'rickshaw-street': 436, forest: 416, airport: 390 };
+// Wheels of the traffic, on the far lane so that people have room in front
+const ROAD_Y = { town: 436, village: 432, bazar: 408, 'rickshaw-street': 440, forest: 414, airport: 390, 'paddy-field': 434 };
+const BEHIND_FURNITURE = new Set(['bazar']);
+
+/** How far down the stage the traffic runs, to draw people behind or in front of it. Null: part of the scene. */
+export function trafficDepth(scene, sceneSettings = {}) {
+  const id = scene?.id || 'village';
+  const type = resolveVehicle(id, sceneSettings.vehicleType);
+  if (type === 'none' || BEHIND_FURNITURE.has(id) || (id === 'railway-station' && type === 'train')) return null;
+  return ROAD_Y[id] ?? (scene?.groundY || 436) - 14;
+}
+
+export function renderTraffic(ctx, scene, timeOfDay, t, sceneSettings, clock) {
+  const cfg = { ...DEFAULT_SCENE_SETTINGS, ...(sceneSettings || {}), clock: clock || { local: t + 5, length: 0 } };
+  const id = scene?.id || 'village';
+  ctx.save();
+  drawVehicles(ctx, scene, resolveVehicle(id, cfg.vehicleType), TIMES.includes(timeOfDay) ? timeOfDay : 'day', t, cfg);
+  ctx.restore();
+}
 
 function drawVehicles(ctx, scene, type, tod, t, cfg) {
   const id = scene?.id || 'village';
   // The station draws its train on the tracks, behind the platform
   if (type === 'none' || (id === 'railway-station' && type === 'train')) return;
-  const go = cfg.vehicleMotion !== 'stopped';
-  const y = ROAD_Y[id] ?? (scene?.groundY || 436) - 12;
-  const pass = (speed, start, w) => ((t * speed + start) % (STAGE_WIDTH + w)) - w / 2;
+  const y = ROAD_Y[id] ?? (scene?.groundY || 436) - 14;
+  const one = (draw, w, scale, speed, rest) => {
+    const { x, moving } = travel(cfg, { rest, enter: -w * 0.6, exit: STAGE_WIDTH + w * 0.6, speed });
+    draw(ctx, x, y, t, moving, tod, 1, scale);
+    if (cfg.vehicleLook === 'broken' && !moving) {
+      // Steam from the bonnet
+      smoke(ctx, x + w * 0.36, y - 62 * scale, t, 7);
+      smoke(ctx, x + w * 0.42, y - 58 * scale, t + 0.7, 5);
+    }
+  };
   if (type === 'train') {
     const ty = Math.min(396, y - 20);
     rect(ctx, '#8d8078', 0, ty - 6, STAGE_WIDTH, 14);
     for (let x = 0; x < STAGE_WIDTH; x += 24) rect(ctx, '#5f4433', x, ty - 1, 13, 7);
     rect(ctx, '#d5dbe2', 0, ty - 2, STAGE_WIDTH, 2.4);
-    drawTrain(ctx, go ? (t * 145) % (STAGE_WIDTH + 1700) : 900, ty, t, go, tod);
-  } else if (type === 'micro') drawMicro(ctx, go ? pass(110, 200, 420) : 735, y, t, go, tod, 1, 0.92);
-  else if (type === 'cng') drawCng(ctx, go ? pass(96, 160, 360) : 700, y, t, go, tod, 1, 0.95);
-  else if (type === 'bus') drawBus(ctx, go ? pass(95, 120, 560) : 690, y, t, go, tod, 1, 0.9);
-  else if (type === 'truck') drawTruck(ctx, go ? pass(88, 260, 540) : 710, y, t, go, tod, 1, 0.86);
+    const { x, moving } = travel(cfg, { rest: 900, enter: -30, exit: STAGE_WIDTH + 1360, speed: 330, gap: 500 });
+    drawTrain(ctx, x, ty, t, moving, tod, cfg.vehicleLook === 'ghost');
+  } else if (type === 'jam') {
+    // Traffic jam: everybody waits behind each other
+    drawCng(ctx, 965, y, t, false, tod, 1, 0.88);
+    one(drawMicro, 300, 0.84, 170, 770);
+  } else if (type === 'micro') one(drawMicro, 300, 0.84, 170, 745);
+  else if (type === 'cng') one(drawCng, 210, 0.88, 140, 730);
+  else if (type === 'bus') one(drawBus, 440, 0.82, 150, 690);
+  else if (type === 'truck') one(drawTruck, 400, 0.8, 130, 700);
   else if (type === 'road-mix') {
-    drawBus(ctx, go ? STAGE_WIDTH - pass(82, 130, 760) : 250, y - 8, t, go, tod, go ? -1 : 1, 0.86);
-    drawCng(ctx, go ? pass(112, 300, 620) : 770, y + 8, t, go, tod, go ? 1 : -1, 0.95);
+    const bus = travel(cfg, { rest: 250, enter: STAGE_WIDTH + 200, exit: -260, speed: 165, gap: 420 });
+    drawBus(ctx, bus.x, y - 8, t, bus.moving, tod, -1, 0.78);
+    const cng = travel(cfg, { rest: 770, enter: -110, exit: STAGE_WIDTH + 120, speed: 190, gap: 260, delay: 2.2 });
+    drawCng(ctx, cng.x, y + 6, t, cng.moving, tod, 1, 0.84);
+    if (cfg.vehicleMotion !== 'stopped') {
+      const micro = travel(cfg, { rest: 480, enter: -160, exit: STAGE_WIDTH + 170, speed: 215, gap: 900, delay: 6.4 });
+      drawMicro(ctx, micro.x, y + 6, t, micro.moving, tod, 1, 0.8);
+    }
   }
 }
 
 const TIMES = ['day', 'sunset', 'night'];
 
-export function renderSceneBackground(ctx, scene, timeOfDay = 'day', t = 0, sceneSettings = {}) {
-  const cfg = { ...DEFAULT_SCENE_SETTINGS, ...(sceneSettings || {}) };
+/** clock: { local, length } seconds into the scene clip and its length. traffic: false when the caller draws it. */
+export function renderSceneBackground(ctx, scene, timeOfDay = 'day', t = 0, sceneSettings = {}, { clock, traffic = true } = {}) {
+  const cfg = { ...DEFAULT_SCENE_SETTINGS, ...(sceneSettings || {}), clock: clock || { local: t + 5, length: 0 } };
+  const id = scene?.id || 'village';
   const tod = TIMES.includes(timeOfDay) ? timeOfDay : 'day';
-  const vehicle = resolveVehicle(scene?.id, cfg.vehicleType);
+  const vehicle = resolveVehicle(id, cfg.vehicleType);
+  if (BEHIND_FURNITURE.has(id)) cfg.traffic = () => drawVehicles(ctx, scene, vehicle, tod, t, cfg);
   ctx.save();
   if (!drawScene(ctx, scene?.id, tod, t, cfg, vehicle)) drawScene(ctx, 'village', tod, t, cfg, vehicle);
   ctx.restore();
-  ctx.save();
-  drawVehicles(ctx, scene, vehicle, tod, t, cfg);
-  ctx.restore();
+  if (traffic && !cfg.traffic) renderTraffic(ctx, scene, tod, t, cfg, cfg.clock);
 }
 
 const FRONT = { 'sea-beach': 'shells', 'wedding-stage': 'lamps', 'haunted-bari': 'dark' };
@@ -244,6 +282,17 @@ export function renderProp(ctx, propInstance, catalogMap, isSelected = false) {
       woodMain: '#92400e',
       woodLight: '#b45309',
     });
+  } else if (ITEMS[propInstance.propId]) {
+    const { h } = ITEMS[propInstance.propId];
+    if (propInstance.propId !== 'papers') {
+      ctx.fillStyle = 'rgba(24,14,40,0.28)';
+      ctx.beginPath();
+      ctx.ellipse(0, 14, propInstance.propId === 'tin-sheet' ? 40 : 19, 4.6, 0, 0, Math.PI * 2);
+      ctx.fill();
+    }
+    ctx.translate(0, 14 - h);
+    drawItem(ctx, propInstance.propId, performance.now() / 1000);
+    ctx.translate(0, h - 14);
   } else {
     ctx.fillStyle = 'rgba(0,0,0,0.22)';
     ctx.beginPath();

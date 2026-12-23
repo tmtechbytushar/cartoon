@@ -1,5 +1,7 @@
 // Professional Lifelike 2.5D Illustrated Vector Character Rig, Custom Sprite Importer & Auto Lip-Sync Engine
 
+import { ITEMS, drawItem } from './items.js';
+import { drawRickshaw } from './rickshaw.js';
 import {
   dark,
   drawArm,
@@ -56,15 +58,15 @@ function getCachedCharacterImage(url) {
   return entry;
 }
 
-export const MOVABLE_ACTIONS = new Set(['walk', 'run', 'jump', 'sneak']);
+export const MOVABLE_ACTIONS = new Set(['walk', 'run', 'jump', 'sneak', 'drive', 'ride']);
 
 export function computeVisemeForBlock(block, localTime, globalTime, syncOpts = {}) {
   if (!block) return 'closed';
   if (block.action === 'sleep') return 'closed';
-  if (block.action === 'laugh') {
+  if (block.action === 'laugh' && !block.voiceClip) {
     return Math.floor(globalTime * 10) % 2 === 0 ? 'ah' : 'ee';
   }
-  if (block.action === 'shocked') {
+  if (block.action === 'shocked' && !block.voiceClip) {
     return 'oh';
   }
 
@@ -131,7 +133,34 @@ export function computeVisemeForBlock(block, localTime, globalTime, syncOpts = {
   return 'closed';
 }
 
-const SEATED_ACTIONS = new Set(['sit', 'sit-talk']);
+const SEATED_ACTIONS = new Set(['sit', 'sit-talk', 'ride']);
+// These play from their own start; the others follow the shared clock
+const OWN_CLOCK = new Set(['walk', 'run', 'jump', 'sneak', 'dance', 'happy', 'pickup']);
+
+const moves = (b) =>
+  Boolean(b) &&
+  MOVABLE_ACTIONS.has(b.action) &&
+  (Math.abs((b.toX ?? b.fromX ?? 0) - (b.fromX ?? 0)) > 2 || Math.abs((b.toY ?? b.fromY ?? 0) - (b.fromY ?? 0)) > 2);
+
+/** Which way a block looks: true is left. */
+function facing(b, actor) {
+  if (!b) return Boolean(actor.flipX);
+  const dx = (b.toX ?? b.fromX ?? 0) - (b.fromX ?? 0);
+  if (moves(b) && Math.abs(dx) > 5) return dx < 0;
+  if (b.face === 'left' || b.face === 'right') return b.face === 'left';
+  return Boolean(actor.flipX);
+}
+
+/** Distance covered, 0 to 1. Speeds up from standing and slows down to a stop. */
+function travelled(u, duration, easeIn, easeOut) {
+  const r = Math.min(0.34, duration / 3) / duration;
+  const a = easeIn ? r : 0;
+  const b = easeOut ? r : 0;
+  const v = 1 / (1 - a / 2 - b / 2);
+  if (a && u < a) return (v * u * u) / (2 * a);
+  if (b && u > 1 - b) return 1 - (v * (1 - u) * (1 - u)) / (2 * b);
+  return v * (u - a / 2);
+}
 
 /** Travel speed of a block in stage pixels per second; the step cycle follows it. */
 function blockSpeed(b) {
@@ -155,8 +184,9 @@ export function evaluateActorAtTime(actor, currentTime) {
     const end = from.startTime + from.duration;
     const gap = state.activeBlock && start - end > 0.05;
     const rest = SEATED_ACTIONS.has(from.action) ? 'sit' : 'idle';
-    state.prev = gap || from.action === 'hide' ? { action: rest } : { action: from.action, speed: blockSpeed(from), duration: from.duration };
+    state.prev = gap || from.action === 'hide' ? { action: rest } : { action: from.action, speed: blockSpeed(from), duration: from.duration, expression: from.expression, hold: from.hold };
     state.since = currentTime - (state.activeBlock ? start : end);
+    if (from.action !== 'hide' && !gap) state.wasFlip = facing(from, actor);
   }
   if (state.activeBlock) state.speed = blockSpeed(state.activeBlock);
   return state;
@@ -232,13 +262,17 @@ function evaluateBlocks(actor, currentTime) {
     MOVABLE_ACTIONS.has(activeBlock.action) &&
     (Math.abs(toX - fromX) > 2 || Math.abs(toY - fromY) > 2);
 
-  const x = isMoving ? fromX + (toX - fromX) * progress : fromX;
-  const y = isMoving ? fromY + (toY - fromY) * progress : fromY;
-
-  let autoFlip = actor.flipX;
-  if (isMoving && Math.abs(toX - fromX) > 5) {
-    autoFlip = toX < fromX;
+  let way = progress;
+  if (isMoving && activeBlock.action !== 'jump') {
+    const end = activeBlock.startTime + activeBlock.duration;
+    const before = blocks.find((b) => b !== activeBlock && Math.abs(b.startTime + b.duration - activeBlock.startTime) < 0.05);
+    const after = blocks.find((b) => b !== activeBlock && Math.abs(b.startTime - end) < 0.05);
+    way = travelled(progress, Math.max(0.1, activeBlock.duration), !moves(before), !moves(after));
   }
+  const x = isMoving ? fromX + (toX - fromX) * way : fromX;
+  const y = isMoving ? fromY + (toY - fromY) * way : fromY;
+
+  const autoFlip = facing(activeBlock, actor);
 
   let expression = activeBlock.expression || 'auto';
   if (expression === 'auto') {
@@ -249,7 +283,7 @@ function evaluateBlocks(actor, currentTime) {
       expression = 'angry';
     } else if (act === 'sad' || act === 'cry') {
       expression = 'sad';
-    } else if (act === 'shocked') {
+    } else if (act === 'shocked' || act === 'scared') {
       expression = 'surprised';
     } else {
       expression = 'neutral';
@@ -263,6 +297,8 @@ function evaluateBlocks(actor, currentTime) {
     expression,
     activeBlock,
     localTime,
+    // Steps follow the distance covered, so the feet stay planted while speeding up
+    stepTime: isMoving ? way * activeBlock.duration : localTime,
     autoFlip,
   };
 }
@@ -596,6 +632,7 @@ export function renderCharacter(ctx, actor, charMeta, evalState, globalTime, opt
 
   const { isSelected = false, liveViseme = null, syncOpts = {} } = options;
   const { x, y, action, expression, activeBlock, localTime, autoFlip } = evalState;
+  const hold = activeBlock ? activeBlock.hold : null;
   const colors = { ...(charMeta.defaultColors || {}), ...(actor.colors || {}) };
   const skin = colors.skin || '#e0a370';
   const scale = actor.scale || charMeta.defaultScale || 1.0;
@@ -606,11 +643,21 @@ export function renderCharacter(ctx, actor, charMeta, evalState, globalTime, opt
   const seed = ((actor?.x || 0) * 0.017) % 6.28;
   const viseme = liveViseme || computeVisemeForBlock(activeBlock, localTime, globalTime, syncOpts);
 
+  // Rickshaw: wheels and pedals turn with the distance covered
+  const rolled = action === 'drive' ? ((evalState.speed || 0) * (evalState.stepTime || 0)) / scale : 0;
   const pose = computePose(
     action,
     {
+      crank: rolled / 34,
       g: globalTime,
-      lt: MOVABLE_ACTIONS.has(action) || action === 'dance' || action === 'happy' ? localTime || 0 : globalTime,
+      lt: OWN_CLOCK.has(action) ? evalState.stepTime ?? localTime ?? 0 : globalTime,
+      duration: activeBlock?.duration || 0,
+      expression,
+      prevExpression: evalState.prev?.expression,
+      hold,
+      holdWay: ITEMS[hold]?.way,
+      holdDrop: ITEMS[hold]?.h,
+      listening: options.listening,
       speed: (evalState.speed || 0) / scale,
       prevSpeed: (evalState.prev?.speed || 0) / scale,
       prevDuration: evalState.prev?.duration || 0,
@@ -627,12 +674,31 @@ export function renderCharacter(ctx, actor, charMeta, evalState, globalTime, opt
     pose.drag += Math.sin(globalTime * 2.6) * 2;
   }
   const seated = pose.seated > 0.5;
-  const dir = autoFlip ? -1 : 1;
+  let dir = autoFlip ? -1 : 1;
+  // Turning around takes a moment: the body narrows, then opens the other way
+  let turn = 1;
+  if (evalState.wasFlip !== undefined && evalState.wasFlip !== autoFlip && evalState.since < 0.24) {
+    const u = evalState.since / 0.24;
+    if (u < 0.5) dir = -dir;
+    turn = Math.max(0.32, Math.abs(Math.cos(u * Math.PI)));
+  }
+  const carried = pose.item
+    ? (c, a) => {
+        c.save();
+        c.translate(a.wx - Math.sin(a.dir) * 5.4, a.wy + Math.cos(a.dir) * 5.4);
+        c.rotate(-pose.lean + (ITEMS[hold].way === 'side' ? Math.sin(globalTime * 2.2 + seed) * 0.03 - pose.drag * 0.02 : 0));
+        c.scale(dir, 1); // lettering stays readable
+        drawItem(c, hold, globalTime);
+        c.restore();
+      }
+    : null;
 
   ctx.save();
   ctx.translate(x, y);
-  drawGroundShadow(ctx, scale, dir, pose, isGhost);
-  ctx.scale(scale * dir, scale);
+  if (action === 'ride') ctx.translate(0, -30 * scale - (evalState.speed ? Math.abs(Math.sin(globalTime * 9)) * 0.8 : 0));
+  else if (action !== 'drive') drawGroundShadow(ctx, scale, dir, pose, isGhost);
+  ctx.scale(scale * dir * turn, scale);
+  if (action === 'drive') drawRickshaw(ctx, rolled / 26, rolled / 34);
   if (pose.roll > 0) {
     // Lying down: the body turns onto its back around the feet
     ctx.translate(74 * pose.roll, -11 * pose.roll);
@@ -671,7 +737,11 @@ export function renderCharacter(ctx, actor, charMeta, evalState, globalTime, opt
     drawArm(ctx, pose.farArm, {
       ...armBase,
       back: true,
-      beforeHand: shapes.endsWith('cup') ? (c, a) => drawTeacup(c, a, pose.lean, globalTime, pose.sip || 0) : null,
+      beforeHand: shapes.endsWith('cup')
+        ? (c, a) => drawTeacup(c, a, pose.lean, globalTime, pose.sip || 0)
+        : pose.item === 'far'
+        ? carried
+        : null,
     });
 
   const kid = KIDS.has(charMeta.id);
@@ -789,7 +859,7 @@ export function renderCharacter(ctx, actor, charMeta, evalState, globalTime, opt
     drawArm(ctx, pose.nearArm, {
       ...armBase,
       watch: wear.watch,
-      beforeHand: pose.nearArm.shape === 'phone' ? drawPhone : null,
+      beforeHand: pose.nearArm.shape === 'phone' ? drawPhone : pose.item === 'near' ? carried : null,
     });
     if (pose.clap > 0.7) {
       ctx.strokeStyle = '#ffd75e';

@@ -3912,3 +3912,37 @@ body.timeline-dragging * {
     display: none;
   }
 }
+
+/* Carried things, prop timing and traffic motion */
+.hold-row {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px;
+  margin: 10px 0;
+}
+
+.prop-timing {
+  margin-top: 12px;
+  display: grid;
+  gap: 8px;
+}
+
+.prop-timing-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 12px;
+}
+
+.prop-timing-row .studio-input {
+  min-width: 0;
+  flex: 1;
+}
+
+.vehicle-motion-toggle {
+  flex-wrap: wrap;
+}
+
+.vehicle-motion-toggle button {
+  flex: 1 1 46%;
+}

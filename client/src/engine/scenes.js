@@ -173,6 +173,8 @@ export function drawScene(ctx, id, tod, t, cfg, vehicle) {
   if (s.far) ctx.drawImage(sceneLayer(`far|${key}`, res, tod, false, (g) => s.far(g, k)), 0, 0, W, H);
   s.mid?.(ctx, k);
   ctx.drawImage(sceneLayer(`near|${key}`, res, tod, indoor, (g) => s.near(g, k), s.lights && ((g) => s.lights(g, k))), 0, 0, W, H);
+  // Where the road runs behind the furniture, the traffic comes first
+  cfg.traffic?.();
   s.live?.(ctx, k);
   return true;
 }

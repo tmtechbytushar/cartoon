@@ -49,6 +49,71 @@ function gait(phase, reach, stance, lift) {
   );
 }
 
+// Hand positions while speaking: near x, near y, far x, far y (from the shoulders), hand shapes
+const GESTURES = {
+  neutral: [
+    [15, -20, 13, -29, 'open', 'open'],
+    [9, -4, 16, -34, 'relax', 'open'],
+    [18, -33, 9, -14, 'open', 'relax'],
+    [14, -24, 20, -24, 'open', 'open'],
+  ],
+  happy: [
+    [13, -30, 18, -40, 'open', 'open'],
+    [16, -36, 8, -33, 'open', 'open'],
+    [2, -10, 22, -48, 'open', 'open'],
+    [18, -26, 20, -27, 'open', 'open'],
+  ],
+  sad: [
+    [17, -36, 5, -8, 'flat', 'relax'],
+    [6, -4, 10, -17, 'relax', 'open'],
+    [14, -16, 9, -15, 'open', 'open'],
+  ],
+  angry: [
+    [-2, -12, 21, -46, 'fist', 'point'],
+    [15, -26, 17, -28, 'fist', 'fist'],
+    [-4, -14, 24, -34, 'fist', 'open'],
+  ],
+  surprised: [
+    [11, -31, 17, -44, 'open', 'open'],
+    [15, -40, 14, -24, 'open', 'open'],
+    [4, -14, 22, -38, 'relax', 'point'],
+  ],
+};
+
+/** Puts a carried thing in a hand, whatever the action is. */
+function carry(p, c, action, sx) {
+  const { g } = c;
+  p.item = null;
+  if (!c.hold || p.roll > 0 || (action === 'pickup' && !p.itemOn)) return;
+  if (action === 'pickup') {
+    p.item = 'far';
+    p.farOver = true;
+    return;
+  }
+  if (action === 'give') {
+    p.far = hand(p.far.x, p.far.y, 1, 'fist', -0.2);
+    p.item = 'far';
+    p.farOver = true;
+    return;
+  }
+  if (c.holdWay === 'side') {
+    if (action === 'phone') {
+      p.far = hand(sx + 4, -1, 0.7, 'fist');
+      p.item = 'far';
+      return;
+    }
+    // Arm hangs under the weight and swings only a little
+    const sway = p.seated ? 0 : clamp((p.near.x + sx) * 0.16, -4, 4);
+    p.near = p.seated ? hand(2, -22, 1, 'fist') : hand(-sx - 2.5 + sway, -0.4, 0.55, 'fist');
+    p.item = 'near';
+    return;
+  }
+  if (action === 'phone' || action === 'drink-tea' || action === 'clap') return;
+  p.far = hand(sx + 12, -27 + sin(g * 2.1) * 1.2, 1, 'fist', -0.2);
+  p.item = 'far';
+  p.farOver = true;
+}
+
 /**
  * @param c { g: ambient clock, lt: seconds into the action, speed, isFemale, talking, seed }
  */
@@ -76,6 +141,15 @@ function poseFor(action, c) {
     farOver: false,
     seated: 0,
   };
+  if (c.listening && (action === 'idle' || action === 'sit' || action === 'ride')) {
+    // Listening: small nods now and then, and the weight moves from one leg to the other
+    const u = (g * 0.42 + seed) % 1;
+    p.head += u < 0.34 ? sin((u / 0.34) * TAU * 2) * 0.05 * (1 - u) : 0.02;
+    p.lookX = 0.85;
+    p.hipX = sin(g * 0.45 + seed) * 1.6;
+    p.lean += sin(g * 0.45 + seed) * 0.012 + 0.012;
+    if (action === 'idle' && sin(g * 0.23 + seed * 3) > 0.35) p.far = hand(sx - 1, -17 + breath * 0.5, 1, 'relax', -0.3);
+  }
   const swing = (a, len = 43.5) => [sin(a) * len, cos(a) * len];
 
   switch (action) {
@@ -223,12 +297,67 @@ function poseFor(action, c) {
     case 'talk': {
       const a = sin(g * 2.3 + seed);
       const b = sin(g * 3.7 + seed * 1.7);
-      const lead = smooth((sin(g * 0.62 + seed) + 1) / 2);
-      p.lean = 0.025 + a * 0.014;
-      p.head = b * 0.035 + a * 0.02;
-      p.near = hand(mix(4, 9, lead) + a * 4, mix(-19, -31, lead) + b * 4, 1, 'open', -0.35 + b * 0.25);
-      p.far = hand(sx + 13 + b * 3, mix(-31, -20, lead) + a * 4, 1, 'open', -0.3 - a * 0.25);
-      p.lookX = 0.5;
+      // A new gesture about every second and a half, picked from the mood of the line
+      const mood = c.expression;
+      const set = GESTURES[mood] || GESTURES.neutral;
+      const slot = (g + seed) / 1.55;
+      const n = Math.floor(slot);
+      const pick = (i) => set[abs((i * 7 + Math.floor(seed * 10)) % set.length)];
+      const from = pick(n - 1);
+      const to = pick(n);
+      const t = smooth((slot - n) / 0.32);
+      const v = (i) => mix(from[i], to[i], t);
+      const live = c.talking ? 1 : 0.35;
+      p.near = hand(-sx + v(0) + a * 2 * live, v(1) + b * 3 * live, 1, (t < 0.5 ? from : to)[4], -0.3 + b * 0.2);
+      p.far = hand(sx + v(2) + b * 2.4 * live, v(3) + a * 3.4 * live, 1, (t < 0.5 ? from : to)[5], -0.3 - a * 0.2);
+      p.lean = 0.025 + a * 0.014 + (mood === 'angry' ? 0.07 : mood === 'sad' ? 0.05 : mood === 'surprised' ? -0.03 : 0);
+      p.head = b * 0.04 * live + a * 0.02 + (mood === 'sad' ? 0.1 : 0);
+      p.hipX += sin(g * 0.8 + seed) * 1.4;
+      p.lookX = 0.7;
+      break;
+    }
+    case 'scared': {
+      const s = sin(g * 26) * 0.9;
+      p.hipY = -47.5;
+      p.hipX = -2 + s * 0.6;
+      p.lean = -0.05 + s * 0.006;
+      p.rise = 0;
+      p.head = 0.06 + sin(g * 1.9) * 0.06;
+      p.near = hand(7 + s, -41, 1, 'fist', -0.3);
+      p.far = hand(17 + s, -43, 1, 'fist', -0.3);
+      p.farOver = true;
+      p.nearFoot = foot(-4, 0);
+      p.farFoot = foot(5, -2);
+      p.lids = -0.2;
+      p.lookX = 0.6 + sin(g * 3.1) * 0.4;
+      break;
+    }
+    case 'pickup': {
+      // Bend down, take it from the ground, stand up again
+      const d = max(0.9, c.duration || 1.8);
+      const u = clamp(lt / d, 0, 1);
+      const down = smooth(u / 0.42) - smooth((u - 0.56) / 0.4);
+      // A bag is taken by its handle, a sheet of paper needs a deeper bend
+      const deep = clamp((41 - (c.holdDrop ?? 20)) / 41, 0, 1);
+      p.hipY = mix(-51.6, mix(-40, -29, deep), down);
+      p.hipX = mix(0, -7, down);
+      p.lean = mix(0.02, mix(0.6, 0.92, deep), down);
+      p.head = mix(0, -0.3, down);
+      p.near = hand(mix(-sx - 2, 2, down), mix(0, -10, down), 1);
+      p.far = hand(mix(sx + 3, sx + 13, down), mix(-1, mix(-15, -3, deep), down), 1, u > 0.45 ? 'fist' : 'open');
+      p.nearFoot = foot(-9, 0, down * 0.35);
+      p.farFoot = foot(9, -2);
+      p.lookY = down * 0.8;
+      p.itemOn = u > 0.5;
+      break;
+    }
+    case 'give': {
+      const a = sin(g * 2.1);
+      p.far = hand(sx + 27, -33 + a * 1.6, 1, 'open', -0.5);
+      p.near = hand(8, -25 + a, 1, 'open', -0.4);
+      p.lean = 0.09;
+      p.head = 0.03 + a * 0.02;
+      p.lookX = 0.8;
       break;
     }
     case 'teach': {
@@ -313,6 +442,27 @@ function poseFor(action, c) {
       p.lean = 0;
       p.drag = 0;
       break;
+    case 'drive': {
+      // Pedalling a rickshaw; the feet follow the crank and both hands hold the bar
+      const a = c.crank || 0;
+      p.rise = 0;
+      p.hipX = -2;
+      p.hipY = -66 + sin(a * 2) * 0.5;
+      p.lean = 0.2 + (c.speed ? sin(a) * 0.02 : breath * 0.006);
+      p.head = -0.12 + breath * 0.01;
+      p.near = hand(33, -26, 1, 'fist', 0.2);
+      p.far = hand(35, -28, 1, 'fist', 0.2);
+      p.nearFoot = foot(6 + cos(a) * 8, -23 + sin(a) * 8, 0.12 + sin(a) * 0.12);
+      p.farFoot = foot(6 - cos(a) * 8, -23 - sin(a) * 8, 0.12 - sin(a) * 0.12);
+      p.drag = c.speed ? -3 : 0;
+      if (c.talking && !c.speed) {
+        // Standing still, so one hand is free to talk with
+        p.far = hand(sx + 15 + sin(g * 3.1) * 4, -30 + sin(g * 2.3) * 6, 1, 'open', -0.4);
+        p.lean = 0.12;
+      }
+      break;
+    }
+    case 'ride':
     case 'sit':
     case 'sit-talk': {
       p.seated = 1;
@@ -374,6 +524,7 @@ function blendArm(a, b, t) {
 function finish(action, c) {
   const p = poseFor(action, c);
   const sx = c.isFemale ? 9 : 10.3;
+  carry(p, c, action, sx);
   p.nearArm = resolveArm(p.near, -sx, -44);
   p.farArm = resolveArm(p.far, sx, -44.4);
   return p;
@@ -384,7 +535,7 @@ export function computePose(action, c, prev, since) {
   const cur = finish(action, c);
   if (!prev || prev === action || !(since < 0.32)) return cur;
   const t = smooth(since / 0.32);
-  const old = finish(prev, { ...c, lt: (c.prevDuration || 0) + since, speed: c.prevSpeed || 0 });
+  const old = finish(prev, { ...c, lt: (c.prevDuration || 0) + (c.prevSpeed ? 0 : since), speed: c.prevSpeed || 0, duration: c.prevDuration, expression: c.prevExpression || c.expression });
   const out = { ...cur };
   NUM.forEach((k) => (out[k] = mix(old[k], cur[k], t)));
   ['nearFoot', 'farFoot'].forEach((k) => {
