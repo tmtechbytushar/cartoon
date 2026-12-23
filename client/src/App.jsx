@@ -1061,7 +1061,18 @@ export default function App() {
     const activeDialogues = [];
 
     evaluatedActors.forEach(({ actor, evalState }) => {
-      if (evalState.action === 'hide') return;
+      if (evalState.action === 'hide') {
+        // An off-screen voice (narrator, phone) still gets its subtitle
+        const off = evalState.activeBlock;
+        if (off?.dialogue) {
+          activeDialogues.push({
+            speaker: actor.name,
+            text: off.dialogue,
+            progress: Math.min(0.999, evalState.localTime / Math.max(0.2, off.duration)),
+          });
+        }
+        return;
+      }
       const charMeta = characterMap[actor.characterId];
       const isSel = !isPlaying && !isExporting && actor.instanceId === selectedActorId;
       const liveViseme =
@@ -1133,7 +1144,8 @@ export default function App() {
       const allWords = String(latest.text || '').trim().split(/\s+/).filter(Boolean);
 
       if (allWords.length > 0) {
-        const wordsPerChunk = 14;
+        // Even parts, so no single word is left alone at the end
+        const wordsPerChunk = Math.ceil(allWords.length / Math.ceil(allWords.length / 14));
         const chunks = [];
         for (let i = 0; i < allWords.length; i += wordsPerChunk) {
           chunks.push(allWords.slice(i, i + wordsPerChunk).join(' '));
@@ -2987,8 +2999,8 @@ export default function App() {
             {leftTab === 'templates' && (
               <div className="asset-list">
                 <div className="panel-section-head">
-                  <h4>🎬 ১ মিনিটের রেডি স্টোরি ও টেমপ্লেট</h4>
-                  <p>AI ভয়েসসহ গ্রামের, শহরের ও ভূতের ১ মিনিটের ফুল স্টোরি প্লে, এডিট ও এক্সপোর্ট করুন</p>
+                  <h4>🎬 রেডি স্টোরি ও টেমপ্লেট</h4>
+                  <p>AI ভয়েসসহ ২ মিনিটের ৪টা আর ১ মিনিটের ৩টা গল্প। Timeline চাপলে দেখবেন কীভাবে বানানো, নিজের মতো বদলাতেও পারবেন</p>
                 </div>
                 {catalog.templates.map((tpl) => {
                   const sceneCount = Array.isArray(tpl.sceneClips) ? tpl.sceneClips.length : 1;
@@ -3029,7 +3041,7 @@ export default function App() {
                               type="button"
                               className="btn-secondary btn-sm"
                               onClick={() => handleLoadTemplate(tpl, { openTimeline: true })}
-                              title="Load & view full 60s editing tracks on timeline"
+                              title="Load & view the full editing tracks on timeline"
                             >
                               <Clock size={13} /> Timeline
                             </button>
@@ -3367,16 +3379,16 @@ export default function App() {
             </div>
           </div>
 
-          {/* 1-Click 1-Minute Ready Stories Quick Bar (Visible on Mobile & Desktop!) */}
+          {/* 1-Click Ready Stories Quick Bar (Visible on Mobile & Desktop!) */}
           {(catalog.templates || []).some((t) => t.isReadyStory) && (
             <div className="ready-stories-quickbar">
-              <span className="rs-quick-label">🎬 ১ মিনিট স্টোরি:</span>
+              <span className="rs-quick-label">🎬 রেডি স্টোরি:</span>
               {catalog.templates
                 .filter((t) => t.isReadyStory)
                 .map((st) => {
                   const isActiveStory = project?.title === st.title;
                   const shortIcon =
-                    st.storyCategory === 'ভূতের গল্প'
+                    st.storyCategory?.startsWith('ভূতের গল্প')
                       ? '👻'
                       : st.storyCategory === 'শহরের গল্প'
                       ? '🏙️'
@@ -3391,7 +3403,7 @@ export default function App() {
                     >
                       <span>{shortIcon}</span>
                       <span>{st.storyCategory || st.title}</span>
-                      <small>1:00</small>
+                      <small>{formatTimeMMSS(st.duration).replace(/\.0$/, '')}</small>
                     </button>
                   );
                 })}

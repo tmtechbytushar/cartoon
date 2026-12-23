@@ -1,7 +1,8 @@
 // Shared Portable Catalog & Default Animation Templates
 // Used by both Web Studio and Mobile Apps consuming /api/v1/catalog
 
-const { READY_STORIES_60S } = require('./readyStories');
+const { READY_STORIES } = require('./readyStories');
+const { READY_STORIES_60S } = require('./readyStories60s');
 
 const SCENES = [
   {
@@ -848,6 +849,7 @@ const PROPS_CATALOG = [
 ];
 
 const DEFAULT_TEMPLATES = [
+  ...READY_STORIES,
   ...READY_STORIES_60S,
   {
     id: 'tpl-bazar-adda',
