@@ -747,7 +747,7 @@ textarea {
 }
 .voice-engine-tabs {
   display: grid;
-  grid-template-columns: repeat(3, 1fr);
+  grid-template-columns: repeat(2, 1fr);
   gap: 4px;
   background: #0b101c;
   padding: 3px;
@@ -3433,4 +3433,21 @@ body.asset-dragging .timeline-panel {
 .key-guide a {
   color: #38bdf8;
   text-decoration: underline;
+}
+
+.voice-model-box {
+  margin-bottom: 10px;
+}
+
+.voice-model-box .link-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 4px 0;
+  border: 0;
+  background: none;
+  color: #7dd3fc;
+  font-size: 12px;
+  font-weight: 700;
+  cursor: pointer;
 }

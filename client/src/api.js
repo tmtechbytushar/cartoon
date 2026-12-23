@@ -412,8 +412,9 @@ async function fetchOpenRouterModelsDirectBrowser(cleanKey) {
     const isFree = checkModelIsFreeClient(m);
     if (voiceCapability === 'prompt-tts' && !isFree) return;
 
-    const supportedVoices = Array.isArray(m.voices)
-      ? m.voices.map((v) =>
+    const voiceList = m.supported_voices || m.voices;
+    const supportedVoices = Array.isArray(voiceList)
+      ? voiceList.map((v) =>
           typeof v === 'string'
             ? { id: v, label: v }
             : { id: v.id || v.voice_id || v.name, label: v.name || v.id }

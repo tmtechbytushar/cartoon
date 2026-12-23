@@ -170,6 +170,7 @@ function connectVoiceNodeWithFx(audioCtx, srcNode, destNode, clip, characterId) 
   }
 }
 
+const VOICE_MODEL_STORAGE = 'toongram_voice_model';
 const cartesiaKeyStorage = (userId) => `toongram_cartesia_voice:${userId || 'guest'}`;
 const azureKeyStorage = (userId) => `toongram_azure_voice:${userId || 'guest'}`;
 
@@ -228,7 +229,7 @@ export default function App() {
   const [inspectorTab, setInspectorTab] = useState('character'); // 'character' | 'scene'
   const [mobilePanel, setMobilePanel] = useState('timeline'); // 'assets' | 'timeline' | 'character' | 'scene' | 'preview'
   const [mobileStageCompact, setMobileStageCompact] = useState(false);
-  const [voiceTab, setVoiceTab] = useState('browser-tts'); // 'browser-tts' | 'openrouter' | 'mic'
+  const [voiceTab, setVoiceTab] = useState('ai'); // 'ai' | 'mic'
   const [sceneCategory, setSceneCategory] = useState('All');
   const [genderFilter, setGenderFilter] = useState('all');
   const [selectedActorId, setSelectedActorId] = useState(null);
@@ -297,13 +298,6 @@ export default function App() {
   const [checkingCartesiaKey, setCheckingCartesiaKey] = useState(false);
 
   const azureOn = aiVoice.enabled || Boolean(ownAzure);
-  const voiceChoices = useMemo(
-    () => [...(ownCartesia?.voices || []), ...(azureOn ? aiVoice.voices : [])],
-    [ownCartesia, azureOn, aiVoice.voices]
-  );
-  const aiVoiceOn = voiceChoices.length > 0;
-  const isCartesiaVoice = aiVoiceId.startsWith(CARTESIA_PREFIX);
-
   // OpenRouter API Key & Free-First Voice Models State
   const [openRouterKey, setOpenRouterKey] = useState(
     () => localStorage.getItem('toongram_openrouter_key') || ''
@@ -314,10 +308,51 @@ export default function App() {
   const [orConnectedInfo, setOrConnectedInfo] = useState(null);
   const [orErrorMsg, setOrErrorMsg] = useState('');
   const [orKeyModalOpen, setOrKeyModalOpen] = useState(false);
-  const [orFreeOnlyFilter, setOrFreeOnlyFilter] = useState(false);
-  const [selectedOrModelId, setSelectedOrModelId] = useState('');
   const [selectedOrVoice, setSelectedOrVoice] = useState('auto');
   const [customOrVoiceId, setCustomOrVoiceId] = useState('');
+
+  // Every voice model that works right now, in one list. OpenRouter ids get an "or:" prefix.
+  const [voiceModel, setVoiceModel] = useState(() => localStorage.getItem(VOICE_MODEL_STORAGE) || '');
+  const voiceModelGroups = useMemo(() => {
+    const orOptions = (keep) =>
+      orModels.filter(keep).map((m) => ({ id: `or:${m.id}`, label: m.name }));
+    const speaks = (m) => m.voiceCapability === 'speech' || m.voiceCapability === 'audio';
+    return [
+      { label: '🟢 ফ্রি ভয়েস (OpenRouter)', options: orOptions((m) => speaks(m) && m.isFree) },
+      {
+        label: 'আপনার চালু ভয়েস',
+        options: [
+          ...(ownCartesia ? [{ id: 'cartesia', label: 'Cartesia Sonic 3.6' }] : []),
+          ...(azureOn ? [{ id: 'azure', label: 'Azure — বাংলা ভয়েস' }] : []),
+        ],
+      },
+      { label: 'ব্রাউজার', options: [{ id: 'browser', label: 'Free Browser Voice (key লাগে না)' }] },
+      { label: '💳 পেইড ভয়েস (OpenRouter, টাকা কাটে)', options: orOptions((m) => speaks(m) && !m.isFree) },
+      { label: '✍️ AI সংলাপ লিখে দেয়', options: orOptions((m) => !speaks(m)) },
+    ].filter((g) => g.options.length > 0);
+  }, [orModels, ownCartesia, azureOn]);
+  // A saved choice whose key is gone (or still loading) falls back to the first model
+  const activeVoiceModel = voiceModelGroups.some((g) => g.options.some((o) => o.id === voiceModel))
+    ? voiceModel
+    : voiceModelGroups[0].options[0].id;
+  const selectedOrModelId = activeVoiceModel.startsWith('or:') ? activeVoiceModel.slice(3) : '';
+
+  const chooseVoiceModel = (id) => {
+    localStorage.setItem(VOICE_MODEL_STORAGE, id);
+    setVoiceModel(id);
+    setOrErrorMsg('');
+  };
+
+  const voiceChoices = useMemo(() => {
+    const cartesia = ownCartesia?.voices || [];
+    const azure = azureOn ? aiVoice.voices : [];
+    if (activeVoiceModel === 'browser') return [];
+    if (activeVoiceModel === 'cartesia') return cartesia;
+    // Also reads out the lines written by an OpenRouter text model
+    return azure.length > 0 ? azure : cartesia;
+  }, [activeVoiceModel, ownCartesia, azureOn, aiVoice.voices]);
+  const aiVoiceOn = voiceChoices.length > 0;
+  const isCartesiaVoice = aiVoiceId.startsWith(CARTESIA_PREFIX);
 
   // Mic Recording State
   const [isRecordingMic, setIsRecordingMic] = useState(false);
@@ -1774,7 +1809,8 @@ export default function App() {
       localStorage.setItem(azureKeyStorage(currentUser?.id), JSON.stringify({ key, region }));
       setOwnAzure({ key, region });
       setAzureKeyInput('');
-      setVoiceTab('browser-tts');
+      chooseVoiceModel('azure');
+      setVoiceTab('ai');
       showToast('আপনার Azure key চালু হয়েছে!');
     } catch (err) {
       setAzureKeyError(err.message);
@@ -1799,7 +1835,8 @@ export default function App() {
       localStorage.setItem(cartesiaKeyStorage(currentUser?.id), JSON.stringify(saved));
       setOwnCartesia(saved);
       setCartesiaKeyInput('');
-      setVoiceTab('browser-tts');
+      chooseVoiceModel('cartesia');
+      setVoiceTab('ai');
       showToast(`Cartesia চালু হয়েছে! ${saved.voices.length}টি ভয়েস পাওয়া গেছে।`);
     } catch (err) {
       setCartesiaKeyError(err.message);
@@ -1897,14 +1934,11 @@ export default function App() {
         totalCount: data.totalCount || 0,
       });
       setOrErrorMsg('');
-      if (data.models && data.models.length > 0) {
-        // Default select the very first model at the top (always FREE!)
-        setSelectedOrModelId(data.models[0].id);
-      }
       if (!silent) {
-        showToast(
-          `✅ OpenRouter Key Connected! ${data.freeCount} টি FREE Model সবার উপরে লোড হয়েছে।`
-        );
+        // The recommended free voice comes first in the list
+        if (data.models?.length > 0) chooseVoiceModel(`or:${data.models[0].id}`);
+        setVoiceTab('ai');
+        showToast('OpenRouter চালু হয়েছে! এবার "ভয়েস মডেল" তালিকা থেকে মডেল বাছুন।');
       }
     } catch (err) {
       setOrConnectedInfo(null);
@@ -1921,19 +1955,17 @@ export default function App() {
     setOrModels([]);
     setOrConnectedInfo(null);
     setOrErrorMsg('');
-    setSelectedOrModelId('');
     showToast('OpenRouter API Key সরানো হয়েছে');
   };
-
-  const displayedOrModels = useMemo(() => {
-    if (!orFreeOnlyFilter) return orModels;
-    return orModels.filter((m) => m.isFree);
-  }, [orModels, orFreeOnlyFilter]);
 
   const selectedOrModelMeta = useMemo(
     () => orModels.find((m) => m.id === selectedOrModelId) || null,
     [orModels, selectedOrModelId]
   );
+
+  // Models that list their voices need one of them; the others have a voice of their own
+  const defaultOrVoice = selectedOrModelMeta?.voices?.[0]?.id || 'auto';
+  const orVoice = selectedOrVoice === 'auto' ? defaultOrVoice : selectedOrVoice;
 
   const handleGenerateWithOpenRouter = async () => {
     if (!selectedActor || !selectedBlock) return;
@@ -1953,7 +1985,7 @@ export default function App() {
     const charMeta = characterMap[selectedActor.characterId];
     const scene = sceneMap[project?.sceneId];
     const effectiveVoice =
-      selectedOrVoice === 'custom' ? customOrVoiceId.trim() || 'auto' : selectedOrVoice;
+      selectedOrVoice === 'custom' ? customOrVoiceId.trim() || defaultOrVoice : orVoice;
 
     setOrErrorMsg('');
     setIsProcessingVoice(true);
@@ -2784,7 +2816,7 @@ export default function App() {
               }
               setInspectorTab('character');
               setMobilePanel('character');
-              setVoiceTab('openrouter');
+              setVoiceTab('ai');
               setOrKeyModalOpen(true);
             }}
             title="Free Voice API: Azure ও OpenRouter key বসান"
@@ -4085,19 +4117,12 @@ export default function App() {
                     )}
                   </div>
 
-                  {/* 3-Way Voice Engine Mode Switcher */}
                   <div className="voice-engine-tabs">
                     <button
-                      className={voiceTab === 'browser-tts' ? 'active' : ''}
-                      onClick={() => setVoiceTab('browser-tts')}
+                      className={voiceTab === 'ai' ? 'active' : ''}
+                      onClick={() => setVoiceTab('ai')}
                     >
-                      {aiVoiceOn ? 'AI ভয়েস' : 'Free Browser'}
-                    </button>
-                    <button
-                      className={voiceTab === 'openrouter' ? 'active' : ''}
-                      onClick={() => setVoiceTab('openrouter')}
-                    >
-                      OpenRouter API
+                      লেখা থেকে ভয়েস
                     </button>
                     <button
                       className={voiceTab === 'mic' ? 'active' : ''}
@@ -4107,8 +4132,42 @@ export default function App() {
                     </button>
                   </div>
 
+                  {voiceTab === 'ai' && (
+                    <div className="voice-model-box">
+                      <div className="row-between">
+                        <label className="field-label" htmlFor="voice-model">
+                          ভয়েস মডেল
+                        </label>
+                        <button type="button" className="link-btn" onClick={() => setOrKeyModalOpen(true)}>
+                          <KeyRound size={11} /> API key বসান
+                        </button>
+                      </div>
+                      <select
+                        id="voice-model"
+                        className="studio-select"
+                        value={activeVoiceModel}
+                        onChange={(e) => {
+                          chooseVoiceModel(e.target.value);
+                          setSelectedOrVoice('auto');
+                        }}
+                      >
+                        {voiceModelGroups.map((g) => (
+                          <optgroup key={g.label} label={g.label}>
+                            {g.options.map((o) => (
+                              <option key={o.id} value={o.id}>
+                                {o.label}
+                              </option>
+                            ))}
+                          </optgroup>
+                        ))}
+                      </select>
+                      {orLoadingModels && <small className="helper-note">OpenRouter-এর মডেল লোড হচ্ছে...</small>}
+                      {orErrorMsg && <div className="or-error-banner">{orErrorMsg}</div>}
+                    </div>
+                  )}
+
                   {/* Shared Prompt & Dialogue Input */}
-                  {(voiceTab === 'browser-tts' || voiceTab === 'openrouter') && (
+                  {voiceTab === 'ai' && (
                     <div className="prompt-tts-box">
                       <div className="prompt-header-row">
                         <label className="field-label">Prompt / Idea</label>
@@ -4136,7 +4195,7 @@ export default function App() {
                           value={voicePrompt}
                           onChange={(e) => setVoicePrompt(e.target.value)}
                         />
-                        {voiceTab === 'browser-tts' && (
+                        {!selectedOrModelId && (
                           <button
                             className="btn-secondary btn-xs"
                             onClick={handlePromptToDialogue}
@@ -4162,7 +4221,7 @@ export default function App() {
                   />
 
                   {/* MODE A: BANGLA AI VOICE, OR THE BROWSER VOICE UNTIL IT IS SET UP */}
-                  {voiceTab === 'browser-tts' && aiVoiceOn && (
+                  {voiceTab === 'ai' && !selectedOrModelId && aiVoiceOn && (
                     <>
                       <div className="tts-settings-box">
                         <label className="field-label">ভয়েস</label>
@@ -4223,15 +4282,17 @@ export default function App() {
                       </button>
                     </>
                   )}
-                  {voiceTab === 'browser-tts' && !aiVoiceOn && (
+                  {voiceTab === 'ai' && activeVoiceModel === 'browser' && (
                     <>
-                      <button
-                        type="button"
-                        className="btn-connect-key btn-full"
-                        onClick={() => setOrKeyModalOpen(true)}
-                      >
-                        <KeyRound size={14} /> ভালো বাংলা ভয়েস চালু করুন
-                      </button>
+                      {voiceModelGroups.length === 1 && (
+                        <button
+                          type="button"
+                          className="btn-connect-key btn-full"
+                          onClick={() => setOrKeyModalOpen(true)}
+                        >
+                          <KeyRound size={14} /> ভালো বাংলা ভয়েস চালু করুন
+                        </button>
+                      )}
                       <div className="tts-settings-box">
                         <label className="field-label">
                           Browser Free Voice ({browserVoices.length} available)
@@ -4286,174 +4347,56 @@ export default function App() {
                     </>
                   )}
 
-                  {/* MODE B: OPENROUTER API KEY + FREE MODELS AT TOP */}
-                  {voiceTab === 'openrouter' && (
-                    <div className="openrouter-box">
-                      <div className="row-between" style={{ marginBottom: 4 }}>
-                        <label className="field-label" style={{ marginBottom: 0 }}>
-                          <KeyRound size={11} /> OpenRouter API Key
-                        </label>
-                        {orConnectedInfo && (
-                          <button
-                            className="link-danger-btn"
-                            onClick={handleDisconnectOpenRouter}
-                          >
-                            Clear Key
-                          </button>
-                        )}
-                      </div>
-
-                      <div className="or-key-row">
-                        <input
-                          type={showApiKey ? 'text' : 'password'}
-                          className="studio-input or-key-input"
-                          placeholder="Paste sk-or-v1-... key here"
-                          value={openRouterKey}
-                          onChange={(e) => {
-                            setOpenRouterKey(e.target.value);
-                            if (orErrorMsg) setOrErrorMsg('');
-                          }}
-                          onKeyDown={(e) => {
-                            if (e.key === 'Enter') handleConnectOpenRouter();
-                          }}
-                        />
-                        <button
-                          type="button"
-                          className="icon-btn-mini"
-                          title="Show/Hide API Key"
-                          onClick={() => setShowApiKey((s) => !s)}
-                        >
-                          {showApiKey ? <EyeOff size={14} /> : <Eye size={14} />}
-                        </button>
-                      </div>
-
-                      {/* Prominent Full-Width Connect Key Button */}
-                      <button
-                        type="button"
-                        className="btn-connect-key btn-full"
-                        onClick={() => handleConnectOpenRouter()}
-                        disabled={orLoadingModels}
-                      >
-                        <KeyRound size={14} />
-                        {orLoadingModels
-                          ? 'Connecting to OpenRouter...'
-                          : orConnectedInfo
-                          ? '✅ Key Connected (Click to Refresh Models)'
-                          : 'Connect API Key & Load Free Models'}
-                      </button>
-
-                      {orErrorMsg && <div className="or-error-banner">{orErrorMsg}</div>}
-
-                      {orConnectedInfo && (
-                        <div className="or-connected-banner">
-                          <span className="or-ok">
-                            <CheckCircle2 size={12} /> {orConnectedInfo.freeCount} FREE
-                            models at top
-                          </span>
-                          <label className="free-filter-chk">
-                            <input
-                              type="checkbox"
-                              checked={orFreeOnlyFilter}
-                              onChange={(e) => setOrFreeOnlyFilter(e.target.checked)}
-                            />
-                            Free Only
-                          </label>
-                        </div>
-                      )}
-
-                      {displayedOrModels.length > 0 && (
-                        <>
-                          <label className="field-label" style={{ marginTop: 8 }}>
-                            Select Voice / Free AI Model (FREE First)
+                  {/* MODE B: THE CHOSEN OPENROUTER MODEL */}
+                  {voiceTab === 'ai' && selectedOrModelId && (
+                    <>
+                      {selectedOrModelMeta?.voiceCapability !== 'prompt-tts' && (
+                        <div className="tts-settings-box">
+                          <label className="field-label" htmlFor="or-voice">
+                            ভয়েস
                           </label>
                           <select
+                            id="or-voice"
                             className="studio-select"
-                            value={selectedOrModelId}
-                            onChange={(e) => {
-                              const nextId = e.target.value;
-                              setSelectedOrModelId(nextId);
-                              setOrErrorMsg('');
-                              if (!nextId.toLowerCase().startsWith('openai/')) {
-                                setSelectedOrVoice('auto');
-                              }
-                            }}
+                            value={orVoice}
+                            onChange={(e) => setSelectedOrVoice(e.target.value)}
                           >
-                            {displayedOrModels.map((m) => {
-                              const tag =
-                                m.isFree &&
-                                (m.voiceCapability === 'speech' ||
-                                  m.voiceCapability === 'audio')
-                                  ? '🟢 FREE • VOICE'
-                                  : m.isFree
-                                  ? '🟢 FREE'
-                                  : m.voiceCapability === 'speech'
-                                  ? '🔊 TTS'
-                                  : '🎙️ AUDIO';
-                              return (
-                                <option key={m.id} value={m.id}>
-                                  [{tag}] {m.name}
+                            {defaultOrVoice === 'auto' && <option value="auto">✨ মডেলের নিজের ভয়েস</option>}
+                            {(selectedOrModelMeta?.voices || []).map((v) => (
+                              <option key={v.id} value={v.id}>
+                                {v.label}
+                              </option>
+                            ))}
+                            {(selectedOrModelId.toLowerCase().startsWith('openai/') ||
+                              selectedOrModelMeta?.voiceCapability === 'audio') &&
+                              OPENROUTER_VOICES.filter((v) => v.id !== 'auto').map((v) => (
+                                <option key={v.id} value={v.id}>
+                                  {v.label}
                                 </option>
-                              );
-                            })}
+                              ))}
+                            <option value="custom">নিজের Voice ID...</option>
                           </select>
-
-                          {(selectedOrModelMeta?.voiceCapability === 'speech' ||
-                            selectedOrModelMeta?.voiceCapability === 'audio') && (
-                            <div style={{ marginTop: 6 }}>
-                              <label className="field-label">Voice Persona</label>
-                              <select
-                                className="studio-select"
-                                value={selectedOrVoice}
-                                onChange={(e) => setSelectedOrVoice(e.target.value)}
-                              >
-                                <option value="auto">
-                                  ✨ Auto / Model Default Voice (Recommended)
-                                </option>
-                                {(selectedOrModelMeta?.voices || []).map((v) => (
-                                  <option key={v.id} value={v.id}>
-                                    {v.label}
-                                  </option>
-                                ))}
-                                {(String(selectedOrModelId).toLowerCase().startsWith('openai/') ||
-                                  selectedOrModelMeta?.voiceCapability === 'audio') &&
-                                  OPENROUTER_VOICES.filter((v) => v.id !== 'auto').map((v) => (
-                                    <option key={v.id} value={v.id}>
-                                      {v.label}
-                                    </option>
-                                  ))}
-                                <option value="custom">
-                                  Custom Voice / Reference ID (Optional)...
-                                </option>
-                              </select>
-
-                              {selectedOrVoice === 'custom' && (
-                                <input
-                                  type="text"
-                                  className="studio-input"
-                                  style={{ marginTop: 5 }}
-                                  placeholder="Paste Fish Audio / ElevenLabs Voice ID..."
-                                  value={customOrVoiceId}
-                                  onChange={(e) => setCustomOrVoiceId(e.target.value)}
-                                />
-                              )}
-                            </div>
+                          {selectedOrVoice === 'custom' && (
+                            <input
+                              type="text"
+                              className="studio-input"
+                              style={{ marginTop: 5 }}
+                              placeholder="Voice ID পেস্ট করুন"
+                              value={customOrVoiceId}
+                              onChange={(e) => setCustomOrVoiceId(e.target.value)}
+                            />
                           )}
-
-                          <button
-                            type="button"
-                            className="btn-ai-voice btn-full"
-                            style={{ marginTop: 8 }}
-                            onClick={handleGenerateWithOpenRouter}
-                            disabled={isProcessingVoice}
-                          >
-                            <Sparkles size={14} />
-                            {isProcessingVoice
-                              ? 'Generating OpenRouter Voice...'
-                              : 'Generate Voice with Selected Model'}
-                          </button>
-                        </>
+                        </div>
                       )}
-                    </div>
+                      <button
+                        type="button"
+                        className="btn-ai-voice btn-full"
+                        onClick={handleGenerateWithOpenRouter}
+                        disabled={isProcessingVoice}
+                      >
+                        <Wand2 size={14} /> {isProcessingVoice ? 'ভয়েস তৈরি হচ্ছে...' : 'ভয়েস তৈরি করুন'}
+                      </button>
+                    </>
                   )}
 
                   {/* MODE C: LIVE MIC RECORDING OR AUDIO UPLOAD */}
@@ -4712,6 +4655,21 @@ export default function App() {
             </div>
 
             <div className="modal-body">
+              {(orConnectedInfo || ownCartesia || ownAzure) && (
+                <button
+                  type="button"
+                  className="btn-primary btn-full"
+                  style={{ marginBottom: 14 }}
+                  onClick={() => {
+                    setInspectorTab('character');
+                    setMobilePanel('character');
+                    setVoiceTab('ai');
+                    setOrKeyModalOpen(false);
+                  }}
+                >
+                  মডেল বেছে ভয়েস তৈরি করুন →
+                </button>
+              )}
               <h4>Fish Audio ও অন্য ফ্রি ভয়েস (OpenRouter)</h4>
               <OpenRouterGuide />
               <label className="field-label">OpenRouter API Key (sk-or-v1-...)</label>
@@ -4769,63 +4727,8 @@ export default function App() {
               {orConnectedInfo && (
                 <div className="or-connected-banner" style={{ marginTop: 12, padding: '9px 11px' }}>
                   <span className="or-ok">
-                    <CheckCircle2 size={15} /> Connected! {orConnectedInfo.freeCount} টি FREE Model
-                    সবার উপরে লোড হয়েছে
+                    <CheckCircle2 size={15} /> চালু আছে। {orConnectedInfo.freeCount}টি ফ্রি মডেল পাওয়া গেছে।
                   </span>
-                  <label className="free-filter-chk">
-                    <input
-                      type="checkbox"
-                      checked={orFreeOnlyFilter}
-                      onChange={(e) => setOrFreeOnlyFilter(e.target.checked)}
-                    />
-                    Free Only
-                  </label>
-                </div>
-              )}
-
-              {displayedOrModels.length > 0 && (
-                <div style={{ marginTop: 14 }}>
-                  <label className="field-label">
-                    Select Model (🟢 FREE Models Sorted at Top)
-                  </label>
-                  <select
-                    className="studio-select"
-                    style={{ padding: '8px 10px', fontSize: 12.5 }}
-                    value={selectedOrModelId}
-                    onChange={(e) => setSelectedOrModelId(e.target.value)}
-                  >
-                    {displayedOrModels.map((m) => {
-                      const tag =
-                        m.isFree &&
-                        (m.voiceCapability === 'speech' || m.voiceCapability === 'audio')
-                          ? '🟢 FREE • VOICE'
-                          : m.isFree
-                          ? '🟢 FREE'
-                          : m.voiceCapability === 'speech'
-                          ? '🔊 TTS'
-                          : '🎙️ AUDIO';
-                      return (
-                        <option key={m.id} value={m.id}>
-                          [{tag}] {m.name}
-                        </option>
-                      );
-                    })}
-                  </select>
-
-                  <div style={{ marginTop: 14, display: 'flex', justifyContent: 'flex-end' }}>
-                    <button
-                      type="button"
-                      className="btn-primary"
-                      onClick={() => {
-                        setInspectorTab('character');
-                        setMobilePanel('character');
-                        setVoiceTab('openrouter');
-                        setOrKeyModalOpen(false);
-                      }}
-                    >
-                      Use Selected Model in Studio →
-                    </button>
-                  </div>
                 </div>
               )}
 
