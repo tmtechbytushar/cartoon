@@ -2,6 +2,8 @@
 // The key stays on the server. Usage is capped per user and per month so one
 // account cannot use up the site's allowance.
 
+const fs = require('fs');
+
 const VOICES = [
   { id: 'bn-BD-NabanitaNeural', label: 'নবনীতা — বাংলাদেশি নারী', gender: 'female', lang: 'bn-BD' },
   { id: 'bn-BD-PradeepNeural', label: 'প্রদীপ — বাংলাদেশি পুরুষ', gender: 'male', lang: 'bn-BD' },
@@ -22,12 +24,30 @@ class TtsError extends Error {
   }
 }
 
-function readConfig(env = process.env) {
-  const key = (env.AZURE_SPEECH_KEY || '').trim();
-  const region = (env.AZURE_SPEECH_REGION || '').trim().toLowerCase().replace(/\s+/g, '');
+const cleanRegion = (value) => String(value || '').trim().toLowerCase().replace(/\s+/g, '');
+
+/** Key saved from the admin panel, kept in its own private file. */
+function loadSaved(file) {
+  try {
+    return JSON.parse(fs.readFileSync(file, 'utf8'));
+  } catch {
+    return null;
+  }
+}
+
+function saveKey(file, { key, region }) {
+  fs.writeFileSync(file, JSON.stringify({ key, region }), { encoding: 'utf8', mode: 0o600 });
+}
+
+/** The key saved in the admin panel wins; the environment is the fallback. */
+function readConfig(env = process.env, saved = null) {
+  const useSaved = Boolean(saved?.key);
+  const key = String((useSaved ? saved.key : env.AZURE_SPEECH_KEY) || '').trim();
+  const region = cleanRegion(useSaved ? saved.region : env.AZURE_SPEECH_REGION);
   return {
     key,
     region,
+    source: useSaved ? 'admin' : 'env',
     // The region becomes part of the host name, so accept plain region names only
     enabled: Boolean(key) && /^[a-z0-9]+$/.test(region),
     dailyChars: Number(env.TTS_DAILY_CHARS_PER_USER) || 5000,
@@ -155,6 +175,8 @@ module.exports = {
   MAX_CHARS,
   TtsError,
   readConfig,
+  loadSaved,
+  saveKey,
   buildRequest,
   currentUsage,
   remainingToday,

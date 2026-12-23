@@ -15,6 +15,7 @@ import {
   HardDrive,
   Search,
   Upload,
+  Volume2,
 } from 'lucide-react';
 import {
   fetchAdminOverview,
@@ -22,6 +23,8 @@ import {
   adminDeleteUser,
   adminUpdateSiteSettings,
   adminSaveFirebaseConfig,
+  adminSaveAiVoiceKey,
+  adminRemoveAiVoiceKey,
   adminSendNotification,
   adminDeleteNotification,
 } from '../api';
@@ -81,6 +84,11 @@ export default function AdminPanelModal({ isOpen, onClose, currentUser, onShowTo
   const [serviceAccountText, setServiceAccountText] = useState('');
   const [savingFirebase, setSavingFirebase] = useState(false);
 
+  // AI Voice (Azure) Key Form State
+  const [azureKey, setAzureKey] = useState('');
+  const [azureRegion, setAzureRegion] = useState('centralindia');
+  const [savingAzure, setSavingAzure] = useState(false);
+
   // Site Settings State
   const [maintenanceMode, setMaintenanceMode] = useState(false);
   const [maintenanceMessage, setMaintenanceMessage] = useState('');
@@ -97,6 +105,8 @@ export default function AdminPanelModal({ isOpen, onClose, currentUser, onShowTo
       setMaintenanceMode(Boolean(data.siteSettings?.maintenanceMode));
       setMaintenanceMessage(data.siteSettings?.maintenanceMessage || '');
       setAnnouncementBanner(data.siteSettings?.announcementBanner || '');
+
+      if (data.aiVoiceStatus?.region) setAzureRegion(data.aiVoiceStatus.region);
 
       if (data.firebaseStatus?.webConfig) {
         setWebCfg((prev) => ({
@@ -245,6 +255,32 @@ export default function AdminPanelModal({ isOpen, onClose, currentUser, onShowTo
     setServiceAccountText(txt);
   };
 
+  const handleSaveAzure = async (e) => {
+    e.preventDefault();
+    setSavingAzure(true);
+    try {
+      const res = await adminSaveAiVoiceKey({ key: azureKey, region: azureRegion });
+      setAzureKey('');
+      if (onShowToast) onShowToast(res.message);
+      await loadDashboard();
+    } catch (err) {
+      if (onShowToast) onShowToast(err.message, 'error');
+    } finally {
+      setSavingAzure(false);
+    }
+  };
+
+  const handleRemoveAzure = async () => {
+    if (!window.confirm('AI ভয়েসের key মুছে ফেলবেন? নতুন ভয়েস বানানো বন্ধ হয়ে যাবে।')) return;
+    try {
+      await adminRemoveAiVoiceKey();
+      if (onShowToast) onShowToast('Key মুছে ফেলা হয়েছে');
+      await loadDashboard();
+    } catch (err) {
+      if (onShowToast) onShowToast(err.message, 'error');
+    }
+  };
+
   const handleSaveFirebase = async (e) => {
     e.preventDefault();
     setSavingFirebase(true);
@@ -362,6 +398,13 @@ export default function AdminPanelModal({ isOpen, onClose, currentUser, onShowTo
             onClick={() => setTab('firebase')}
           >
             <Flame size={14} /> Firebase Setup
+          </button>
+          <button
+            type="button"
+            className={`tab-pill ${tab === 'voice' ? 'active' : ''}`}
+            onClick={() => setTab('voice')}
+          >
+            <Volume2 size={14} /> AI ভয়েস
           </button>
           <button
             type="button"
@@ -862,6 +905,66 @@ export default function AdminPanelModal({ isOpen, onClose, currentUser, onShowTo
           )}
 
           {/* ==================== TAB 4: SITE SETTINGS & CACHE OFFLOAD ==================== */}
+          {tab === 'voice' && (
+            <form className="admin-section" onSubmit={handleSaveAzure}>
+              <div className="admin-card-box">
+                <div className="row-between">
+                  <h4><Volume2 size={16} className="accent-icon" /> AI ভয়েস (Azure Speech)</h4>
+                  <span className={`admin-tag ${overview?.aiVoiceStatus?.enabled ? 'vip' : ''}`}>
+                    {overview?.aiVoiceStatus?.enabled ? '✓ চালু আছে' : 'বন্ধ'}
+                  </span>
+                </div>
+
+                <label className="field-label" htmlFor="azure-key">Azure Speech Key (KEY 1)</label>
+                <input
+                  id="azure-key"
+                  type="password"
+                  className="studio-input"
+                  autoComplete="new-password"
+                  placeholder={
+                    overview?.aiVoiceStatus?.enabled
+                      ? 'Key বসানো আছে। বদলাতে চাইলে নতুনটা পেস্ট করুন'
+                      : 'Azure Portal → Speech service → Keys and Endpoint → KEY 1'
+                  }
+                  value={azureKey}
+                  onChange={(e) => setAzureKey(e.target.value)}
+                  required
+                />
+
+                <label className="field-label" htmlFor="azure-region">Region</label>
+                <input
+                  id="azure-region"
+                  type="text"
+                  className="studio-input"
+                  placeholder="centralindia"
+                  value={azureRegion}
+                  onChange={(e) => setAzureRegion(e.target.value)}
+                  required
+                />
+
+                <p className="helper-note">
+                  এই মাসে ব্যবহার: {(overview?.aiVoiceStatus?.monthChars || 0).toLocaleString()} /{' '}
+                  {(overview?.aiVoiceStatus?.monthlyChars || 0).toLocaleString()} অক্ষর। প্রতি ইউজার দিনে{' '}
+                  {(overview?.aiVoiceStatus?.dailyChars || 0).toLocaleString()} অক্ষর।
+                </p>
+
+                <button type="submit" className="btn-primary btn-full" disabled={savingAzure}>
+                  {savingAzure ? 'Key যাচাই হচ্ছে...' : 'যাচাই করে সেভ করুন'}
+                </button>
+                {overview?.aiVoiceStatus?.enabled && overview.aiVoiceStatus.source === 'admin' && (
+                  <button
+                    type="button"
+                    className="btn-secondary btn-full"
+                    style={{ marginTop: 8 }}
+                    onClick={handleRemoveAzure}
+                  >
+                    <Trash2 size={14} /> Key মুছে ফেলুন
+                  </button>
+                )}
+              </div>
+            </form>
+          )}
+
           {tab === 'settings' && (
             <form className="admin-section" onSubmit={handleSaveSettings}>
               <div className="admin-card-box" style={{ marginBottom: 12 }}>

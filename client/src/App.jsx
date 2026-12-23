@@ -323,7 +323,8 @@ export default function App() {
     return () => {
       active = false;
     };
-  }, [currentUser?.id]);
+    // Also runs when the admin panel closes, as the key may have changed there
+  }, [currentUser?.id, adminModalOpen]);
 
   // Subscribe to Browser Native TTS Voices
   useEffect(() => {
@@ -4097,7 +4098,7 @@ export default function App() {
                             />
                           </div>
                         </div>
-                        <small>
+                        <small className="helper-note">
                           বাংলা হরফে লিখলে উচ্চারণ সবচেয়ে ভালো হয়। আজ আর {aiVoice.remainingToday} অক্ষর বাকি।
                         </small>
                       </div>

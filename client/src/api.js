@@ -677,6 +677,24 @@ export async function adminUpdateSiteSettings(payload) {
   return data;
 }
 
+export async function adminSaveAiVoiceKey(payload) {
+  const res = await fetch(`${API_BASE}/admin/ai-voice`, {
+    method: 'PUT',
+    headers: authHeaders({ 'Content-Type': 'application/json' }),
+    body: JSON.stringify(payload),
+  });
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok) throw new Error(data.error || 'Failed to save the voice key');
+  return data;
+}
+
+export async function adminRemoveAiVoiceKey() {
+  const res = await fetch(`${API_BASE}/admin/ai-voice`, { method: 'DELETE', headers: authHeaders() });
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok) throw new Error(data.error || 'Failed to remove the voice key');
+  return data;
+}
+
 export async function adminSaveFirebaseConfig(payload) {
   const res = await fetch(`${API_BASE}/admin/firebase`, {
     method: 'PUT',

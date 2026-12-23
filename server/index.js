@@ -78,6 +78,7 @@ const UPLOADS_DIR = path.join(UPLOADS_ROOT, 'audio');
 const CHAR_UPLOADS_DIR = path.join(UPLOADS_ROOT, 'characters');
 const DB_PATH = path.join(DATA_DIR, 'db.json');
 const SECRET_PATH = path.join(DATA_DIR, 'jwt.secret');
+const AZURE_KEY_PATH = path.join(DATA_DIR, 'azure-speech.json');
 
 // Storage abuse protection: per-user quota, global cap, size limits, rate limits.
 const MB = 1024 * 1024;
@@ -942,6 +943,18 @@ app.get('/api/v1/admin/overview', requireAdmin, (req, res) => {
       maintenanceMessage: db.settings?.maintenanceMessage || '',
       announcementBanner: db.settings?.announcementBanner || '',
     },
+    // Never includes the key itself
+    aiVoiceStatus: (() => {
+      const cfg = getTtsConfig();
+      return {
+        enabled: cfg.enabled,
+        source: cfg.source,
+        region: cfg.region,
+        monthChars: azureTts.currentUsage(db).monthChars,
+        monthlyChars: cfg.monthlyChars,
+        dailyChars: cfg.dailyChars,
+      };
+    })(),
     firebaseStatus: {
       webConfigured: hasWebCfg,
       fcmServerConfigured: hasServiceAcc,
@@ -1020,6 +1033,40 @@ app.put('/api/v1/admin/settings', requireAdmin, (req, res) => {
       announcementBanner: db.settings.announcementBanner,
     },
   });
+});
+
+app.put('/api/v1/admin/ai-voice', requireAdmin, ttsUserRateLimit, async (req, res) => {
+  const saved = {
+    key: String(req.body?.key || '').trim(),
+    region: String(req.body?.region || '').trim(),
+  };
+  // Same limits, but only the submitted key
+  const config = azureTts.readConfig({}, saved);
+  if (!config.enabled || saved.key.length > 200 || /[^\x21-\x7e]/.test(saved.key)) {
+    return res.status(400).json({ error: 'সঠিক key আর region দিন (যেমন centralindia)।' });
+  }
+  try {
+    // Try the key first, so a wrong one never replaces a working one
+    const { ssml } = azureTts.buildRequest({ text: 'সালাম', voice: azureTts.VOICES[0].id });
+    await azureTts.synthesize(ssml, config);
+    azureTts.saveKey(AZURE_KEY_PATH, { key: config.key, region: config.region });
+    res.json({ ok: true, message: 'AI ভয়েস চালু হয়েছে!' });
+  } catch (err) {
+    const known = err instanceof azureTts.TtsError;
+    if (!known) console.error('Saving the voice key failed:', err.message);
+    res.status(known && err.status === 503 ? 400 : err.status || 500).json({
+      error: !known
+        ? 'সেভ করা যায়নি। আবার চেষ্টা করুন।'
+        : err.status === 503
+        ? 'Azure এই key বা region মানেনি। দুটোই মিলিয়ে দেখুন।'
+        : err.message,
+    });
+  }
+});
+
+app.delete('/api/v1/admin/ai-voice', requireAdmin, (req, res) => {
+  fs.rmSync(AZURE_KEY_PATH, { force: true });
+  res.json({ ok: true, enabled: getTtsConfig().enabled });
 });
 
 app.put('/api/v1/admin/firebase', requireAdmin, async (req, res) => {
@@ -1579,8 +1626,12 @@ app.get('/api/v1/voice', (req, res) => {
 // Bangla AI voice (Azure AI Speech). Audio goes straight back to the user's
 // device; nothing is stored on the server except the character counts.
 // ---------------------------------------------------------------------------
+function getTtsConfig() {
+  return azureTts.readConfig(process.env, azureTts.loadSaved(AZURE_KEY_PATH));
+}
+
 app.get('/api/v1/tts/config', requireAuth, (req, res) => {
-  const config = azureTts.readConfig();
+  const config = getTtsConfig();
   res.setHeader('Cache-Control', 'no-store');
   if (!config.enabled) return res.json({ enabled: false, voices: [] });
   res.json({
@@ -1592,7 +1643,7 @@ app.get('/api/v1/tts/config', requireAuth, (req, res) => {
 });
 
 app.post('/api/v1/tts', requireAuth, ttsUserRateLimit, ttsSiteRateLimit, async (req, res) => {
-  const config = azureTts.readConfig();
+  const config = getTtsConfig();
   if (!config.enabled) return res.status(503).json({ error: 'AI ভয়েস এখনো চালু করা হয়নি।' });
   if (!formatPublicUser(req.user).permissions.canAiVoice) {
     return res.status(403).json({ error: 'অ্যাডমিন আপনার অ্যাকাউন্টে ভয়েস ফিচার সীমাবদ্ধ করেছেন।' });

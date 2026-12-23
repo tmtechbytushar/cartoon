@@ -12,6 +12,14 @@ test('needs both a key and a plain region name', () => {
   assert.equal(tts.readConfig({ AZURE_SPEECH_KEY: 'x', AZURE_SPEECH_REGION: 'Central India' }).region, 'centralindia');
 });
 
+test('a key saved in the admin panel wins over the environment', () => {
+  const env = { AZURE_SPEECH_KEY: 'env', AZURE_SPEECH_REGION: 'eastus' };
+  assert.equal(tts.readConfig(env, { key: 'saved', region: 'Central India' }).key, 'saved');
+  assert.equal(tts.readConfig(env, { key: 'saved', region: 'Central India' }).region, 'centralindia');
+  assert.equal(tts.readConfig(env, null).key, 'env');
+  assert.equal(tts.readConfig({}, { key: 'saved', region: '../x' }).enabled, false);
+});
+
 test('escapes dialogue and clamps rate and pitch', () => {
   const { ssml } = tts.buildRequest({ text: '</voice><audio src="x"/> চা & মুড়ি\u0000', voice, rate: 9, pitch: 0.85 });
   assert.ok(!ssml.includes('<audio'));
