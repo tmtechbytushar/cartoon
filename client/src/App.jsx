@@ -88,6 +88,8 @@ import CharacterAvatarCanvas from './components/CharacterAvatarCanvas';
 import ScenePreviewCanvas from './components/ScenePreviewCanvas';
 import { PlayheadPercent, PlayheadScrubber, PlayheadText } from './components/PlayheadViews';
 import { playhead } from './engine/playhead';
+import { useProjectHistory } from './engine/projectHistory';
+import { getScenes, pasteClips, splitAt } from './engine/timelineEdit';
 import TimelinePanel, { formatTimeMMSS } from './components/TimelinePanel';
 import ApiExplorerModal from './components/ApiExplorerModal';
 import LoginScreen from './components/LoginScreen';
@@ -240,6 +242,8 @@ export default function App() {
   const justDraggedRef = useRef(false);
   const projectRef = useRef(null);
   projectRef.current = project;
+  const history = useProjectHistory(project, setProject);
+  const [loadCount, setLoadCount] = useState(0); // counts opened projects
 
   // Playback State (ambientClock kept in ref so idle canvas never triggers 60fps React DOM re-renders on mobile!)
   const [isPlaying, setIsPlaying] = useState(false);
@@ -472,7 +476,9 @@ export default function App() {
             ...DEFAULT_SCENE_SETTINGS,
             ...(starter.sceneSettings || {}),
           };
+          history.reset();
           setProject(starter);
+          setLoadCount((n) => n + 1);
           const firstActor = starter.actors?.[0];
           setSelectedActorId(firstActor?.instanceId || null);
           setSelectedBlockId(firstActor?.blocks?.[0]?.id || null);
@@ -823,15 +829,20 @@ export default function App() {
       (actor.blocks || []).forEach((blk) => {
         const clip = blk.voiceClip;
         if (!clip) return;
+        const trimStart = Number(clip.trimStart) || 0;
 
         const key = `${actor.instanceId}:${blk.id}`;
-        const inWindow = playTime >= blk.startTime && playTime < blk.startTime + blk.duration;
+        const inWindow =
+          !actor.muted &&
+          playTime >= blk.startTime &&
+          playTime < blk.startTime + blk.duration &&
+          playTime - blk.startTime + trimStart >= 0;
 
         if (clip.mode === 'browser-tts') {
           if (inWindow && !currentActiveTTSKey) {
             currentActiveTTSKey = key;
             currentActiveTTSClip = clip;
-            currentActiveTTSOffset = Math.max(0, playTime - blk.startTime);
+            currentActiveTTSOffset = Math.max(0, playTime - blk.startTime + trimStart);
           }
           return;
         }
@@ -843,7 +854,7 @@ export default function App() {
         if (inWindow) {
           if (!activeAudioMapRef.current.has(key)) {
             const rate = Number(clip.pitchRate) || 1.0;
-            const offset = Math.max(0, (playTime - blk.startTime) * rate);
+            const offset = Math.max(0, (playTime - blk.startTime + trimStart) * rate);
             const cachedBuf = audioBufferCacheRef.current.get(srcUrl);
             const audioCtx = sharedAudioCtxRef.current;
 
@@ -1041,7 +1052,7 @@ export default function App() {
       });
 
     // 4. Lifelike Rigged Characters
-    const evaluatedActors = (proj.actors || []).map((actor) => {
+    const evaluatedActors = (proj.actors || []).filter((a) => !a.hidden).map((actor) => {
       const evalState = evaluateActorAtTime(actor, renderTime);
       return { actor, evalState };
     });
@@ -1470,7 +1481,9 @@ export default function App() {
       ...DEFAULT_SCENE_SETTINGS,
       ...(copy.sceneSettings || {}),
     };
+    history.reset();
     setProject(copy);
+    setLoadCount((n) => n + 1);
     setSelectedSceneClipId(copy.sceneClips?.[0]?.id || null);
     const first = copy.actors?.[0];
     setSelectedActorId(first?.instanceId || null);
@@ -1612,6 +1625,7 @@ export default function App() {
   };
 
   const handleAddBlockToActor = (actorId) => {
+    history.mark();
     setProject((prev) => {
       const currentTotal = Math.min(MAX_VIDEO_DURATION, Number(prev.duration) || 12);
       let newBlkId = null;
@@ -1663,10 +1677,11 @@ export default function App() {
 
   const handleRemoveBlock = () => {
     if (!selectedActor || !selectedBlock) return;
-    if ((selectedActor.blocks || []).length <= 1) {
-      showToast('Character needs at least 1 timeline block', 'error');
+    if (selectedActor.locked) {
+      showToast('এই ট্র্যাক লক করা', 'error');
       return;
     }
+    history.mark();
     const remaining = selectedActor.blocks.filter((b) => b.id !== selectedBlock.id);
     updateSelectedActor({ blocks: remaining });
     setSelectedBlockId(remaining[0]?.id || null);
@@ -2227,6 +2242,7 @@ export default function App() {
       } else {
         saved = await createProject(project);
       }
+      history.ignoreNext();
       setProject(saved);
       const [list, storageEst] = await Promise.all([fetchProjects(), getDeviceStorageStats()]);
       setSavedProjects(list);
@@ -2249,7 +2265,9 @@ export default function App() {
         ...DEFAULT_SCENE_SETTINGS,
         ...(full.sceneSettings || {}),
       };
+      history.reset();
       setProject(full);
+      setLoadCount((n) => n + 1);
       setSelectedActorId(full.actors?.[0]?.instanceId || null);
       setSelectedBlockId(full.actors?.[0]?.blocks?.[0]?.id || null);
       setProjectsMenuOpen(false);
@@ -2308,6 +2326,7 @@ export default function App() {
       keepAliveOsc.start();
 
       for (const actor of project.actors || []) {
+        if (actor.muted) continue;
         for (const blk of actor.blocks || []) {
           const clipSrc = blk.voiceClip?.audioUrl || blk.voiceClip?.audioBase64;
           if (clipSrc && blk.voiceClip?.mode !== 'browser-tts') {
@@ -2323,7 +2342,15 @@ export default function App() {
               src.buffer = decoded;
               src.playbackRate.value = Number(blk.voiceClip.pitchRate) || 1.0;
               connectVoiceNodeWithFx(audioCtx, src, dest, blk.voiceClip, actor.characterId);
-              src.start(audioCtx.currentTime + blk.startTime);
+              // Same part of the voice as in the preview: from trimStart until the block ends
+              const rate = src.playbackRate.value;
+              const trimStart = Number(blk.voiceClip.trimStart) || 0;
+              const wait = Math.max(0, -trimStart);
+              const offset = Math.max(0, trimStart) * rate;
+              const play = (blk.duration - wait) * rate;
+              if (play > 0 && offset < decoded.duration) {
+                src.start(audioCtx.currentTime + blk.startTime + wait, offset, play);
+              }
             } catch {}
           }
         }
@@ -2496,76 +2523,68 @@ export default function App() {
     });
   };
 
+  // Dropped on a scene, a new one takes the rest of it; added at the end, the video gets longer
   const handleAddOrDropSceneOnTimeline = (sceneId, dropTimeSec = null) => {
-    const newId = `sc-clip-${Date.now().toString(36)}`;
-    let newStart = 0;
-    setProject((prev) => {
-      const clips = [...getNormalizedSceneClips(prev)]
-        .map((c) => ({ ...c }))
-        .sort((a, b) => a.startTime - b.startTime);
-      let startT;
-      let dur = 5;
-      if (dropTimeSec !== null && dropTimeSec !== undefined) {
-        startT = Math.max(0, Math.min(MAX_VIDEO_DURATION - 1, Number(dropTimeSec)));
-        const inside = clips.find(
-          (c) => startT > c.startTime + 1 && startT < c.startTime + c.duration - 0.5
-        );
-        if (inside) {
-          const end = inside.startTime + inside.duration;
-          inside.duration = Number((startT - inside.startTime).toFixed(2));
-          dur = Math.max(4, end - startT);
-        }
-      } else {
-        const endSec = clips.reduce((m, c) => Math.max(m, c.startTime + c.duration), 0);
-        startT = Math.min(MAX_VIDEO_DURATION - 1, endSec);
-      }
-      dur = Number(Math.min(dur, MAX_VIDEO_DURATION - startT).toFixed(2));
-      newStart = Number(startT.toFixed(2));
-      clips.push({ id: newId, sceneId, startTime: newStart, duration: dur });
-      clips.sort((a, b) => a.startTime - b.startTime);
-      return {
-        ...prev,
-        sceneId: clips[0].sceneId,
-        sceneClips: clips,
-        duration: Math.min(
-          MAX_VIDEO_DURATION,
-          Math.max(Number(prev.duration) || 12, Math.ceil(newStart + dur))
-        ),
+    const total = Math.min(MAX_VIDEO_DURATION, Number(project.duration) || 12);
+    let next = null;
+    if (dropTimeSec !== null && dropTimeSec < total - 0.5) {
+      const under = getScenes(project).find((c) => dropTimeSec < c.startTime + c.duration);
+      const cut = splitAt(project, [`s:${under.id}`], dropTimeSec);
+      const base = cut?.project || project;
+      const id = cut ? cut.keys[0].slice(2) : under.id;
+      next = {
+        project: {
+          ...base,
+          sceneClips: getScenes(base).map((c) => (c.id === id ? { id, sceneId, startTime: c.startTime, duration: c.duration } : c)),
+        },
+        keys: [`s:${id}`],
       };
-    });
-    setSelectedSceneClipId(newId);
-    setTimeout(() => setCurrentTime(newStart), 0);
+    } else {
+      const duration = Math.min(5, MAX_VIDEO_DURATION - total);
+      if (duration >= 1) {
+        next = pasteClips(project, { scenes: [{ sceneId, startTime: 0, duration }], blocks: [] }, total);
+      }
+    }
+    if (!next) {
+      showToast('ভিডিও সর্বোচ্চ ৩ মিনিট, আর দৃশ্য যোগ করা যাবে না', 'error');
+      return;
+    }
+    const clip = next.project.sceneClips.find((c) => `s:${c.id}` === next.keys[0]);
+    history.mark();
+    setProject({ ...next.project, sceneId: next.project.sceneClips[0].sceneId });
+    setSelectedSceneClipId(clip.id);
+    setCurrentTime(clip.startTime);
     showToast('Scene added to timeline!');
   };
 
-  const handleUpdateSceneClipTiming = (clipId, patch) => {
-    setProject((prev) => {
-      const clips = getNormalizedSceneClips(prev).map((c) =>
-        c.id === clipId ? { ...c, ...patch } : c
-      );
-      const maxEnd = clips.reduce((m, c) => Math.max(m, c.startTime + c.duration), 0);
-      const sorted = [...clips].sort((a, b) => a.startTime - b.startTime);
-      return {
-        ...prev,
-        sceneClips: clips,
-        sceneId: sorted[0]?.sceneId || prev.sceneId,
-        duration: Math.min(
-          MAX_VIDEO_DURATION,
-          Math.max(Number(prev.duration) || 12, Math.ceil(maxEnd))
-        ),
-      };
-    });
+  const handleTimelineEdit = (next) => {
+    history.mark();
+    setProject(next);
   };
 
-  const handleRemoveSceneClip = (clipId) => {
-    setProject((prev) => {
-      const clips = getNormalizedSceneClips(prev);
-      if (clips.length <= 1) return prev;
-      const next = clips.filter((c) => c.id !== clipId);
-      const sorted = [...next].sort((a, b) => a.startTime - b.startTime);
-      return { ...prev, sceneClips: next, sceneId: sorted[0]?.sceneId || prev.sceneId };
-    });
-    if (selectedSceneClipId === clipId) setSelectedSceneClipId(null);
+  const handleUndoRedo = (step) => {
+    stopAllAudio();
+    setIsPlaying(false);
+    step();
+  };
+
+  const handleTogglePlay = () => {
+    ensureUnlockedAudioCtx();
+    if (isPlaying) {
+      stopAllAudio();
+    } else if (currentTimeRef.current >= (Number(project.duration) || 12) - 0.05) {
+      setCurrentTime(0);
+    }
+    setIsPlaying((p) => !p);
+  };
+
+  const handleToggleTrack = (actorId, field) => {
+    if (field === 'muted') stopAllAudio();
+    history.mark();
+    setProject((prev) => ({
+      ...prev,
+      actors: prev.actors.map((a) => (a.instanceId === actorId ? { ...a, [field]: !a[field] } : a)),
+    }));
   };
 
   const handleDropAsset = (asset, dropSec = null) => {
@@ -2589,7 +2608,7 @@ export default function App() {
       const col = tl.querySelector('.timeline-tracks-col');
       if (!col) return null;
       const r = col.getBoundingClientRect();
-      const total = Math.min(MAX_VIDEO_DURATION, Math.max(5, Number(projectRef.current?.duration) || 12));
+      const total = Number(col.dataset.seconds) || 12;
       const ratio = Math.min(1, Math.max(0, (x - r.left) / Math.max(1, r.width)));
       return { kind: 'timeline', sec: Number((ratio * total).toFixed(2)) };
     }
@@ -3307,17 +3326,7 @@ export default function App() {
               </button>
               <button
                 className="play-main-btn"
-                onClick={() => {
-                  ensureUnlockedAudioCtx();
-                  if (!isPlaying && currentTimeRef.current >= (project?.duration || 12)) {
-                    currentTimeRef.current = 0;
-                    setCurrentTime(0);
-                  }
-                  if (isPlaying) {
-                    stopAllAudio();
-                  }
-                  setIsPlaying((p) => !p);
-                }}
+                onClick={handleTogglePlay}
               >
                 {isPlaying ? <Pause size={18} /> : <Play size={18} />}
                 <span className="play-btn-txt">{isPlaying ? 'Pause' : 'Play'}</span>
@@ -4498,40 +4507,45 @@ export default function App() {
       {/* BOTTOM ZOOMABLE 3-MINUTE TIMELINE */}
       <TimelinePanel
         project={project}
+        loadCount={loadCount}
         sceneMap={sceneMap}
         isPlaying={isPlaying}
+        disabled={isExporting}
         selectedSceneClipId={selectedSceneClipId}
-        onSelectSceneClip={(id, t) => {
-          setSelectedSceneClipId(id);
-          stopAllAudio();
-          setIsPlaying(false);
-          currentTimeRef.current = t;
-          setCurrentTime(t);
+        selectedActorId={selectedActorId}
+        selectedBlockId={selectedBlock?.id}
+        onSelectClip={(clip, scene) => {
+          if (clip.kind === 'scene') {
+            setSelectedSceneClipId(clip.id);
+            const t = currentTimeRef.current;
+            // The stage shows the scene that is being edited
+            if (scene && (t < scene.startTime || t >= scene.startTime + scene.duration)) {
+              stopAllAudio();
+              setIsPlaying(false);
+              setCurrentTime(scene.startTime);
+            }
+            return;
+          }
+          setSelectedActorId(clip.actorId);
+          setSelectedBlockId(clip.id);
+          setInspectorTab('character');
         }}
-        onAddSceneClipBtn={() =>
-          handleAddOrDropSceneOnTimeline(activeSceneMeta?.id || project.sceneId, null)
-        }
-        onUpdateSceneClipTiming={handleUpdateSceneClipTiming}
-        onRemoveSceneClip={handleRemoveSceneClip}
-        onDropAssetOnTimeline={handleDropAsset}
         onSeek={(t) => {
           stopAllAudio();
           setIsPlaying(false);
-          currentTimeRef.current = t;
           setCurrentTime(t);
         }}
-        selectedActorId={selectedActorId}
-        selectedBlockId={selectedBlock?.id}
-        onSelectActorBlock={(actorId, blkId) => {
-          setSelectedActorId(actorId);
-          setSelectedBlockId(blkId);
-          setInspectorTab('character');
-        }}
+        onTogglePlay={handleTogglePlay}
+        onEdit={handleTimelineEdit}
+        onUndo={() => handleUndoRedo(history.undo)}
+        onRedo={() => handleUndoRedo(history.redo)}
+        canUndo={history.canUndo}
+        canRedo={history.canRedo}
+        onNotify={(msg) => showToast(msg)}
+        onAddSceneClipBtn={() => handleAddOrDropSceneOnTimeline(activeSceneMeta?.id || project.sceneId, null)}
         onAddBlock={handleAddBlockToActor}
-        onUpdateBlockTiming={updateBlockField}
-        onChangeDuration={(dur) =>
-          setProject((p) => ({ ...p, duration: Math.min(MAX_VIDEO_DURATION, dur) }))
-        }
+        onToggleTrack={handleToggleTrack}
+        onDropAssetOnTimeline={handleDropAsset}
       />
 
       {/* MOBILE & TABLET BOTTOM STUDIO NAVIGATION */}

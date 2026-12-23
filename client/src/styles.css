@@ -64,7 +64,7 @@ textarea {
 /* Main Shell */
 .studio-shell {
   display: grid;
-  grid-template-rows: 54px 1fr 205px;
+  grid-template-rows: 54px 1fr clamp(215px, 33vh, 340px);
   height: 100vh;
   height: 100dvh;
   width: 100vw;
@@ -1325,12 +1325,13 @@ textarea {
   min-height: 0;
 }
 .timeline-topbar {
-  height: 34px;
+  min-height: 40px;
   padding: 0 12px;
   border-bottom: 1px solid var(--border);
   display: flex;
   align-items: center;
   justify-content: space-between;
+  gap: 12px;
   font-size: 12px;
 }
 .timeline-title {
@@ -3450,4 +3451,464 @@ body.asset-dragging .timeline-panel {
   font-size: 12px;
   font-weight: 700;
   cursor: pointer;
+}
+
+/* Timeline editor */
+.timeline-panel {
+  position: relative;
+}
+
+.tl-tools {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  min-width: 0;
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+
+.tl-tools::-webkit-scrollbar {
+  display: none;
+}
+
+.tl-tool {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  flex-shrink: 0;
+  height: 30px;
+  padding: 0 8px;
+  border: 0;
+  border-radius: 6px;
+  background: none;
+  color: #cbd5e1;
+  font-size: 11.5px;
+  font-weight: 600;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.tl-tool:hover:not(:disabled) {
+  background: rgba(148, 163, 184, 0.16);
+  color: #fff;
+}
+
+.tl-tool.active {
+  color: #22d3ee;
+  background: rgba(34, 211, 238, 0.13);
+}
+
+.tl-tool:disabled {
+  opacity: 0.35;
+  cursor: default;
+}
+
+.tl-sep {
+  flex-shrink: 0;
+  width: 1px;
+  height: 18px;
+  margin: 0 4px;
+  background: var(--border);
+}
+
+.tl-readout {
+  padding: 3px 9px;
+  border-radius: 5px;
+  background: #22d3ee;
+  color: #05202a;
+  font-size: 11.5px;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.timeline-right-ctrls {
+  flex-shrink: 0;
+}
+
+.timeline-zoom-ctrl input[type='range'] {
+  width: 96px;
+  accent-color: var(--accent);
+}
+
+.tl-zoom-btn {
+  display: inline-flex;
+  padding: 5px;
+  border: 0;
+  background: none;
+  color: #cbd5e1;
+  cursor: pointer;
+}
+
+.tl-help {
+  position: absolute;
+  z-index: 60;
+  left: 12px;
+  bottom: calc(100% - 38px);
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 7px 22px;
+  max-width: calc(100% - 24px);
+  padding: 14px 16px;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  background: #111a2e;
+  box-shadow: 0 14px 40px rgba(0, 0, 0, 0.5);
+  font-size: 12px;
+}
+
+.tl-help kbd {
+  display: inline-block;
+  margin-right: 6px;
+  padding: 1px 6px;
+  border: 1px solid #3b4a68;
+  border-radius: 4px;
+  background: #1c2740;
+  font-family: inherit;
+  font-size: 11px;
+}
+
+.tl-help p {
+  grid-column: 1 / -1;
+  margin: 4px 0 0;
+  color: var(--text-muted);
+}
+
+.timeline-grid {
+  grid-template-columns: 232px 1fr;
+  min-height: 0;
+  overflow: hidden;
+}
+
+/* Names and tracks scroll up and down together, the ruler stays */
+.timeline-labels-col,
+.timeline-tracks-scroll {
+  min-height: 0;
+  overflow-y: auto;
+}
+
+.timeline-labels-col {
+  padding-bottom: 18px;
+  scrollbar-width: none;
+}
+
+.timeline-labels-col::-webkit-scrollbar {
+  display: none;
+}
+
+.timeline-tracks-col {
+  background: none;
+  user-select: none;
+  -webkit-user-select: none;
+}
+
+.timeline-ruler,
+.timeline-ruler-corner {
+  position: sticky;
+  top: 0;
+  z-index: 22;
+}
+
+.timeline-ruler-corner {
+  background: var(--bg-panel);
+}
+
+.timeline-actor-label,
+.timeline-track-row {
+  height: 46px;
+}
+
+.scene-track-row,
+.timeline-actor-label.scene-track-label {
+  height: 56px;
+}
+
+.track-toggles {
+  display: flex;
+  align-items: center;
+}
+
+.track-toggles button {
+  display: inline-flex;
+  padding: 5px 4px;
+  border: 0;
+  background: none;
+  color: #7c8aa5;
+  cursor: pointer;
+}
+
+.track-toggles button:hover {
+  color: #fff;
+}
+
+.track-toggles button.on {
+  color: #fbbf24;
+}
+
+.timeline-block {
+  top: 4px;
+  height: 38px;
+  padding: 0 9px;
+  flex-direction: column;
+  align-items: stretch;
+  justify-content: center;
+  border: 1px solid rgba(255, 255, 255, 0.2);
+  box-shadow: none;
+  /* One finger scrolls the timeline; a long press picks the clip up */
+  touch-action: pan-x pan-y;
+  -webkit-touch-callout: none;
+}
+
+.timeline-block.selected {
+  border-color: #fff;
+  box-shadow: 0 0 0 1.5px #fff;
+}
+
+.timeline-block.locked {
+  opacity: 0.55;
+  cursor: not-allowed;
+}
+
+.timeline-block.muted .voice-wave {
+  opacity: 0.25;
+}
+
+.track-hidden .timeline-block {
+  opacity: 0.4;
+}
+
+.scene-clip-block {
+  height: 48px;
+  padding: 0;
+  justify-content: flex-end;
+  background-repeat: repeat-x;
+  background-size: auto 100%;
+}
+
+.scene-clip-block.floating {
+  z-index: 24;
+  opacity: 0.85;
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.6), 0 0 0 1.5px #fff;
+  pointer-events: none;
+}
+
+.scene-clip-name {
+  overflow: hidden;
+  padding: 1px 9px 2px;
+  background: rgba(5, 10, 22, 0.72);
+  font-size: 10.5px;
+  font-weight: 700;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.scene-clip-name span {
+  margin-left: 4px;
+  font-weight: 500;
+  opacity: 0.8;
+}
+
+.voice-wave {
+  display: block;
+  flex-shrink: 0;
+  width: 100%;
+  height: 14px;
+}
+
+.voice-wave path {
+  stroke: rgba(255, 255, 255, 0.82);
+  stroke-width: 1.6;
+  fill: none;
+}
+
+.block-handle {
+  position: absolute;
+  z-index: 2;
+  top: 0;
+  bottom: 0;
+  width: 9px;
+  background: #fff;
+  opacity: 0;
+  cursor: ew-resize;
+  touch-action: none;
+}
+
+.block-handle::after {
+  content: '';
+  position: absolute;
+  inset: 32% 3.5px;
+  border-radius: 1px;
+  background: #334155;
+}
+
+.block-handle.left {
+  left: 0;
+}
+
+.block-handle.right {
+  right: 0;
+}
+
+.timeline-block:hover .block-handle {
+  opacity: 0.55;
+}
+
+.timeline-block.selected .block-handle {
+  opacity: 1;
+}
+
+.timeline-block.locked .block-handle {
+  display: none;
+}
+
+.playhead-cap {
+  position: sticky;
+  z-index: 26;
+  top: 4px;
+  width: 14px;
+  height: 18px;
+  border-radius: 3px 3px 7px 7px;
+  transform: translateX(-6px);
+  pointer-events: auto;
+  cursor: ew-resize;
+  touch-action: none;
+}
+
+.tl-after-end {
+  position: absolute;
+  z-index: 12;
+  top: 26px;
+  right: 0;
+  bottom: 0;
+  border-left: 1px dashed #64748b;
+  background: rgba(4, 8, 18, 0.45);
+  pointer-events: none;
+}
+
+.tl-snap-line {
+  position: absolute;
+  z-index: 23;
+  top: 0;
+  bottom: 0;
+  width: 1.5px;
+  background: #facc15;
+  pointer-events: none;
+}
+
+.tl-select-box {
+  position: absolute;
+  z-index: 27;
+  border: 1px solid #22d3ee;
+  background: rgba(34, 211, 238, 0.14);
+  pointer-events: none;
+}
+
+body.timeline-dragging,
+body.timeline-dragging * {
+  cursor: grabbing !important;
+  user-select: none;
+}
+
+@media (max-width: 1500px) and (min-width: 1025px) {
+  .tl-tool span {
+    display: none;
+  }
+}
+
+@media (max-width: 1024px) {
+  .timeline-topbar {
+    flex-wrap: wrap;
+    gap: 4px;
+    padding: 4px 8px;
+  }
+
+  .tl-tools {
+    width: 100%;
+  }
+
+  .tl-tool {
+    flex-direction: column;
+    justify-content: center;
+    gap: 2px;
+    min-width: 50px;
+    height: 44px;
+    padding: 0 6px;
+    font-size: 10px;
+  }
+
+  .timeline-right-ctrls {
+    width: 100%;
+    justify-content: space-between;
+  }
+
+  .tl-help {
+    top: 54px;
+    bottom: auto;
+    grid-template-columns: 1fr;
+  }
+
+  .timeline-grid {
+    grid-template-columns: 132px 1fr;
+  }
+
+  .timeline-actor-label {
+    flex-wrap: wrap;
+    align-content: center;
+    gap: 0 5px;
+    padding: 0 6px;
+  }
+
+  .track-toggles {
+    width: 100%;
+    justify-content: space-between;
+  }
+
+  .track-toggles button {
+    padding: 3px 5px;
+  }
+
+  .block-handle {
+    width: 16px;
+  }
+
+  .block-handle::after {
+    inset: 30% 7px;
+  }
+
+  .timeline-block:not(.selected) .block-handle {
+    display: none;
+  }
+}
+
+.timeline-tracks-scroll {
+  scrollbar-width: thin;
+  scrollbar-color: #334155 transparent;
+}
+
+/* On short clips the handles leave room to grab the clip itself */
+.block-handle {
+  max-width: 28%;
+}
+
+@media (max-width: 1024px) {
+  .timeline-right-ctrls {
+    min-width: 0;
+    flex-shrink: 1;
+  }
+
+  .timeline-zoom-ctrl input[type='range'] {
+    width: 80px;
+  }
+
+  .timeline-duration-ctrl select {
+    max-width: 112px;
+    font-size: 13px;
+  }
+}
+
+@media (max-width: 640px) {
+  .timeline-duration-ctrl .dur-lbl,
+  .tl-readout + .timeline-zoom-ctrl {
+    display: none;
+  }
 }

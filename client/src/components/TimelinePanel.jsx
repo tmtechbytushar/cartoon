@@ -1,14 +1,34 @@
-import React, { memo, useEffect, useRef, useState } from 'react';
+import React, { memo, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import {
-  Plus,
-  Mic,
-  Volume2,
-  MessageSquare,
-  Clock,
-  ZoomIn,
+  ArrowLeftToLine,
+  ArrowRightToLine,
+  ClipboardPaste,
+  Copy,
+  CopyPlus,
+  Eye,
+  EyeOff,
   Image as ImageIcon,
-  X,
+  Keyboard,
+  Link2,
+  Lock,
+  LockOpen,
+  Magnet,
+  MessageSquare,
+  Mic,
+  Plus,
+  Redo2,
+  Scissors,
+  Trash2,
+  Undo2,
+  Volume2,
+  VolumeX,
+  ZoomIn,
+  ZoomOut,
 } from 'lucide-react';
+import { TimelinePlayhead } from './PlayheadViews';
+import { VoiceWave, useSceneThumb } from './TimelineClips';
+import { playhead } from '../engine/playhead';
+import * as edit from '../engine/timelineEdit';
 
 const ACTION_COLORS = {
   idle: '#475569',
@@ -36,8 +56,6 @@ const ACTION_COLORS = {
   sneak: '#6d28d9',
 };
 
-import { TimelinePlayhead } from './PlayheadViews';
-
 const DURATION_PRESETS = [
   { sec: 10, label: '10s' },
   { sec: 15, label: '15s' },
@@ -50,6 +68,35 @@ const DURATION_PRESETS = [
   { sec: 180, label: '3 Min (180s)' },
 ];
 
+const SHORTCUTS = [
+  ['Space', 'চালু / থামান'],
+  ['S বা Ctrl+B', 'প্লেহেডে কাটুন'],
+  ['Q / W', 'বাম / ডান অংশ ছাঁটুন'],
+  ['Delete', 'মুছুন'],
+  ['Ctrl+Z / Ctrl+Y', 'আনডু / রিডু'],
+  ['Ctrl+C / X / V', 'কপি / কাট / পেস্ট'],
+  ['Ctrl+D', 'ডুপ্লিকেট'],
+  ['Ctrl+A', 'সব বাছুন'],
+  ['← / →', 'এক ফ্রেম (Shift: ১ সেকেন্ড)'],
+  ['Home / End', 'শুরু / শেষ'],
+  ['Shift+ক্লিক', 'একাধিক ক্লিপ বাছুন'],
+  ['Ctrl+স্ক্রল', 'জুম'],
+];
+
+const VEHICLE_SHORT_ICONS = {
+  micro: '🚐',
+  bus: '🚌',
+  truck: '🚚',
+  train: '🚆',
+  cng: '🛺',
+  'road-mix': '🚌🛺',
+};
+
+const FRAME = 1 / 25;
+const TICK_STEPS = [0.2, 0.5, 1, 2, 5, 10, 15, 30, 60];
+const MAX_PX_PER_SEC = 160;
+const NO_KEYS = [];
+
 export function formatTimeMMSS(seconds) {
   const s = Math.max(0, Number(seconds) || 0);
   const mins = Math.floor(s / 60);
@@ -61,302 +108,729 @@ export function formatTimeMMSS(seconds) {
 }
 
 function formatTickLabel(sec) {
-  if (sec < 60) return `${sec}s`;
+  if (sec < 60) return `${Number(sec.toFixed(1))}s`;
   const m = Math.floor(sec / 60);
   const r = sec % 60;
-  return `${m}:${r < 10 ? '0' : ''}${r}`;
+  return `${m}:${r < 10 ? '0' : ''}${Number(r.toFixed(1))}`;
 }
 
-const VEHICLE_SHORT_ICONS = {
-  micro: '🚐',
-  bus: '🚌',
-  truck: '🚚',
-  train: '🚆',
-  cng: '🛺',
-  'road-mix': '🚌🛺',
-};
+function readFlag(name) {
+  return localStorage.getItem(name) !== 'off';
+}
+
+const SceneClip = memo(function SceneClip({ clip, scene, timeOfDay, left, width, selected, floating, first, onStart }) {
+  const thumb = useSceneThumb(scene, timeOfDay);
+  const accent = scene?.accentColor || '#0284c7';
+  const vehicle = VEHICLE_SHORT_ICONS[clip.sceneSettings?.vehicleType];
+  const badge = timeOfDay === 'night' ? '🌙' : timeOfDay === 'sunset' ? '🌅' : '☀️';
+  const key = edit.sceneKey(clip.id);
+  return (
+    <div
+      className={`timeline-block scene-clip-block ${selected ? 'selected' : ''} ${floating ? 'floating' : ''}`}
+      data-clip={floating ? undefined : key}
+      style={{
+        left: `${left}%`,
+        width: `${width}%`,
+        backgroundColor: accent,
+        backgroundImage: thumb ? `url(${thumb})` : undefined,
+      }}
+      onPointerDown={(e) => onStart(e, key, 'move')}
+    >
+      {!first && <div className="block-handle left" onPointerDown={(e) => onStart(e, key, 'start')} />}
+      <div className="scene-clip-name">
+        {badge} {scene?.nameBn || scene?.name || clip.sceneId} {vehicle}
+        <span>{formatTimeMMSS(clip.duration)}</span>
+      </div>
+      <div className="block-handle right" onPointerDown={(e) => onStart(e, key, 'end')} />
+    </div>
+  );
+});
+
+const ActionBlock = memo(function ActionBlock({ block, actorId, left, width, px, selected, locked, muted, onStart }) {
+  const key = edit.blockKey(actorId, block.id);
+  const isTTS = block.voiceClip?.mode === 'browser-tts';
+  return (
+    <div
+      className={`timeline-block ${selected ? 'selected' : ''} ${locked ? 'locked' : ''} ${muted ? 'muted' : ''}`}
+      data-clip={key}
+      style={{ left: `${left}%`, width: `${width}%`, backgroundColor: ACTION_COLORS[block.action] || '#475569' }}
+      title={block.dialogue || undefined}
+      onPointerDown={(e) => onStart(e, key, 'move')}
+    >
+      <div className="block-handle left" onPointerDown={(e) => onStart(e, key, 'start')} />
+      <div className="block-content">
+        <span className="block-action-tag">{String(block.action || '').toUpperCase()}</span>
+        {block.voiceClip && (
+          <span className="block-badge voice">{isTTS ? <Volume2 size={11} /> : <Mic size={11} />}</span>
+        )}
+        {!block.voiceClip && block.dialogue && (
+          <span className="block-badge text">
+            <MessageSquare size={11} />
+          </span>
+        )}
+        {block.dialogue && <span className="block-dialogue-snip">{block.dialogue}</span>}
+      </div>
+      {block.voiceClip && <VoiceWave clip={block.voiceClip} duration={block.duration} width={px} />}
+      <div className="block-handle right" onPointerDown={(e) => onStart(e, key, 'end')} />
+    </div>
+  );
+});
+
+function ToolButton({ icon: Icon, label, hint, active, ...rest }) {
+  return (
+    <button
+      type="button"
+      className={`tl-tool ${active ? 'active' : ''}`}
+      title={hint || label}
+      aria-label={label}
+      aria-pressed={active}
+      // Keeps the focus where it was, so Space goes on playing and pausing
+      onMouseDown={(e) => e.preventDefault()}
+      {...rest}
+    >
+      <Icon size={16} />
+      <span>{label}</span>
+    </button>
+  );
+}
 
 const TimelinePanel = memo(function TimelinePanel({
   project,
+  loadCount,
   sceneMap = {},
   isPlaying = false,
+  disabled = false,
   onSeek,
+  onTogglePlay,
+  onEdit,
+  onUndo,
+  onRedo,
+  canUndo,
+  canRedo,
+  onNotify,
   selectedSceneClipId,
-  onSelectSceneClip,
-  onAddSceneClipBtn,
-  onUpdateSceneClipTiming,
-  onRemoveSceneClip,
-  onDropAssetOnTimeline,
   selectedActorId,
   selectedBlockId,
-  onSelectActorBlock,
+  onSelectClip,
+  onAddSceneClipBtn,
   onAddBlock,
-  onUpdateBlockTiming,
-  onChangeDuration,
+  onToggleTrack,
+  onDropAssetOnTimeline,
   className = '',
 }) {
-  const trackScrollRef = useRef(null);
-  const trackInnerRef = useRef(null);
-  const [zoomLevel, setZoomLevel] = useState(1); // 1 = Fit width, 2 = 2x, 4 = 4x, 8 = 8x
-  const [isDragOverTimeline, setIsDragOverTimeline] = useState(false);
-  const [dropPreviewTime, setDropPreviewTime] = useState(null);
-  const totalDuration = Math.min(180, Math.max(5, Number(project?.duration) || 12));
+  const scrollRef = useRef(null);
+  const innerRef = useRef(null);
+  const labelsRef = useRef(null);
+  const clipboardRef = useRef(null);
+  const anchorRef = useRef(null);
+  const [viewW, setViewW] = useState(900);
+  const [zoom, setZoom] = useState(1); // 1 = the whole video fits
+  const [selection, setSelection] = useState(NO_KEYS);
+  const [snap, setSnap] = useState(() => readFlag('toongram_tl_snap'));
+  const [link, setLink] = useState(() => readFlag('toongram_tl_link'));
+  const [drag, setDrag] = useState(null); // { project, span, guide, label, floating }
+  const [box, setBox] = useState(null);
+  const [dropTime, setDropTime] = useState(null);
+  const [helpOpen, setHelpOpen] = useState(false);
 
-  // Auto-adjust default zoom to 2x on small mobile screens for 60s+ stories so blocks are easy to read & tap!
+  const shown = drag?.project || project;
+  const total = edit.projectDuration(shown);
+  // Some room after the end, to drag clips to; it must not change while a clip is dragged
+  const span = drag?.span || total + Math.max(2, total * 0.08);
+  const pxPerSec = (viewW * zoom) / span;
+  const maxZoom = Math.max(1, (span * MAX_PX_PER_SEC) / viewW);
+  const scenes = useMemo(() => edit.getScenes(shown), [shown]);
+  const actors = shown?.actors || [];
+
+  // Clips that are gone (undo, another project) drop out of the selection
+  const alive = useMemo(() => {
+    const keys = new Set(edit.getScenes(project).map((c) => edit.sceneKey(c.id)));
+    (project?.actors || []).forEach((a) => (a.blocks || []).forEach((b) => keys.add(edit.blockKey(a.instanceId, b.id))));
+    return keys;
+  }, [project]);
+  const selected = useMemo(() => selection.filter((k) => alive.has(k)), [selection, alive]);
+
+  // The handlers below run from window events, so they read the newest values here
+  const now = useRef({});
+  now.current = { project, selected, snap, link, zoom, span, pxPerSec, maxZoom, disabled, selectedActorId, isPlaying };
+
+  useLayoutEffect(() => {
+    const el = scrollRef.current;
+    if (!el) return undefined;
+    const measure = () => el.clientWidth > 0 && setViewW(el.clientWidth);
+    measure();
+    const ro = new ResizeObserver(measure);
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, []);
+
+  // A newly opened project starts at a size where its clips can be read and touched
   useEffect(() => {
-    if (typeof window !== 'undefined' && window.innerWidth <= 640 && totalDuration >= 45) {
-      setZoomLevel(2);
-    } else if (totalDuration <= 20) {
-      setZoomLevel(1);
+    setSelection(NO_KEYS);
+    setZoom(Math.max(1, (14 * span) / viewW));
+    if (scrollRef.current) scrollRef.current.scrollLeft = 0;
+  }, [loadCount, viewW > 700]);
+
+  // A block picked elsewhere in the studio is the selected clip here too
+  const knownBlock = useRef(selectedBlockId);
+  useEffect(() => {
+    if (knownBlock.current === selectedBlockId) return;
+    knownBlock.current = selectedBlockId;
+    if (selectedActorId && selectedBlockId) {
+      const key = edit.blockKey(selectedActorId, selectedBlockId);
+      setSelection((prev) => (prev.includes(key) ? prev : [key]));
     }
-  }, [project?.title, totalDuration]);
+  }, [selectedActorId, selectedBlockId]);
 
-  const sceneClips =
-    Array.isArray(project?.sceneClips) && project.sceneClips.length > 0
-      ? project.sceneClips
-      : [
-          {
-            id: 'sc-clip-default',
-            sceneId: project?.sceneId || 'village',
-            startTime: 0,
-            duration: totalDuration,
-          },
-        ];
-
-  // Ensure custom project durations appear in select dropdown
-  const hasPreset = DURATION_PRESETS.some((p) => p.sec === totalDuration);
-
-  const clientXToTime = (clientX) => {
-    const el = trackInnerRef.current;
-    if (!el) return 0;
-    const rect = el.getBoundingClientRect();
-    const ratio = Math.min(1, Math.max(0, (clientX - rect.left) / Math.max(1, rect.width)));
-    return Number((ratio * totalDuration).toFixed(2));
+  const select = (keys) => {
+    setSelection(keys);
+    const last = keys[keys.length - 1];
+    if (!last) return;
+    const ref = edit.parseKey(last);
+    if (ref.kind === 'block') knownBlock.current = ref.id;
+    const clip = ref.kind === 'scene' ? edit.getScenes(now.current.project).find((c) => c.id === ref.id) : null;
+    onSelectClip(ref, clip);
   };
 
-  const handleRulerPointerDown = (e) => {
-    if (e.button !== undefined && e.button !== 0) return;
-    e.preventDefault();
-    const target = e.currentTarget;
-    const pointerId = e.pointerId;
-    try {
-      target.setPointerCapture?.(pointerId);
-    } catch {}
+  const timeAt = (clientX) => {
+    const rect = innerRef.current.getBoundingClientRect();
+    return ((clientX - rect.left) / Math.max(1, rect.width)) * now.current.span;
+  };
+  const seek = (t) => onSeek(Math.min(edit.projectDuration(now.current.project), Math.max(0, Number(t.toFixed(2)))));
 
-    onSeek(clientXToTime(e.clientX));
-    const onMove = (ev) => {
-      if (ev.pointerId !== pointerId) return;
-      onSeek(clientXToTime(ev.clientX));
-    };
-    const onUp = (ev) => {
-      if (ev.pointerId !== pointerId) return;
-      try {
-        target.releasePointerCapture?.(pointerId);
-      } catch {}
-      window.removeEventListener('pointermove', onMove);
-      window.removeEventListener('pointerup', onUp);
-      window.removeEventListener('pointercancel', onUp);
-    };
-    window.addEventListener('pointermove', onMove);
-    window.addEventListener('pointerup', onUp);
-    window.addEventListener('pointercancel', onUp);
+  // ------------------------------------------------------------ editing
+
+  const apply = (result) => {
+    if (!result) return false;
+    const next = result.project || result;
+    onEdit(next);
+    if (result.keys) {
+      setSelection(result.keys);
+      const block = result.keys.map(edit.parseKey).find((k) => k.kind === 'block');
+      if (block) {
+        knownBlock.current = block.id;
+        onSelectClip(block, null);
+      }
+    }
+    return true;
   };
 
-  // Drag & Resize Scene Clip Blocks on the Multi-Scene Track
-  const handleSceneClipPointerDown = (e, clip, mode) => {
-    if (e.button !== undefined && e.button !== 0) return;
-    e.stopPropagation();
-    e.preventDefault();
-    if (onSelectSceneClip) onSelectSceneClip(clip.id, clip.startTime);
+  const need = (keys) => {
+    if (keys.length > 0) return true;
+    onNotify('আগে টাইমলাইনে একটি ক্লিপ বাছুন');
+    return false;
+  };
 
-    if (!onUpdateSceneClipTiming) return;
-    const el = trackInnerRef.current;
-    if (!el) return;
-    const target = e.currentTarget;
-    const pointerId = e.pointerId;
-    try {
-      target.setPointerCapture?.(pointerId);
-    } catch {}
+  const actions = {
+    split() {
+      const s = now.current;
+      if (!apply(edit.splitAt(s.project, s.selected, playhead.get()))) {
+        onNotify('প্লেহেড (লাল দাগ) ক্লিপের মাঝখানে আনুন, তারপর কাটুন');
+      }
+    },
+    trim(edge) {
+      const s = now.current;
+      if (!need(s.selected)) return;
+      const t = playhead.get();
+      let next = s.project;
+      for (const key of s.selected) {
+        const ref = edit.parseKey(key);
+        const clip =
+          ref.kind === 'scene'
+            ? edit.getScenes(next).find((c) => c.id === ref.id)
+            : next.actors.find((a) => a.instanceId === ref.actorId)?.blocks.find((b) => b.id === ref.id);
+        if (!clip || t <= clip.startTime || t >= clip.startTime + clip.duration) continue;
+        if (ref.kind === 'block') next = edit.trimBlock(next, ref.actorId, ref.id, edge, t) || next;
+        else if (edge === 'start') next = edit.trimSceneStart(next, ref.id, t) || next;
+        else next = edit.trimSceneEnd(next, ref.id, t, { link: s.link }) || next;
+      }
+      if (next === s.project) onNotify('প্লেহেড (লাল দাগ) বাছাই করা ক্লিপের ভেতরে আনুন');
+      else apply(next);
+    },
+    remove() {
+      const s = now.current;
+      if (!need(s.selected)) return;
+      if (apply(edit.removeClips(s.project, s.selected, { link: s.link }))) setSelection(NO_KEYS);
+      else onNotify('এটা মোছা যাচ্ছে না: ট্র্যাক লক করা, অথবা এটাই শেষ দৃশ্য');
+    },
+    copy() {
+      const s = now.current;
+      if (!need(s.selected)) return false;
+      clipboardRef.current = edit.copyClips(s.project, s.selected);
+      onNotify('কপি হয়েছে');
+      return true;
+    },
+    paste() {
+      const s = now.current;
+      if (!clipboardRef.current) return onNotify('আগে একটি ক্লিপ কপি করুন');
+      const done = apply(
+        edit.pasteClips(s.project, clipboardRef.current, playhead.get(), { link: s.link, actorId: s.selectedActorId })
+      );
+      if (!done) onNotify('এখানে পেস্ট করা যাচ্ছে না (ভিডিও সর্বোচ্চ ৩ মিনিট)');
+      return undefined;
+    },
+    duplicate() {
+      const s = now.current;
+      if (!need(s.selected)) return;
+      if (!apply(edit.duplicateClips(s.project, s.selected, { link: s.link }))) {
+        onNotify('জায়গা নেই: ভিডিও সর্বোচ্চ ৩ মিনিট, অথবা ট্র্যাক লক করা');
+      }
+    },
+  };
 
+  const toggle = (name, value, set) => {
+    localStorage.setItem(name, value ? 'on' : 'off');
+    set(value);
+  };
+
+  // ------------------------------------------------------------ zoom
+
+  const zoomTo = (value, clientX = null) => {
+    const s = now.current;
+    const el = scrollRef.current;
+    const next = Math.min(s.maxZoom, Math.max(1, value));
     const rect = el.getBoundingClientRect();
-    const startClientX = e.clientX;
-    const origStart = Number(clip.startTime) || 0;
-    const origDur = Number(clip.duration) || 5;
+    // Zoom around the pointer, or around the playhead while it is in view
+    let x = clientX === null ? null : clientX - rect.left;
+    let time = x === null ? playhead.get() : timeAt(clientX);
+    if (x === null) {
+      x = time * s.pxPerSec - el.scrollLeft;
+      if (x < 0 || x > rect.width) {
+        x = rect.width / 2;
+        time = timeAt(rect.left + x);
+      }
+    }
+    anchorRef.current = { time, x };
+    setZoom(next);
+  };
 
-    const onMove = (ev) => {
-      if (ev.pointerId !== pointerId) return;
-      const dx = ev.clientX - startClientX;
-      const dt = (dx / Math.max(1, rect.width)) * totalDuration;
-      if (mode === 'move') {
-        const nextStart = Math.max(
-          0,
-          Math.min(179, Number((origStart + dt).toFixed(2)))
-        );
-        onUpdateSceneClipTiming(clip.id, { startTime: nextStart });
-      } else if (mode === 'resize') {
-        const nextDur = Math.max(
-          1.0,
-          Math.min(180 - origStart, Number((origDur + dt).toFixed(2)))
-        );
-        onUpdateSceneClipTiming(clip.id, { duration: nextDur });
+  useLayoutEffect(() => {
+    const a = anchorRef.current;
+    if (!a) return;
+    anchorRef.current = null;
+    scrollRef.current.scrollLeft = a.time * pxPerSec - a.x;
+  }, [zoom, pxPerSec]);
+
+  const zoomRef = useRef(zoomTo);
+  zoomRef.current = zoomTo;
+  useEffect(() => {
+    const el = scrollRef.current;
+    const onWheel = (e) => {
+      if (e.ctrlKey || e.metaKey) {
+        e.preventDefault();
+        zoomRef.current(now.current.zoom * Math.exp(-e.deltaY * 0.0022), e.clientX);
+      } else if (e.shiftKey || e.altKey) {
+        e.preventDefault();
+        el.scrollLeft += e.deltaY || e.deltaX;
       }
     };
-
-    const onUp = (ev) => {
-      if (ev.pointerId !== pointerId) return;
-      try {
-        target.releasePointerCapture?.(pointerId);
-      } catch {}
-      window.removeEventListener('pointermove', onMove);
-      window.removeEventListener('pointerup', onUp);
-      window.removeEventListener('pointercancel', onUp);
+    let pinch = null;
+    const spread = (t) => Math.hypot(t[0].clientX - t[1].clientX, t[0].clientY - t[1].clientY);
+    const onTouchStart = (e) => {
+      pinch = e.touches.length === 2 ? { gap: spread(e.touches), zoom: now.current.zoom } : null;
     };
+    const onTouchMove = (e) => {
+      if (!pinch || e.touches.length !== 2) return;
+      e.preventDefault();
+      const mid = (e.touches[0].clientX + e.touches[1].clientX) / 2;
+      zoomRef.current((pinch.zoom * spread(e.touches)) / Math.max(20, pinch.gap), mid);
+    };
+    el.addEventListener('wheel', onWheel, { passive: false });
+    el.addEventListener('touchstart', onTouchStart, { passive: true });
+    el.addEventListener('touchmove', onTouchMove, { passive: false });
+    return () => {
+      el.removeEventListener('wheel', onWheel);
+      el.removeEventListener('touchstart', onTouchStart);
+      el.removeEventListener('touchmove', onTouchMove);
+    };
+  }, []);
 
-    window.addEventListener('pointermove', onMove);
-    window.addEventListener('pointerup', onUp);
-    window.addEventListener('pointercancel', onUp);
+  // ------------------------------------------------------------ dragging clips
+
+  const planDrag = (key, mode) => {
+    const s = now.current;
+    const base = s.project;
+    const ref = edit.parseKey(key);
+    const scene = ref.kind === 'scene' ? edit.getScenes(base).find((c) => c.id === ref.id) : null;
+    const actor = scene ? null : base.actors.find((a) => a.instanceId === ref.actorId);
+    const clip = scene || actor?.blocks.find((b) => b.id === ref.id);
+    if (!clip) return null;
+    if (actor?.locked) {
+      onNotify('এই ট্র্যাক লক করা। বাম পাশের তালা চিহ্নে চাপুন।');
+      return null;
+    }
+    const end = clip.startTime + clip.duration;
+    const group = s.selected.includes(key) ? s.selected.filter((k) => k.startsWith('b:')) : [key];
+    const times = edit.snapTimes(base, mode === 'move' && !scene ? group : [key], playhead.get());
+    const stick = (edges) => (s.snap ? edit.snapShift(edges, times, 9 / s.pxPerSec) : { shift: 0, at: null });
+    const range = (from, to) => `${formatTimeMMSS(from)} – ${formatTimeMMSS(to)}`;
+
+    if (scene && mode === 'move') {
+      return (dt) => {
+        const index = edit.sceneIndexAt(base, ref.id, clip.startTime + dt + clip.duration / 2);
+        return {
+          run: (p) => edit.reorderScene(p, ref.id, index, { link: s.link }),
+          floating: { ...clip, startTime: Math.max(0, clip.startTime + dt) },
+          guide: null,
+          label: `দৃশ্য ${index + 1} নম্বরে`,
+        };
+      };
+    }
+    if (mode === 'move') {
+      const edges = group.flatMap((k) => {
+        const r = edit.parseKey(k);
+        const b = base.actors.find((a) => a.instanceId === r.actorId)?.blocks.find((x) => x.id === r.id);
+        return b ? [b.startTime, b.startTime + b.duration] : [];
+      });
+      return (dt, clientY) => {
+        const { shift, at } = stick(edges.map((e) => e + dt));
+        const move = dt + shift;
+        let to = null;
+        if (group.length === 1) {
+          const rows = [...innerRef.current.querySelectorAll('[data-actor]')];
+          const row = rows.find((r) => {
+            const b = r.getBoundingClientRect();
+            return clientY >= b.top && clientY < b.bottom;
+          });
+          to = row?.dataset.actor || null;
+        }
+        const start = Math.max(0, clip.startTime + move);
+        return { run: (p) => edit.moveBlocks(p, group, move, to), guide: at, label: range(start, start + clip.duration) };
+      };
+    }
+    return (dt) => {
+      const edge = mode === 'start' ? clip.startTime : end;
+      const { shift, at } = stick([edge + dt]);
+      const t = edge + dt + shift;
+      let run;
+      if (!scene) run = (p) => edit.trimBlock(p, ref.actorId, ref.id, mode, t);
+      else if (mode === 'start') run = (p) => edit.trimSceneStart(p, ref.id, t);
+      else run = (p) => edit.trimSceneEnd(p, ref.id, t, { link: s.link });
+      return { run, guide: at, label: mode === 'start' ? range(t, end) : range(clip.startTime, t) };
+    };
   };
 
-  // HTML5 Drag & Drop of Scenes / Characters from Left Sidebar onto Timeline!
-  const handleTimelineDragOver = (e) => {
+  const startClip = (e, key, mode) => {
+    if (e.button || now.current.disabled) return;
+    e.stopPropagation();
+    const touch = e.pointerType !== 'mouse';
+    const many = e.shiftKey || e.ctrlKey || e.metaKey;
+    const { selected: sel } = now.current;
+    const wasSelected = sel.includes(key);
+    if (!touch) {
+      e.preventDefault();
+      document.activeElement?.blur?.();
+      if (many) select(wasSelected ? sel.filter((k) => k !== key) : [...sel, key]);
+      else if (!wasSelected) select([key]);
+    }
+
+    const id = e.pointerId;
+    const el = scrollRef.current;
+    const x0 = e.clientX;
+    const y0 = e.clientY;
+    const t0 = timeAt(x0);
+    let x = x0;
+    let y = y0;
+    let plan = null;
+    let last = null;
+    let frame = 0;
+    let timer = 0;
+
+    const update = () => {
+      const step = plan(timeAt(x) - t0, y);
+      const preview = step.run(now.current.project);
+      // Past a limit the last possible position stays
+      if (preview || !last) last = { ...step, preview };
+      setDrag({
+        project: last.preview || now.current.project,
+        span: now.current.span,
+        guide: last.guide,
+        label: last.label,
+        floating: step.floating || null,
+        key,
+      });
+    };
+    const tick = () => {
+      const r = el.getBoundingClientRect();
+      const over = x < r.left + 40 ? x - r.left - 40 : x > r.right - 40 ? x - r.right + 40 : 0;
+      const before = el.scrollLeft;
+      if (over) el.scrollLeft += Math.max(-14, Math.min(14, over * 0.3));
+      if (el.scrollLeft !== before) update();
+      frame = requestAnimationFrame(tick);
+    };
+    const begin = () => {
+      plan = planDrag(key, mode);
+      if (!plan) return finish();
+      if (touch) {
+        if (!now.current.selected.includes(key)) select([key]);
+        navigator.vibrate?.(15);
+      }
+      document.body.classList.add('timeline-dragging');
+      update();
+      frame = requestAnimationFrame(tick);
+      return undefined;
+    };
+    const onMove = (ev) => {
+      if (ev.pointerId !== id) return;
+      x = ev.clientX;
+      y = ev.clientY;
+      const far = Math.hypot(x - x0, y - y0);
+      if (plan) update();
+      else if (!touch || mode !== 'move') {
+        if (far > 3) begin();
+      } else if (far > 8) finish(); // the finger scrolls the timeline
+    };
+    const onUp = (ev) => {
+      if (ev.pointerId !== id) return;
+      if (plan && last?.preview) {
+        const next = last.run(now.current.project);
+        if (next) onEdit(next);
+      } else if (!plan) {
+        if (touch) select([key]);
+        else if (!many && wasSelected) select([key]);
+      }
+      finish();
+    };
+    const onCancel = (ev) => ev.pointerId === id && finish();
+    const onKey = (ev) => {
+      if (ev.key !== 'Escape' || !plan) return;
+      ev.stopPropagation();
+      finish();
+    };
+    const holdScroll = (ev) => plan && ev.preventDefault();
+    function finish() {
+      clearTimeout(timer);
+      cancelAnimationFrame(frame);
+      window.removeEventListener('pointermove', onMove);
+      window.removeEventListener('pointerup', onUp);
+      window.removeEventListener('pointercancel', onCancel);
+      window.removeEventListener('keydown', onKey, true);
+      window.removeEventListener('touchmove', holdScroll);
+      document.body.classList.remove('timeline-dragging');
+      setDrag(null);
+    }
+    window.addEventListener('pointermove', onMove);
+    window.addEventListener('pointerup', onUp);
+    window.addEventListener('pointercancel', onCancel);
+    window.addEventListener('keydown', onKey, true);
+    window.addEventListener('touchmove', holdScroll, { passive: false });
+    if (touch && mode === 'move') timer = setTimeout(begin, 260);
+  };
+  const startRef = useRef(startClip);
+  startRef.current = startClip;
+  const onStart = useMemo(() => (...args) => startRef.current(...args), []);
+
+  // ------------------------------------------------------------ ruler and empty space
+
+  const followPointer = (e, onMove, onUp) => {
+    const id = e.pointerId;
+    const move = (ev) => ev.pointerId === id && onMove(ev);
+    const stop = (ev) => {
+      if (ev.pointerId !== id) return;
+      window.removeEventListener('pointermove', move);
+      window.removeEventListener('pointerup', stop);
+      window.removeEventListener('pointercancel', stop);
+      onUp?.(ev);
+    };
+    window.addEventListener('pointermove', move);
+    window.addEventListener('pointerup', stop);
+    window.addEventListener('pointercancel', stop);
+  };
+
+  const startScrub = (e) => {
+    if (e.button) return;
+    e.preventDefault();
+    e.stopPropagation();
+    document.activeElement?.blur?.();
+    seek(timeAt(e.clientX));
+    followPointer(e, (ev) => seek(timeAt(ev.clientX)));
+  };
+
+  // Empty space: a click moves the playhead, a mouse drag selects everything it crosses
+  const startBox = (e) => {
+    if (e.button) return;
+    const { clientX: x0, clientY: y0, pointerType } = e;
+    let rect = null;
+    const onMove = (ev) => {
+      if (pointerType !== 'mouse') return;
+      if (!rect && Math.hypot(ev.clientX - x0, ev.clientY - y0) < 5) return;
+      rect = {
+        left: Math.min(x0, ev.clientX),
+        right: Math.max(x0, ev.clientX),
+        top: Math.min(y0, ev.clientY),
+        bottom: Math.max(y0, ev.clientY),
+      };
+      const inner = innerRef.current.getBoundingClientRect();
+      setBox({ left: rect.left - inner.left, top: rect.top - inner.top, width: rect.right - rect.left, height: rect.bottom - rect.top });
+    };
+    if (pointerType === 'mouse') {
+      e.preventDefault();
+      document.activeElement?.blur?.();
+    }
+    followPointer(e, onMove, (ev) => {
+      setBox(null);
+      if (ev.type === 'pointercancel') return;
+      if (!rect) {
+        if (Math.hypot(ev.clientX - x0, ev.clientY - y0) > 8) return;
+        setSelection(NO_KEYS);
+        seek(timeAt(ev.clientX));
+        return;
+      }
+      const hits = [...innerRef.current.querySelectorAll('[data-clip]')].filter((n) => {
+        const r = n.getBoundingClientRect();
+        return r.left < rect.right && r.right > rect.left && r.top < rect.bottom && r.bottom > rect.top;
+      });
+      setSelection(hits.map((n) => n.dataset.clip));
+    });
+  };
+
+  // ------------------------------------------------------------ keyboard
+
+  const keyRef = useRef(null);
+  keyRef.current = (e) => {
+    if (now.current.disabled || e.defaultPrevented || document.querySelector('.modal-backdrop')) return;
+    const t = e.target;
+    if (t.isContentEditable || /^(TEXTAREA|SELECT)$/.test(t.tagName)) return;
+    if (t.tagName === 'INPUT' && !/^(range|checkbox|button)$/.test(t.type)) return;
+    const onRange = t.tagName === 'INPUT' && t.type === 'range';
+    const ctrl = e.ctrlKey || e.metaKey;
+    // e.code, so the keys also work with a Bangla keyboard layout
+    const k = e.code;
+    let run = null;
+    if (ctrl && k === 'KeyZ') run = e.shiftKey ? onRedo : onUndo;
+    else if (ctrl && k === 'KeyY') run = onRedo;
+    else if (ctrl && k === 'KeyB') run = actions.split;
+    else if (ctrl && k === 'KeyD') run = actions.duplicate;
+    else if (ctrl && k === 'KeyA') run = () => setSelection([...alive]);
+    else if (ctrl && k === 'KeyV') run = actions.paste;
+    else if (ctrl && (k === 'KeyC' || k === 'KeyX')) {
+      // Marked text on the page is copied as usual
+      if (String(window.getSelection() || '')) return;
+      run = () => actions.copy() && k === 'KeyX' && actions.remove();
+    } else if (ctrl || e.altKey) return;
+    else if (k === 'Space') {
+      if (t.matches?.('button:focus-visible, a:focus-visible, summary, input[type="checkbox"]')) return;
+      run = onTogglePlay;
+    } else if (k === 'KeyS') run = actions.split;
+    else if (k === 'KeyQ') run = () => actions.trim('start');
+    else if (k === 'KeyW') run = () => actions.trim('end');
+    else if (k === 'Delete' || k === 'Backspace') run = actions.remove;
+    else if (k === 'Escape') run = () => (setSelection(NO_KEYS), setHelpOpen(false));
+    else if (onRange) return;
+    else if (k === 'ArrowLeft') run = () => seek(playhead.get() - (e.shiftKey ? 1 : FRAME));
+    else if (k === 'ArrowRight') run = () => seek(playhead.get() + (e.shiftKey ? 1 : FRAME));
+    else if (k === 'Home') run = () => seek(0);
+    else if (k === 'End') run = () => seek(Infinity);
+    if (!run) return;
+    e.preventDefault();
+    if (e.repeat && !k.startsWith('Arrow') && k !== 'KeyZ' && k !== 'KeyY') return;
+    run();
+  };
+  useEffect(() => {
+    const onKey = (e) => keyRef.current(e);
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, []);
+
+  // ------------------------------------------------------------ scenes and characters from the sidebar
+
+  const handleDragOver = (e) => {
     e.preventDefault();
     e.dataTransfer.dropEffect = 'copy';
-    if (!isDragOverTimeline) setIsDragOverTimeline(true);
-    setDropPreviewTime(clientXToTime(e.clientX));
+    setDropTime(Math.max(0, timeAt(e.clientX)));
   };
-
-  const handleTimelineDragLeave = (e) => {
-    if (!e.currentTarget.contains(e.relatedTarget)) {
-      setIsDragOverTimeline(false);
-      setDropPreviewTime(null);
-    }
+  const handleDragLeave = (e) => {
+    if (!e.currentTarget.contains(e.relatedTarget)) setDropTime(null);
   };
-
-  const handleTimelineDrop = (e) => {
+  const handleDrop = (e) => {
     e.preventDefault();
-    setIsDragOverTimeline(false);
-    const dropSec = clientXToTime(e.clientX);
-    setDropPreviewTime(null);
-
-    const raw =
-      e.dataTransfer.getData('application/x-toongram-asset') ||
-      e.dataTransfer.getData('text/plain');
-    if (!raw || !onDropAssetOnTimeline) return;
+    setDropTime(null);
+    const raw = e.dataTransfer.getData('application/x-toongram-asset') || e.dataTransfer.getData('text/plain');
     try {
-      const parsed = JSON.parse(raw);
-      if (parsed?.type && parsed?.id) {
-        onDropAssetOnTimeline(parsed, dropSec);
-      }
+      const asset = JSON.parse(raw);
+      if (asset?.type && asset?.id) onDropAssetOnTimeline(asset, Number(Math.max(0, timeAt(e.clientX)).toFixed(2)));
     } catch {}
   };
 
-  const handleBlockPointerDown = (e, actorId, block, mode) => {
-    if (e.button !== undefined && e.button !== 0) return;
-    e.stopPropagation();
-    e.preventDefault();
-    onSelectActorBlock(actorId, block.id);
+  // ------------------------------------------------------------ view
 
-    const el = trackInnerRef.current;
-    if (!el) return;
-    const target = e.currentTarget;
-    const pointerId = e.pointerId;
-    try {
-      target.setPointerCapture?.(pointerId);
-    } catch {}
-
-    const rect = el.getBoundingClientRect();
-    const startClientX = e.clientX;
-    const origStart = block.startTime;
-    const origDur = block.duration;
-
-    const onMove = (ev) => {
-      if (ev.pointerId !== pointerId) return;
-      const dx = ev.clientX - startClientX;
-      const dt = (dx / Math.max(1, rect.width)) * totalDuration;
-      if (mode === 'move') {
-        const nextStart = Math.max(
-          0,
-          Math.min(totalDuration - 0.5, Number((origStart + dt).toFixed(2)))
-        );
-        onUpdateBlockTiming(actorId, block.id, { startTime: nextStart });
-      } else if (mode === 'resize') {
-        const nextDur = Math.max(
-          0.5,
-          Math.min(totalDuration - origStart, Number((origDur + dt).toFixed(2)))
-        );
-        onUpdateBlockTiming(actorId, block.id, { duration: nextDur });
-      }
-    };
-
-    const onUp = (ev) => {
-      if (ev.pointerId !== pointerId) return;
-      try {
-        target.releasePointerCapture?.(pointerId);
-      } catch {}
-      window.removeEventListener('pointermove', onMove);
-      window.removeEventListener('pointerup', onUp);
-      window.removeEventListener('pointercancel', onUp);
-    };
-
-    window.addEventListener('pointermove', onMove);
-    window.addEventListener('pointerup', onUp);
-    window.addEventListener('pointercancel', onUp);
-  };
-
-  // Smart tick step so labels never overlap even at 3 minutes (180s)
-  const effectiveDensity = totalDuration / zoomLevel;
-  let tickStep = 1;
-  if (effectiveDensity > 110) tickStep = 10;
-  else if (effectiveDensity > 50) tickStep = 5;
-  else if (effectiveDensity > 24) tickStep = 2;
-
+  const pct = (t) => (t / span) * 100;
+  const step = TICK_STEPS.find((s) => s * pxPerSec >= 58) || 60;
   const ticks = [];
-  for (let s = 0; s <= totalDuration; s += tickStep) {
-    ticks.push(s);
-  }
+  for (let i = 0; i * step <= span; i++) ticks.push(i * step);
+  const hasPreset = DURATION_PRESETS.some((p) => p.sec === total);
+  const zoomValue = maxZoom > 1 ? (Math.log(Math.min(zoom, maxZoom)) / Math.log(maxZoom)) * 100 : 0;
 
   return (
     <div
-      className={`timeline-panel ${className} ${
-        isDragOverTimeline ? 'drag-over-active' : ''
-      }`.trim()}
-      onDragOver={handleTimelineDragOver}
-      onDragLeave={handleTimelineDragLeave}
-      onDrop={handleTimelineDrop}
+      className={`timeline-panel ${className} ${dropTime !== null ? 'drag-over-active' : ''}`.trim()}
+      onDragOver={handleDragOver}
+      onDragLeave={handleDragLeave}
+      onDrop={handleDrop}
     >
       <div className="timeline-topbar">
-        <div className="timeline-title">
-          <Clock size={15} className="accent-icon" />
-          <span className="timeline-title-text">Multi-Track Scene & Character Timeline</span>
-          <span className="timeline-hint">
-            — Drag Scenes or Characters onto timeline, drag right edge to stretch
-          </span>
+        <div className="tl-tools" role="toolbar" aria-label="টাইমলাইন এডিট">
+          <ToolButton icon={Undo2} label="আনডু" hint="আনডু (Ctrl+Z)" onClick={onUndo} disabled={!canUndo || disabled} />
+          <ToolButton icon={Redo2} label="রিডু" hint="রিডু (Ctrl+Y)" onClick={onRedo} disabled={!canRedo || disabled} />
+          <i className="tl-sep" />
+          <ToolButton icon={Scissors} label="কাটুন" hint="প্লেহেডে কাটুন (S)" onClick={actions.split} disabled={disabled} />
+          <ToolButton icon={ArrowLeftToLine} label="বাম ছাঁটুন" hint="প্লেহেডের বাম অংশ বাদ (Q)" onClick={() => actions.trim('start')} disabled={disabled} />
+          <ToolButton icon={ArrowRightToLine} label="ডান ছাঁটুন" hint="প্লেহেডের ডান অংশ বাদ (W)" onClick={() => actions.trim('end')} disabled={disabled} />
+          <ToolButton icon={Trash2} label="মুছুন" hint="মুছুন (Delete)" onClick={actions.remove} disabled={disabled} />
+          <i className="tl-sep" />
+          <ToolButton icon={CopyPlus} label="ডুপ্লিকেট" hint="ডুপ্লিকেট (Ctrl+D)" onClick={actions.duplicate} disabled={disabled} />
+          <ToolButton icon={Copy} label="কপি" hint="কপি (Ctrl+C)" onClick={actions.copy} disabled={disabled} />
+          <ToolButton icon={ClipboardPaste} label="পেস্ট" hint="প্লেহেডে পেস্ট (Ctrl+V)" onClick={actions.paste} disabled={disabled} />
+          <i className="tl-sep" />
+          <ToolButton
+            icon={Magnet}
+            label="স্ন্যাপ"
+            hint="ক্লিপের কিনারা আর প্লেহেডে আটকে যাবে"
+            active={snap}
+            onClick={() => toggle('toongram_tl_snap', !snap, setSnap)}
+          />
+          <ToolButton
+            icon={Link2}
+            label="লিংক"
+            hint="দৃশ্য সরালে তার চরিত্র ও সংলাপও সাথে সরবে"
+            active={link}
+            onClick={() => toggle('toongram_tl_link', !link, setLink)}
+          />
+          <ToolButton icon={Keyboard} label="শর্টকাট" active={helpOpen} onClick={() => setHelpOpen((v) => !v)} />
         </div>
 
         <div className="timeline-right-ctrls">
-          <div className="timeline-zoom-ctrl" title="Zoom timeline for long 3-minute videos">
-            <ZoomIn size={13} className="accent-icon" />
-            <span className="zoom-lbl">Zoom:</span>
-            {[1, 2, 4, 8].map((z) => (
-              <button
-                key={z}
-                className={`zoom-pill ${zoomLevel === z ? 'active' : ''}`}
-                onClick={() => setZoomLevel(z)}
-              >
-                {z === 1 ? 'Fit' : `${z}x`}
-              </button>
-            ))}
+          {drag?.label && <span className="tl-readout">{drag.label}</span>}
+          <div className="timeline-zoom-ctrl">
+            <button type="button" className="tl-zoom-btn" aria-label="ছোট করুন" onClick={() => zoomTo(zoom / 1.5)}>
+              <ZoomOut size={15} />
+            </button>
+            <input
+              type="range"
+              min={0}
+              max={100}
+              value={zoomValue}
+              aria-label="টাইমলাইন জুম"
+              onChange={(e) => zoomTo(Math.pow(maxZoom, Number(e.target.value) / 100))}
+            />
+            <button type="button" className="tl-zoom-btn" aria-label="বড় করুন" onClick={() => zoomTo(zoom * 1.5)}>
+              <ZoomIn size={15} />
+            </button>
+            <button type="button" className="zoom-pill" onClick={() => zoomTo(1)}>
+              Fit
+            </button>
           </div>
-
           <div className="timeline-duration-ctrl">
-            <label className="dur-lbl">Length:</label>
+            <label className="dur-lbl" htmlFor="timeline-length">
+              Length:
+            </label>
             <select
-              value={totalDuration}
-              onChange={(e) => onChangeDuration(Number(e.target.value))}
+              id="timeline-length"
+              value={total}
+              disabled={disabled}
+              onChange={(e) => onEdit(edit.setLength(project, e.target.value))}
             >
-              {!hasPreset && (
-                <option value={totalDuration}>{formatTimeMMSS(totalDuration)}</option>
-              )}
+              {!hasPreset && <option value={total}>{formatTimeMMSS(total)}</option>}
               {DURATION_PRESETS.map((p) => (
                 <option key={p.sec} value={p.sec}>
                   {p.label}
@@ -367,217 +841,166 @@ const TimelinePanel = memo(function TimelinePanel({
         </div>
       </div>
 
-      <div className="timeline-grid">
-        {/* Left Fixed Scene & Character Track Headers */}
-        <div className="timeline-labels-col">
-          <div className="timeline-ruler-corner">Tracks</div>
+      {helpOpen && (
+        <div className="tl-help">
+          {SHORTCUTS.map(([keys, what]) => (
+            <div key={keys}>
+              <kbd>{keys}</kbd> {what}
+            </div>
+          ))}
+          <p>মোবাইলে: ক্লিপ চেপে ধরে টানুন, দুই আঙুলে জুম করুন, কিনারা টেনে ছোট-বড় করুন।</p>
+        </div>
+      )}
 
-          {/* Dedicated Multi-Scene Track Header */}
+      <div className="timeline-grid">
+        <div
+          className="timeline-labels-col"
+          ref={labelsRef}
+          onScroll={(e) => (scrollRef.current.scrollTop = e.currentTarget.scrollTop)}
+        >
+          <div className="timeline-ruler-corner">Tracks</div>
           <div className="timeline-actor-label scene-track-label">
             <ImageIcon size={13} className="accent-icon" />
-            <span className="actor-label-name">Scenes ({sceneClips.length})</span>
-            {onAddSceneClipBtn && (
-              <button
-                type="button"
-                className="add-block-mini-btn"
-                title="Add another Scene clip to timeline"
-                onClick={onAddSceneClipBtn}
-              >
-                <Plus size={13} />
-                <span className="add-blk-txt">Scene</span>
-              </button>
-            )}
+            <span className="actor-label-name">Scenes ({scenes.length})</span>
+            <button type="button" className="add-block-mini-btn" title="নতুন দৃশ্য যোগ করুন" onClick={onAddSceneClipBtn}>
+              <Plus size={13} />
+              <span className="add-blk-txt">Scene</span>
+            </button>
           </div>
-
-          {(project?.actors || []).map((actor) => (
+          {actors.map((actor) => (
             <div
               key={actor.instanceId}
-              className={`timeline-actor-label ${
-                selectedActorId === actor.instanceId ? 'selected' : ''
-              }`}
-              onClick={() =>
-                onSelectActorBlock(actor.instanceId, actor.blocks?.[0]?.id || null)
-              }
+              className={`timeline-actor-label ${selectedActorId === actor.instanceId ? 'selected' : ''}`}
+              onClick={() => onSelectClip({ kind: 'block', actorId: actor.instanceId, id: actor.blocks?.[0]?.id || null }, null)}
             >
               <span className="actor-dot" style={{ background: actor.colors?.top || '#38bdf8' }} />
               <span className="actor-label-name">{actor.name}</span>
-              <button
-                className="add-block-mini-btn"
-                title="Append next action block on timeline"
-                onClick={(e) => {
-                  e.stopPropagation();
-                  onAddBlock(actor.instanceId);
-                }}
-              >
-                <Plus size={13} />
-                <span className="add-blk-txt">Action</span>
-              </button>
+              <span className="track-toggles" onClick={(e) => e.stopPropagation()}>
+                <button
+                  type="button"
+                  className={actor.muted ? 'on' : ''}
+                  title={actor.muted ? 'ভয়েস চালু করুন' : 'ভয়েস বন্ধ করুন'}
+                  aria-pressed={Boolean(actor.muted)}
+                  onClick={() => onToggleTrack(actor.instanceId, 'muted')}
+                >
+                  {actor.muted ? <VolumeX size={13} /> : <Volume2 size={13} />}
+                </button>
+                <button
+                  type="button"
+                  className={actor.hidden ? 'on' : ''}
+                  title={actor.hidden ? 'চরিত্র দেখান' : 'চরিত্র লুকান'}
+                  aria-pressed={Boolean(actor.hidden)}
+                  onClick={() => onToggleTrack(actor.instanceId, 'hidden')}
+                >
+                  {actor.hidden ? <EyeOff size={13} /> : <Eye size={13} />}
+                </button>
+                <button
+                  type="button"
+                  className={actor.locked ? 'on' : ''}
+                  title={actor.locked ? 'ট্র্যাক খুলুন' : 'ট্র্যাক লক করুন'}
+                  aria-pressed={Boolean(actor.locked)}
+                  onClick={() => onToggleTrack(actor.instanceId, 'locked')}
+                >
+                  {actor.locked ? <Lock size={13} /> : <LockOpen size={13} />}
+                </button>
+                <button type="button" title="নতুন অ্যাকশন যোগ করুন" onClick={() => onAddBlock(actor.instanceId)}>
+                  <Plus size={14} />
+                </button>
+              </span>
             </div>
           ))}
-          {(!project?.actors || project.actors.length === 0) && (
-            <div className="timeline-empty-msg">Add a character from Assets</div>
-          )}
+          {actors.length === 0 && <div className="timeline-empty-msg">Add a character from Assets</div>}
         </div>
 
-        {/* Right Scrollable & Zoomable Time Tracks */}
-        <div className="timeline-tracks-scroll" ref={trackScrollRef}>
+        <div
+          className="timeline-tracks-scroll"
+          ref={scrollRef}
+          onScroll={(e) => (labelsRef.current.scrollTop = e.currentTarget.scrollTop)}
+        >
           <div
             className="timeline-tracks-col"
-            ref={trackInnerRef}
-            style={{ width: `${zoomLevel * 100}%` }}
+            ref={innerRef}
+            data-seconds={span}
+            style={{ width: `${zoom * 100}%` }}
+            onPointerDown={startBox}
           >
-            {/* Playhead vertical line */}
             <TimelinePlayhead
-              totalDuration={totalDuration}
+              totalDuration={span}
               isPlaying={isPlaying}
-              zoomLevel={zoomLevel}
-              scrollRef={trackScrollRef}
-              innerRef={trackInnerRef}
+              zoomLevel={zoom}
+              scrollRef={scrollRef}
+              innerRef={innerRef}
+              onPointerDown={startScrub}
             />
-
-            {/* Live Drag-and-Drop Time Indicator Line */}
-            {isDragOverTimeline && dropPreviewTime !== null && (
-              <div
-                className="drop-preview-line"
-                style={{
-                  left: `${Math.min(100, Math.max(0, (dropPreviewTime / totalDuration) * 100))}%`,
-                }}
-              >
-                <span className="drop-preview-tag">Drop @ {formatTimeMMSS(dropPreviewTime)}</span>
+            <div className="tl-after-end" style={{ left: `${pct(total)}%` }} />
+            {drag && drag.guide !== null && <div className="tl-snap-line" style={{ left: `${pct(drag.guide)}%` }} />}
+            {box && <div className="tl-select-box" style={box} />}
+            {dropTime !== null && (
+              <div className="drop-preview-line" style={{ left: `${pct(dropTime)}%` }}>
+                <span className="drop-preview-tag">{formatTimeMMSS(dropTime)}</span>
               </div>
             )}
 
-            {/* Time Ruler */}
-            <div className="timeline-ruler" onPointerDown={handleRulerPointerDown}>
+            <div className="timeline-ruler" onPointerDown={startScrub}>
               {ticks.map((sec) => (
-                <div
-                  key={sec}
-                  className="ruler-tick"
-                  style={{ left: `${(sec / totalDuration) * 100}%` }}
-                >
+                <div key={sec} className="ruler-tick" style={{ left: `${pct(sec)}%` }}>
                   <span>{formatTickLabel(sec)}</span>
                 </div>
               ))}
             </div>
 
-            {/* Dedicated Multi-Scene Timeline Track Row */}
             <div className="timeline-track-row scene-track-row">
-              {sceneClips.map((scClip) => {
-                const scMeta = sceneMap[scClip.sceneId];
-                const leftPct = ((Number(scClip.startTime) || 0) / totalDuration) * 100;
-                const widthPct = Math.max(
-                  1.5,
-                  ((Number(scClip.duration) || 5) / totalDuration) * 100
-                );
-                const isSel = selectedSceneClipId === scClip.id;
-                const accent = scMeta?.accentColor || '#0284c7';
-                const clipTod = scClip.timeOfDay || project?.timeOfDay || 'day';
-                const todBadge = clipTod === 'night' ? '🌙' : clipTod === 'sunset' ? '🌅' : '☀️';
-                const vType = scClip.sceneSettings?.vehicleType;
-                const vMotion = scClip.sceneSettings?.vehicleMotion;
-                const vIcon = vType && VEHICLE_SHORT_ICONS[vType] ? `${VEHICLE_SHORT_ICONS[vType]}${vMotion === 'stopped' ? '⏸' : '▶'}` : '';
-
-                return (
-                  <div
-                    key={scClip.id}
-                    className={`timeline-block scene-clip-block ${isSel ? 'selected' : ''}`}
-                    style={{
-                      left: `${leftPct}%`,
-                      width: `${widthPct}%`,
-                      background: `linear-gradient(135deg, ${accent}dd, #0f172ae6)`,
-                      borderColor: isSel ? '#ffffff' : accent,
-                    }}
-                    onPointerDown={(e) => handleSceneClipPointerDown(e, scClip, 'move')}
-                  >
-                    <div className="block-content">
-                      <ImageIcon size={11} />
-                      <span className="block-action-tag">
-                        {todBadge} {scMeta?.nameBn || scMeta?.name || scClip.sceneId}
-                      </span>
-                      {vIcon && <span className="block-badge voice">{vIcon}</span>}
-                      <span className="block-dialogue-snip">
-                        ({formatTimeMMSS(scClip.duration)})
-                      </span>
-                    </div>
-
-                    {sceneClips.length > 1 && onRemoveSceneClip && (
-                      <button
-                        type="button"
-                        className="scene-clip-del-btn"
-                        title="Remove scene clip from timeline"
-                        onPointerDown={(e) => e.stopPropagation()}
-                        onClick={(e) => {
-                          e.stopPropagation();
-                          onRemoveSceneClip(scClip.id);
-                        }}
-                      >
-                        <X size={11} />
-                      </button>
-                    )}
-
-                    <div
-                      className="block-resize-handle"
-                      title="Drag to stretch scene duration"
-                      onPointerDown={(e) => handleSceneClipPointerDown(e, scClip, 'resize')}
-                    />
-                  </div>
-                );
-              })}
+              {scenes.map((clip, i) => (
+                <SceneClip
+                  key={clip.id}
+                  clip={clip}
+                  scene={sceneMap[clip.sceneId]}
+                  timeOfDay={clip.timeOfDay || project?.timeOfDay || 'day'}
+                  left={pct(clip.startTime)}
+                  width={pct(clip.duration)}
+                  first={i === 0}
+                  selected={selected.includes(edit.sceneKey(clip.id))}
+                  onStart={onStart}
+                />
+              ))}
+              {drag?.floating && (
+                <SceneClip
+                  clip={drag.floating}
+                  scene={sceneMap[drag.floating.sceneId]}
+                  timeOfDay={drag.floating.timeOfDay || project?.timeOfDay || 'day'}
+                  left={pct(drag.floating.startTime)}
+                  width={pct(drag.floating.duration)}
+                  floating
+                  selected
+                  onStart={onStart}
+                />
+              )}
             </div>
 
-            {/* Actor Rows */}
-            {(project?.actors || []).map((actor) => (
-              <div key={actor.instanceId} className="timeline-track-row">
-                {(actor.blocks || []).map((blk) => {
-                  const leftPct = (blk.startTime / totalDuration) * 100;
-                  const widthPct = Math.max(1.2, (blk.duration / totalDuration) * 100);
-                  const isSel =
-                    selectedActorId === actor.instanceId && selectedBlockId === blk.id;
-                  const bg = ACTION_COLORS[blk.action] || '#475569';
-                  const isTTS = blk.voiceClip?.mode === 'browser-tts';
-
-                  return (
-                    <div
-                      key={blk.id}
-                      className={`timeline-block ${isSel ? 'selected' : ''}`}
-                      style={{
-                        left: `${leftPct}%`,
-                        width: `${widthPct}%`,
-                        backgroundColor: bg,
-                      }}
-                      onPointerDown={(e) => handleBlockPointerDown(e, actor.instanceId, blk, 'move')}
-                    >
-                      <div className="block-content">
-                        <span className="block-action-tag">{blk.action.toUpperCase()}</span>
-                        {blk.voiceClip && (
-                          <span
-                            className="block-badge voice"
-                            title={
-                              isTTS
-                                ? 'Free Browser TTS Voice + Auto Lip-Sync'
-                                : 'Recorded Audio + Auto Lip-Sync'
-                            }
-                          >
-                            {isTTS ? <Volume2 size={11} /> : <Mic size={11} />}
-                          </span>
-                        )}
-                        {!blk.voiceClip && blk.dialogue && (
-                          <span className="block-badge text" title={blk.dialogue}>
-                            <MessageSquare size={11} />
-                          </span>
-                        )}
-                        {blk.dialogue && (
-                          <span className="block-dialogue-snip">{blk.dialogue}</span>
-                        )}
-                      </div>
-                      <div
-                        className="block-resize-handle"
-                        title="Drag to change block duration"
-                        onPointerDown={(e) => handleBlockPointerDown(e, actor.instanceId, blk, 'resize')}
-                      />
-                    </div>
-                  );
-                })}
+            {actors.map((actor) => (
+              <div
+                key={actor.instanceId}
+                className={`timeline-track-row ${actor.hidden ? 'track-hidden' : ''}`}
+                data-actor={actor.instanceId}
+              >
+                {(actor.blocks || []).map((blk) => (
+                  <ActionBlock
+                    key={blk.id}
+                    block={blk}
+                    actorId={actor.instanceId}
+                    left={pct(blk.startTime)}
+                    width={pct(blk.duration)}
+                    px={Math.round(blk.duration * pxPerSec)}
+                    locked={actor.locked}
+                    muted={actor.muted}
+                    // A block dragged to another character still counts as the selected one
+                    selected={
+                      selected.includes(edit.blockKey(actor.instanceId, blk.id)) ||
+                      (drag?.key?.startsWith('b:') && edit.parseKey(drag.key).id === blk.id)
+                    }
+                    onStart={onStart}
+                  />
+                ))}
               </div>
             ))}
           </div>

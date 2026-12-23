@@ -89,7 +89,8 @@ export function computeVisemeForBlock(block, localTime, globalTime, syncOpts = {
 
     const fps = clip.fps || 30;
     const rate = clip.mode === 'browser-tts' ? 1.0 : clip.pitchRate || 1.0;
-    const clipTime = localTime * rate;
+    // trimStart: the part of the voice that was cut off in the timeline
+    const clipTime = (localTime + (Number(clip.trimStart) || 0)) * rate;
     const clipDur = clip.duration || block.duration;
     if (clipTime >= 0 && clipTime < clipDur - 0.04) {
       const idx = Math.min(

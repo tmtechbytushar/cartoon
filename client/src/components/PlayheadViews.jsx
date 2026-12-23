@@ -30,7 +30,7 @@ export function PlayheadScrubber({ duration, onSeek }) {
   );
 }
 
-export function TimelinePlayhead({ totalDuration, isPlaying, zoomLevel, scrollRef, innerRef }) {
+export function TimelinePlayhead({ totalDuration, isPlaying, zoomLevel, scrollRef, innerRef, onPointerDown }) {
   const time = usePlayheadTime();
 
   // Keep playhead in view during zoomed playback
@@ -50,7 +50,7 @@ export function TimelinePlayhead({ totalDuration, isPlaying, zoomLevel, scrollRe
   const pct = Math.min(100, Math.max(0, (time / totalDuration) * 100));
   return (
     <div className="playhead-line" style={{ left: `${pct}%` }}>
-      <div className="playhead-cap" />
+      <div className="playhead-cap" onPointerDown={onPointerDown} />
     </div>
   );
 }
