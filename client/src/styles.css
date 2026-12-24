@@ -3637,6 +3637,121 @@ body.asset-dragging .timeline-panel {
   margin-bottom: 4px;
 }
 
+.seo-panel {
+  display: grid;
+  gap: 12px;
+}
+.seo-panel > * {
+  min-width: 0;
+}
+.seo-panel .admin-card-box h4 {
+  margin-bottom: 10px;
+}
+.seo-panel .helper-note {
+  margin-top: 5px;
+  font-size: 12.5px;
+}
+.seo-panel .helper-note a {
+  color: var(--accent);
+  overflow-wrap: anywhere;
+}
+.seo-panel textarea {
+  resize: vertical;
+  line-height: 1.5;
+}
+.seo-field {
+  margin-bottom: 12px;
+}
+.seo-label-row {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  margin-top: 12px;
+}
+.seo-count {
+  font-size: 12px;
+  color: var(--text-muted);
+}
+.seo-count.long {
+  color: #fbbf24;
+}
+.seo-panel p.field-label {
+  margin-top: 14px;
+}
+.seo-result {
+  padding: 14px 16px;
+  border-radius: 10px;
+  background: #fff;
+  color: #4d5156;
+  overflow-wrap: anywhere;
+}
+.seo-result cite {
+  display: block;
+  font-size: 12.5px;
+  font-style: normal;
+}
+.seo-result strong {
+  display: block;
+  margin: 3px 0;
+  color: #1a0dab;
+  font-size: 18px;
+  font-weight: 500;
+  line-height: 1.4;
+}
+.seo-result p {
+  display: -webkit-box;
+  font-size: 13.5px;
+  line-height: 1.55;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+.seo-share {
+  display: block;
+  width: min(100%, 420px);
+  height: auto;
+  border-radius: 10px;
+}
+.seo-buttons {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 10px;
+}
+.seo-buttons label {
+  position: relative;
+  cursor: pointer;
+}
+.seo-buttons label:focus-within {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+.seo-buttons input {
+  position: absolute;
+  inset: 0;
+  opacity: 0;
+  pointer-events: none;
+}
+.seo-check {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  min-height: 40px;
+  font-size: 14px;
+  cursor: pointer;
+}
+.seo-warning {
+  padding: 9px 12px;
+  border-radius: 8px;
+  background: #3a2408;
+  color: #fcd34d;
+  font-size: 13.5px;
+}
+.seo-save {
+  position: sticky;
+  bottom: 0;
+}
+
 .admin-notif-history {
   display: flex;
   flex-direction: column;

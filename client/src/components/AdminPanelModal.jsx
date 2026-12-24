@@ -31,6 +31,7 @@ import {
   adminDeleteNotification,
 } from '../api';
 import { AdsenseGuide, AzureGuide } from './VoiceKeyGuide';
+import SeoPanel from './SeoPanel';
 
 function parseFirebaseSnippet(raw) {
   const out = {};
@@ -434,6 +435,13 @@ export default function AdminPanelModal({ isOpen, onClose, currentUser, onShowTo
             onClick={() => setTab('ads')}
           >
             <Megaphone size={14} /> বিজ্ঞাপন
+          </button>
+          <button
+            type="button"
+            className={`tab-pill ${tab === 'seo' ? 'active' : ''}`}
+            onClick={() => setTab('seo')}
+          >
+            <Search size={14} /> SEO
           </button>
           <button
             type="button"
@@ -1042,6 +1050,8 @@ export default function AdminPanelModal({ isOpen, onClose, currentUser, onShowTo
               </div>
             </form>
           )}
+
+          {tab === 'seo' && overview?.seo && <SeoPanel initial={overview.seo} onShowToast={onShowToast} />}
 
           {tab === 'settings' && (
             <form className="admin-section" onSubmit={handleSaveSettings}>
