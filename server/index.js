@@ -230,6 +230,14 @@ const ttsUserRateLimit = rateLimit({
   message: 'এক মিনিটে সর্বোচ্চ ৮টি ভয়েস। একটু পরে আবার চেষ্টা করুন।',
 });
 
+// Someone's own Azure key has its own allowance there, and a story has many lines
+const ttsOwnKeyRateLimit = rateLimit({
+  windowMs: 60 * 1000,
+  max: 18,
+  keyFn: (req) => `tts-own:${req.user.id}`,
+  message: 'এক মিনিটে সর্বোচ্চ ১৮টি ভয়েস। একটু পরে আবার চেষ্টা করুন।',
+});
+
 const ttsSiteRateLimit = rateLimit({
   windowMs: 60 * 1000,
   max: 18,
@@ -1748,8 +1756,10 @@ app.get('/api/v1/tts/config', requireAuth, (req, res) => {
 // and does not count towards the site's limits.
 const siteLimitUnlessOwnKey = (req, res, next) =>
   req.body?.azureKey ? next() : ttsSiteRateLimit(req, res, next);
+const ttsPace = (req, res, next) =>
+  (req.body?.azureKey ? ttsOwnKeyRateLimit : ttsUserRateLimit)(req, res, next);
 
-app.post('/api/v1/tts', requireAuth, ttsUserRateLimit, siteLimitUnlessOwnKey, async (req, res) => {
+app.post('/api/v1/tts', requireAuth, ttsPace, siteLimitUnlessOwnKey, async (req, res) => {
   const usesOwnKey = Boolean(req.body?.azureKey);
   const config = getTtsConfig();
   if (!usesOwnKey && !config.enabled) return res.status(503).json({ error: 'AI ভয়েস এখনো চালু করা হয়নি।' });

@@ -162,8 +162,11 @@ function chooseCast(play, catalog) {
   return cast;
 }
 
-/** Seconds a line takes to say, with room to breathe. */
-const speakTime = (say) => Math.max(1.8, say.length / 11.5 + 0.8);
+/** Seconds a line takes to say, with room to breathe. A finished voice tells it exactly. */
+const speakTime = (say, clip) =>
+  clip
+    ? Math.max(1.2, clip.duration / (clip.mode === 'browser-tts' ? 1 : Number(clip.pitchRate) || 1) + 0.35)
+    : Math.max(1.8, say.length / 11.5 + 0.8);
 
 /* --------------------------------- The timeline --------------------------------- */
 
@@ -172,9 +175,10 @@ const spots = (n) => Array.from({ length: n }, (_, i) => Math.round(480 + (i - (
 
 /**
  * The project for a screenplay, or null when there is nothing to show.
+ * `voiceOf(name, line)` gives the finished voice of a line, if there is one.
  * Returns { project, scenes, people }.
  */
-export function buildStory(play, catalog, { newId = (() => { let n = 0; return (kind) => `${kind}-ai-${++n}`; })() } = {}) {
+export function buildStory(play, catalog, { newId = (() => { let n = 0; return (kind) => `${kind}-ai-${++n}`; })(), voiceOf = () => null } = {}) {
   if (!play || typeof play !== 'object') return null;
   const cast = chooseCast(play, catalog);
   const byName = (name) => {
@@ -268,8 +272,9 @@ export function buildStory(play, catalog, { newId = (() => { let n = 0; return (
 
       if (same(text(beat.who, 40), NARRATOR) || text(beat.who, 40) === 'কথক') {
         if (!say) continue;
-        const long = round(speakTime(say) + 0.2);
-        narration.push({ startTime: clock, duration: long, dialogue: say });
+        const voiceClip = voiceOf('কথক', say) || null;
+        const long = round(speakTime(say, voiceClip) + 0.2);
+        narration.push({ startTime: clock, duration: long, dialogue: say, voiceClip });
         stretch(long, reactions(beat, null), null);
         continue;
       }
@@ -283,9 +288,9 @@ export function buildStory(play, catalog, { newId = (() => { let n = 0; return (
         const riders = (Array.isArray(beat.with) ? beat.with : []).map(who).filter((r) => r && r !== h).slice(0, 1);
         // Those already on stage go to where the rickshaw comes from
         [h, ...riders].forEach((r) => { if (!r.gone) travel(r, LEFT_OUT, 'walk', null); });
-        const long = Math.max(say ? speakTime(say) + 1 : 0, (RIGHT_OUT - LEFT_OUT + 2 * PASSENGER + 120) / SPEED.drive);
+        const long = Math.max(say ? speakTime(say, voiceOf(h.person.name, say)) + 1 : 0, (RIGHT_OUT - LEFT_OUT + 2 * PASSENGER + 120) / SPEED.drive);
         const [x0, x1] = [LEFT_OUT - 60, RIGHT_OUT + PASSENGER + 60];
-        const acts = new Map([[h, (d) => put(h, clock, d, 'drive', { fromX: x0, toX: x1, fromY: ground + 12, toY: ground + 12, dialogue: say })]]);
+        const acts = new Map([[h, (d) => put(h, clock, d, 'drive', { fromX: x0, toX: x1, fromY: ground + 12, toY: ground + 12, dialogue: say, voiceClip: (say && voiceOf(h.person.name, say)) || null })]]);
         riders.forEach((r) => acts.set(r, (d) => put(r, clock, d, 'ride', { fromX: x0 - PASSENGER, toX: x1 - PASSENGER, fromY: ground + 12.5, toY: ground + 12.5 })));
         [h, ...riders].forEach((r) => { r.gone = false; r.seated = false; });
         stretch(long, acts, null);
@@ -334,7 +339,8 @@ export function buildStory(play, catalog, { newId = (() => { let n = 0; return (
     function speak(h, action, say, target, beat) {
       if (action === 'sit-talk' && !h.seated) seat(h);
       const how = h.seated ? 'sit-talk' : action === 'sit-talk' ? 'talk' : action;
-      stretch(speakTime(say), reactions(beat, h, (long) => put(h, clock, long, how, { dialogue: say, ...towards(h, target || mostly(h)) })), h);
+      const voiceClip = voiceOf(h.person.name, say) || null;
+      stretch(speakTime(say, voiceClip), reactions(beat, h, (long) => put(h, clock, long, how, { dialogue: say, voiceClip, ...towards(h, target || mostly(h)) })), h);
     }
 
     /** From now on seated, on a chair of their own. */
@@ -389,8 +395,8 @@ export function buildStory(play, catalog, { newId = (() => { let n = 0; return (
       blocks: blocks.map(({ sceneStart, ...b }) => ({ id: newId('blk'), ...b, startTime: round(b.startTime), duration: round(b.duration) })),
     };
   };
-  const hidden = (startTime, length, dialogue = '') => ({
-    action: 'hide', expression: 'neutral', startTime, duration: length, fromX: 480, fromY: 450, toX: 480, toY: 450, dialogue, voiceClip: null,
+  const hidden = (startTime, length, dialogue = '', voiceClip = null) => ({
+    action: 'hide', expression: 'neutral', startTime, duration: length, fromX: 480, fromY: 450, toX: 480, toY: 450, dialogue, voiceClip,
   });
   /** Away from the stage for every moment that has no block of its own. */
   const filled = (blocks) => {
@@ -412,7 +418,7 @@ export function buildStory(play, catalog, { newId = (() => { let n = 0; return (
   const actors = cast.filter((c) => c.blocks.length > 0).map((c) => actor(c.name, c.meta, filled(c.blocks)));
   if (narration.length > 0) {
     const voice = catalog.characters.find((c) => c.id === 'karim-chacha') || catalog.characters[0];
-    actors.push(actor('কথক', voice, filled(narration.map((n) => hidden(n.startTime, n.duration, n.dialogue)))));
+    actors.push(actor('কথক', voice, filled(narration.map((n) => hidden(n.startTime, n.duration, n.dialogue, n.voiceClip)))));
   }
   if (actors.length === 0) return null;
 

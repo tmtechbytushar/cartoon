@@ -491,6 +491,55 @@ export default function App() {
   const isCartesiaVoice = aiVoiceId.startsWith(CARTESIA_PREFIX);
 
   // Mic Recording State
+  /** Voices that can speak a whole pasted story, the best first. */
+  const storyVoiceSources = useMemo(() => {
+    if (currentUser?.permissions?.canAiVoice === false) return [];
+    const clipOf = async (blob, voice, more) => {
+      const heard = await analyzeAudioBlob(blob);
+      return {
+        id: `voice-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`,
+        mode: 'ai-voice', voiceId: voice.id, ttsPitch: 1, ttsRate: 1, audioUrl: heard.audioBase64,
+        duration: heard.duration, fps: heard.fps, pitchRate: 1, lipSyncEnvelope: heard.lipSyncEnvelope, ...more,
+      };
+    };
+    const bangla = browserVoices.filter((v) => (v.lang || '').toLowerCase().startsWith('bn'));
+    const list = [];
+    if (ownCartesia) {
+      list.push({
+        id: 'cartesia', label: 'Cartesia Sonic 3.6 (আপনার key)', voices: ownCartesia.voices, atOnce: 2,
+        // Played a little faster or slower for a child or an elder, and spoken the other way round: the tempo stays normal
+        make: async (text, voice, pitch) =>
+          clipOf(await generateCartesiaVoice({ key: ownCartesia.key, text, voice: voice.id, rate: 1 / pitch }), voice, { pitchRate: pitch }),
+      });
+    }
+    if (azureOn && aiVoice.voices.length > 0) {
+      const local = aiVoice.voices.filter((v) => v.lang?.startsWith('bn'));
+      list.push({
+        id: 'azure', label: 'Azure বাংলা ভয়েস', voices: local.length > 0 ? local : aiVoice.voices, atOnce: 1,
+        make: async (text, voice, pitch) => {
+          const made = await generateAiVoice({ text, voice: voice.id, rate: 1, pitch, ...(ownAzure ? { azureKey: ownAzure.key, azureRegion: ownAzure.region } : {}) });
+          if (made.remainingToday !== null) setAiVoice((prev) => ({ ...prev, remainingToday: made.remainingToday }));
+          return clipOf(made.blob, voice, { ttsPitch: pitch });
+        },
+      });
+    }
+    if (bangla.length > 0) {
+      list.push({
+        id: 'browser', label: 'ব্রাউজারের বাংলা ভয়েস (ফ্রি)', atOnce: 1,
+        voices: bangla.map((v) => ({ id: v.voiceURI, label: v.name, voice: v, gender: /pradeep|bashkar|(?:^|[^e])male/i.test(v.name) ? 'male' : 'female' })),
+        make: async (text, { voice }, pitch) => {
+          const heard = buildPhoneticLipSyncEnvelope(text, 1);
+          return {
+            id: `tts-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`,
+            mode: 'browser-tts', text, voiceURI: voice.voiceURI, voiceName: voice.name, lang: voice.lang,
+            ttsPitch: pitch, ttsRate: 1, duration: heard.duration, fps: heard.fps, lipSyncEnvelope: heard.lipSyncEnvelope,
+          };
+        },
+      });
+    }
+    return list;
+  }, [currentUser?.permissions?.canAiVoice, ownCartesia, ownAzure, azureOn, aiVoice.voices, browserVoices]);
+
   const [isRecordingMic, setIsRecordingMic] = useState(false);
   const [isProcessingVoice, setIsProcessingVoice] = useState(false);
   const [liveMicFrame, setLiveMicFrame] = useState({ viseme: 'closed', level: 0 });
@@ -2735,13 +2784,14 @@ export default function App() {
   };
 
   /** Opens what the AI made of a story. Returns false when the user stays with the old one. */
-  const handleCreateAiStory = async ({ project: made, scenes, people, cut }) => {
+  const handleCreateAiStory = async ({ project: made, scenes, people, cut, voiceError }) => {
     if (!(await leaveProject())) return false;
     openProject({ ...made, id: newProjectId(), createdAt: new Date().toISOString() });
     storedRef.current = null; // kept from the start, like every new story
     setMobilePanel('preview');
     setAiStoryOpen(false);
-    if (cut) showToast('গল্পের শেষ অংশটা আসেনি। দৈর্ঘ্য কমিয়ে বা অন্য মডেল দিয়ে আবার বানাতে পারেন।', 'error');
+    if (voiceError) showToast(voiceError, 'error');
+    else if (cut) showToast('গল্পের শেষ অংশটা আসেনি। দৈর্ঘ্য কমিয়ে বা অন্য মডেল দিয়ে আবার বানাতে পারেন।', 'error');
     else showToast(`${scenes.toLocaleString('bn-BD')}টি দৃশ্য আর ${people.toLocaleString('bn-BD')}টি চরিত্র বসেছে। চালিয়ে দেখুন!`);
     return true;
   };
@@ -5379,6 +5429,8 @@ export default function App() {
         <AiStoryModal
           catalog={catalog}
           userId={currentUser?.id}
+          voiceSources={storyVoiceSources}
+          onVoiceKeys={() => setOrKeyModalOpen(true)}
           onCreate={handleCreateAiStory}
           onClose={() => setAiStoryOpen(false)}
         />

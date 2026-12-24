@@ -419,7 +419,11 @@ export async function generateAiVoice(payload) {
   });
   if (!res.ok) {
     const data = await res.json().catch(() => ({}));
-    throw new Error(data.error || 'ভয়েস তৈরি করা যায়নি। আবার চেষ্টা করুন।');
+    throw Object.assign(new Error(data.error || 'ভয়েস তৈরি করা যায়নি। আবার চেষ্টা করুন।'), {
+      // Only sent when waiting helps
+      retryAfter: Number(res.headers.get('Retry-After')) || 0,
+      fixedWait: true,
+    });
   }
   const remaining = res.headers.get('X-Voice-Remaining');
   return {

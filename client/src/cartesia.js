@@ -23,7 +23,9 @@ async function call(path, key, init = {}) {
     throw new Error('Cartesia এই key মানেনি। key-টা মিলিয়ে দেখুন।');
   }
   if (res.status === 402) throw new Error('Cartesia-র এই মাসের ক্রেডিট শেষ।');
-  if (res.status === 429) throw new Error('Cartesia এখন ব্যস্ত বা সীমা শেষ। একটু পরে চেষ্টা করুন।');
+  if (res.status === 429) {
+    throw Object.assign(new Error('Cartesia এখন ব্যস্ত বা সীমা শেষ। একটু পরে চেষ্টা করুন।'), { retryAfter: 2 });
+  }
   throw new Error(`Cartesia ভয়েস দেয়নি (${res.status})। আবার চেষ্টা করুন।`);
 }
 
