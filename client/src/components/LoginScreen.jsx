@@ -2,6 +2,7 @@ import React, { useEffect, useRef, useState } from 'react';
 import { KeyRound, AlertCircle } from 'lucide-react';
 import { fetchAuthConfig, fetchCatalog, loginWithGoogle, setupGoogleClientId } from '../api';
 import LoginStage from './LoginStage';
+import CharacterAvatarCanvas from './CharacterAvatarCanvas';
 
 const GIS_SCRIPT_SRC = 'https://accounts.google.com/gsi/client';
 
@@ -26,6 +27,9 @@ function loadGoogleIdentityScript() {
     document.head.appendChild(script);
   });
 }
+
+/** A few of the studio's own actors, with the colour behind each. */
+const FACES = [['raja', '#d9a441'], ['nadia', '#2f8f83'], ['tutul', '#4a7fd6'], ['joker', '#c2476a'], ['rima', '#5b9a4a'], ['pilot-zaman', '#7a6bd0']];
 
 const bn = (n) => Number(n).toLocaleString('bn-BD');
 
@@ -314,6 +318,27 @@ export default function LoginScreen({ onLoginSuccess }) {
           <p className="login-privacy">
             আলাদা পাসওয়ার্ড লাগে না। Google থেকে আমরা শুধু আপনার নাম, ইমেইল ও প্রোফাইল ছবি নিই।
           </p>
+
+          <div className="login-cast">
+            {catalog?.scenes?.length > 0 && (
+              <>
+                <div className="login-faces" aria-hidden="true">
+                  {FACES.map(([id, color]) => {
+                    const character = catalog.characters.find((c) => c.id === id);
+                    return character && (
+                      <span key={id} style={{ background: color }}>
+                        <CharacterAvatarCanvas character={character} width={120} height={128} />
+                      </span>
+                    );
+                  })}
+                </div>
+                <p>
+                  <b>{bn(catalog.characters.length)}</b> চরিত্র, <b>{bn(catalog.scenes.length)}</b> দৃশ্য আর{' '}
+                  <b>{bn(catalog.props?.length || 0)}</b> জিনিসপত্র আপনার গল্পের জন্য তৈরি
+                </p>
+              </>
+            )}
+          </div>
         </div>
 
         <nav className="login-links" aria-label="আরও পাতা">
@@ -323,16 +348,6 @@ export default function LoginScreen({ onLoginSuccess }) {
           <a href="/privacy">গোপনীয়তা</a>
           <a href="/terms">শর্ত</a>
         </nav>
-
-        <footer className="login-counts">
-          {catalog?.scenes?.length > 0 && (
-            <>
-              <span><b>{bn(catalog.scenes.length)}</b> দৃশ্য</span>
-              <span><b>{bn(catalog.characters?.length || 0)}</b> চরিত্র</span>
-              <span><b>{bn(catalog.props?.length || 0)}</b> জিনিসপত্র</span>
-            </>
-          )}
-        </footer>
       </section>
     </main>
   );

@@ -10,6 +10,7 @@ const lineAt = (time) => LINES.findIndex((l) => time >= l.at && time < l.end + 0
 /** A short film that shows what the studio can do, played live beside the sign-in panel. */
 export default function LoginStage({ characters }) {
   const canvasRef = useRef(null);
+  const glowRef = useRef(null);
   const barsRef = useRef([]);
   const clockRef = useRef(0);
   const charsRef = useRef(null);
@@ -104,6 +105,23 @@ export default function LoginStage({ characters }) {
     let last = 0;
     let shown = -1;
     let read = -1;
+    let lit = -1;
+    // The film's light on the whole page: a few soft pixels, stretched. Costs next to nothing
+    const glow = glowRef.current.getContext('2d');
+    // Halved again and again, so that every pixel is a true average of its corner of the picture
+    const steps = [[160, 96], [80, 48], [40, 24], [20, 12], [10, 6]].map(([w, h]) => {
+      const c = document.createElement('canvas');
+      [c.width, c.height] = [w, h];
+      return c.getContext('2d');
+    });
+    glow.imageSmoothingQuality = 'high';
+    const shine = (now) => {
+      if (now - lit < 120) return;
+      steps.forEach((g, i) => g.drawImage(i ? steps[i - 1].canvas : canvas, 0, 0, g.canvas.width, g.canvas.height));
+      glow.globalAlpha = lit < 0 || still ? 1 : 0.14;
+      glow.drawImage(steps[4].canvas, 0.5, 0.5, 9, 5, 0, 0, 64, 36);
+      lit = now;
+    };
 
     const resize = () => {
       const { width, height } = canvas.getBoundingClientRect();
@@ -142,6 +160,7 @@ export default function LoginStage({ characters }) {
         if (heard && Math.abs(audio.currentTime - clockRef.current) > 0.07) clockRef.current = audio.currentTime % FILM_LENGTH;
       }
       draw();
+      if (charsRef.current) shine(now);
     };
 
     resize();
@@ -157,11 +176,14 @@ export default function LoginStage({ characters }) {
   const words = LINES[line];
   return (
     <section className="login-stage" aria-label="ToonGram দিয়ে বানানো গল্পের নমুনা">
-      <canvas ref={canvasRef} className="login-stage-canvas" aria-hidden="true" onClick={() => !sounding && toggleSound()} />
-      <button type="button" className={`login-sound${sounding ? ' on' : ''}`} onClick={toggleSound} aria-label={sounding ? 'শব্দ বন্ধ করুন' : 'শব্দ চালু করুন'}>
-        {sounding ? <Volume2 size={18} aria-hidden="true" /> : <VolumeX size={18} aria-hidden="true" />}
-        <span>{sounding ? 'শব্দ বন্ধ করুন' : 'শব্দ চালু করুন'}</span>
-      </button>
+      <canvas ref={glowRef} width={64} height={36} className="login-glow" aria-hidden="true" />
+      <div className="login-film">
+        <canvas ref={canvasRef} className="login-stage-canvas" aria-hidden="true" onClick={() => !sounding && toggleSound()} />
+        <button type="button" className={`login-sound${sounding ? ' on' : ''}`} onClick={toggleSound} aria-label={sounding ? 'শব্দ বন্ধ করুন' : 'শব্দ চালু করুন'}>
+          {sounding ? <Volume2 size={18} aria-hidden="true" /> : <VolumeX size={18} aria-hidden="true" />}
+          <span>{sounding ? 'শব্দ বন্ধ করুন' : 'শব্দ চালু করুন'}</span>
+        </button>
+      </div>
       <div className="login-stage-foot">
         <p key={line} className="login-line">
           {words?.who && <b>{words.who}: </b>}
