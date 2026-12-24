@@ -5,7 +5,17 @@
 const DB_NAME = 'toongram_device_storage_v1';
 const DB_VERSION = 1;
 
+let connection = null;
+/** One open connection: a change made right before the page closes can then still be written. */
 function openDeviceDb() {
+  connection ||= connect().catch((err) => {
+    connection = null;
+    throw err;
+  });
+  return connection;
+}
+
+function connect() {
   return new Promise((resolve, reject) => {
     if (typeof indexedDB === 'undefined') {
       reject(new Error('IndexedDB is not available in this browser'));
@@ -30,7 +40,18 @@ function openDeviceDb() {
         db.createObjectStore('kv', { keyPath: 'key' });
       }
     };
-    req.onsuccess = () => resolve(req.result);
+    req.onsuccess = () => {
+      const db = req.result;
+      const forget = () => {
+        connection = null;
+      };
+      db.onclose = forget;
+      db.onversionchange = () => {
+        db.close();
+        forget();
+      };
+      resolve(db);
+    };
     req.onerror = () => reject(req.error);
   });
 }
@@ -49,6 +70,8 @@ async function withStore(storeName, mode, fn) {
     }
     tx.oncomplete = () => resolve(result?._val !== undefined ? result._val : result);
     tx.onerror = () => reject(tx.error);
+    // For instance when the device is full
+    tx.onabort = () => reject(tx.error || new Error('Storage is full'));
   });
 }
 
@@ -90,6 +113,23 @@ export async function setCachedCatalogLocal(catalogData) {
 // ---------------------------------------------------------------------------
 // 2. Local Device Projects CRUD (Zero Hostinger Disk Usage!)
 // ---------------------------------------------------------------------------
+export const newProjectId = () =>
+  `local-proj-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 6)}`;
+
+/** What the list of saved stories shows of a story. */
+export const summarizeProject = (p) => ({
+  id: p.id,
+  title: p.title,
+  description: p.description || '',
+  sceneId: p.sceneId,
+  timeOfDay: p.timeOfDay || 'day',
+  duration: p.duration || 12,
+  characterCount: Array.isArray(p.actors) ? p.actors.length : 0,
+  storageLocation: 'device',
+  createdAt: p.createdAt,
+  updatedAt: p.updatedAt,
+});
+
 export async function listLocalProjects(ownerId = 'local') {
   const db = await openDeviceDb();
   const tx = db.transaction('projects', 'readonly');
@@ -97,25 +137,14 @@ export async function listLocalProjects(ownerId = 'local') {
   return (all || [])
     .filter((p) => !ownerId || p.ownerId === ownerId)
     .sort((a, b) => String(b.updatedAt || '').localeCompare(String(a.updatedAt || '')))
-    .map((p) => ({
-      id: p.id,
-      title: p.title,
-      description: p.description || '',
-      sceneId: p.sceneId,
-      timeOfDay: p.timeOfDay || 'day',
-      duration: p.duration || 12,
-      characterCount: Array.isArray(p.actors) ? p.actors.length : 0,
-      storageLocation: 'device',
-      createdAt: p.createdAt,
-      updatedAt: p.updatedAt,
-    }));
+    .map(summarizeProject);
 }
 
 export async function getLocalProjectById(id) {
   const db = await openDeviceDb();
   const tx = db.transaction('projects', 'readonly');
   const proj = await reqToPromise(tx.objectStore('projects').get(id));
-  if (!proj) throw new Error('Project not found in device storage');
+  if (!proj) throw new Error('গল্পটা এই ডিভাইসে নেই');
   return proj;
 }
 
@@ -133,7 +162,7 @@ export async function saveLocalProject(payload, ownerId = 'local') {
   const id =
     payload?.id && !payload.isTemplate
       ? payload.id
-      : `local-proj-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 6)}`;
+      : newProjectId();
 
   const record = {
     ...payload,
@@ -172,9 +201,9 @@ export async function listLocalCustomCharacters(ownerId = 'local') {
 
 export async function saveLocalCustomCharacter(payload, ownerId = 'local') {
   const cleanName = String(payload?.name || '').trim();
-  if (!cleanName) throw new Error('Character name দিন');
+  if (!cleanName) throw new Error('চরিত্রের নাম দিন');
   const imageDataUrl = payload?.imageDataUrl || payload?.imageUrl;
-  if (!imageDataUrl) throw new Error('Character image সিলেক্ট করুন');
+  if (!imageDataUrl) throw new Error('চরিত্রের ছবি দিন');
 
   const normGender = payload?.gender === 'female' ? 'female' : 'male';
   const id = `local-char-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 6)}`;
@@ -186,7 +215,7 @@ export async function saveLocalCustomCharacter(payload, ownerId = 'local') {
     storageLocation: 'device',
     importType: payload?.importType === 'head-rig' ? 'head-rig' : 'full-sprite',
     name: cleanName.slice(0, 40),
-    role: String(payload?.role || 'Imported Character').trim().slice(0, 48),
+    role: String(payload?.role || 'নিজের চরিত্র').trim().slice(0, 48),
     gender: normGender,
     outfitStyle: payload?.outfitStyle || (normGender === 'female' ? 'kameez' : 'casual'),
     imageUrl: imageDataUrl,

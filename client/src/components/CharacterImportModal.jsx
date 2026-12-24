@@ -4,16 +4,16 @@ import { createCustomCharacter } from '../api';
 import { renderCharacter, subscribeCharacterImageLoad } from '../engine/characterRenderer';
 
 const OUTFIT_CHOICES = [
-  { id: 'casual', label: 'Casual T-Shirt & Jeans' },
-  { id: 'formal', label: 'Formal Suit & Tie' },
-  { id: 'panjabi-pajama', label: 'Panjabi & Pajama' },
-  { id: 'doctor-coat', label: 'Doctor Coat & Stethoscope' },
-  { id: 'police', label: 'Police Officer Uniform' },
-  { id: 'lungi-fatua', label: 'Gramer Fatua & Lungi' },
-  { id: 'saree', label: 'Traditional Saree' },
-  { id: 'kameez', label: 'Salwar Kameez' },
-  { id: 'uniform-boy', label: 'School Uniform (Boy)' },
-  { id: 'uniform-girl', label: 'School Uniform (Girl)' },
+  { id: 'casual', label: 'টি-শার্ট ও জিন্স' },
+  { id: 'formal', label: 'স্যুট ও টাই' },
+  { id: 'panjabi-pajama', label: 'পাঞ্জাবি ও পায়জামা' },
+  { id: 'doctor-coat', label: 'ডাক্তারের কোট' },
+  { id: 'police', label: 'পুলিশের পোশাক' },
+  { id: 'lungi-fatua', label: 'ফতুয়া ও লুঙ্গি' },
+  { id: 'saree', label: 'শাড়ি' },
+  { id: 'kameez', label: 'সালোয়ার কামিজ' },
+  { id: 'uniform-boy', label: 'স্কুলের পোশাক (ছেলে)' },
+  { id: 'uniform-girl', label: 'স্কুলের পোশাক (মেয়ে)' },
 ];
 
 /**
@@ -324,11 +324,11 @@ export default function CharacterImportModal({ isOpen, onClose, onImported }) {
     e.preventDefault();
     setErrorMsg('');
     if (!name.trim()) {
-      setErrorMsg('ক্যারেক্টারের একটি নাম দিন (যেমন: মিনা, রাজু, বস)');
+      setErrorMsg('চরিত্রের একটা নাম দিন (যেমন: মিনা, রাজু, বস)');
       return;
     }
     if (!processedPrimaryUrl) {
-      setErrorMsg('অনুগ্রহ করে ক্যারেক্টারের ছবি (PNG / WebP / SVG / JPG) আপলোড করুন');
+      setErrorMsg('আগে চরিত্রের ছবি দিন');
       return;
     }
 
@@ -371,7 +371,7 @@ export default function CharacterImportModal({ isOpen, onClose, onImported }) {
       const parsed = JSON.parse(text);
       const imgData = parsed.imageDataUrl || parsed.imageUrl;
       if (!parsed.name || !imgData) {
-        throw new Error('Invalid character JSON file (missing name or imageDataUrl)');
+        throw new Error('এটা ToonGram-এর চরিত্রের ফাইল নয়');
       }
       const created = await createCustomCharacter({
         name: parsed.name,
@@ -402,11 +402,11 @@ export default function CharacterImportModal({ isOpen, onClose, onImported }) {
           <div className="modal-title-row">
             <UserPlus size={20} className="accent-icon" />
             <div>
-              <h3>Import Custom Character</h3>
-              <p>নিজের আঁকা PNG/SVG ক্যারেক্টার, ছবির ফেস-রিগ অথবা JSON ক্যারেক্টার ইমপোর্ট করুন</p>
+              <h3>নিজের চরিত্র যোগ করুন</h3>
+              <p>নিজের আঁকা ছবি বা মুখের ছবি দিন, চরিত্র হয়ে নড়বে ও কথা বলবে।</p>
             </div>
           </div>
-          <button type="button" className="icon-btn" onClick={onClose}>
+          <button type="button" className="icon-btn" aria-label="বন্ধ করুন" onClick={onClose}>
             <X size={18} />
           </button>
         </div>
@@ -417,14 +417,14 @@ export default function CharacterImportModal({ isOpen, onClose, onImported }) {
             className={`tab-pill ${tab === 'image' ? 'active' : ''}`}
             onClick={() => setTab('image')}
           >
-            <Upload size={14} /> Image / PNG / Face Rig
+            <Upload size={14} /> ছবি থেকে
           </button>
           <button
             type="button"
             className={`tab-pill ${tab === 'json' ? 'active' : ''}`}
             onClick={() => setTab('json')}
           >
-            <FileJson size={14} /> Import Character JSON
+            <FileJson size={14} /> ফাইল থেকে
           </button>
         </div>
 
@@ -439,10 +439,10 @@ export default function CharacterImportModal({ isOpen, onClose, onImported }) {
 
                 <div className="preview-action-pills">
                   {[
-                    { id: 'talk', label: '🗣️ Lip-Sync' },
-                    { id: 'walk', label: '🚶 Walk' },
-                    { id: 'wave', label: '👋 Wave' },
-                    { id: 'happy', label: '🎉 Jump' },
+                    { id: 'talk', label: '🗣️ কথা' },
+                    { id: 'walk', label: '🚶 হাঁটা' },
+                    { id: 'wave', label: '👋 হাত নাড়া' },
+                    { id: 'happy', label: '🎉 খুশি' },
                   ].map((act) => (
                     <button
                       key={act.id}
@@ -457,7 +457,7 @@ export default function CharacterImportModal({ isOpen, onClose, onImported }) {
 
                 <label className="btn-primary btn-full upload-char-btn">
                   <Upload size={15} />
-                  <span>{processedPrimaryUrl ? 'Change Character Image' : 'Choose PNG / JPG / SVG'}</span>
+                  <span>{processedPrimaryUrl ? 'ছবি বদলান' : 'ছবি বাছুন (PNG বা JPG)'}</span>
                   <input type="file" accept="image/*" hidden onChange={handlePrimaryFileSelect} />
                 </label>
 
@@ -469,11 +469,11 @@ export default function CharacterImportModal({ isOpen, onClose, onImported }) {
                         checked={removeBg}
                         onChange={(e) => setRemoveBg(e.target.checked)}
                       />
-                      <span><Wand2 size={12} /> Auto Remove White/Solid Background</span>
+                      <span><Wand2 size={12} /> ছবির পেছনের এক রঙের অংশ মুছুন</span>
                     </label>
                     {removeBg && (
                       <div className="scale-inline" style={{ marginTop: 5 }}>
-                        <span>BG Tolerance: {bgTolerance}</span>
+                        <span>কতটা মুছবে: {bgTolerance}</span>
                         <input
                           type="range"
                           min={12}
@@ -489,39 +489,39 @@ export default function CharacterImportModal({ isOpen, onClose, onImported }) {
 
               {/* Right Column: Rig Mode, Identity & Lip-Sync Controls */}
               <div className="char-settings-col">
-                <label className="field-label">Import Mode</label>
+                <label className="field-label">কীভাবে বানাবেন</label>
                 <div className="import-mode-cards">
                   <button
                     type="button"
                     className={`mode-choice-btn ${importType === 'full-sprite' ? 'active' : ''}`}
                     onClick={() => setImportType('full-sprite')}
                   >
-                    <strong>Full Character Image</strong>
-                    <small>পুরো কার্টুন PNG/SVG বডি + পাপেট মোশন</small>
+                    <strong>পুরো শরীরের ছবি</strong>
+                    <small>ছবিটাই পুতুলের মতো নড়বে</small>
                   </button>
                   <button
                     type="button"
                     className={`mode-choice-btn ${importType === 'head-rig' ? 'active' : ''}`}
                     onClick={() => setImportType('head-rig')}
                   >
-                    <strong>Face on 2D Rigged Body</strong>
-                    <small>আপনার মুখ/মাথা + অ্যানিমেটেড হাত-পা ও ড্রেস</small>
+                    <strong>শুধু মুখের ছবি</strong>
+                    <small>মুখটা কার্টুনের শরীরে বসবে, হাত-পা নড়বে</small>
                   </button>
                 </div>
 
                 <div className="field-row-2col" style={{ marginTop: 8 }}>
                   <div>
-                    <label className="field-label">Character Name *</label>
+                    <label className="field-label">চরিত্রের নাম *</label>
                     <input
                       type="text"
                       className="studio-input"
-                      placeholder="e.g. মিনা / রাজু"
+                      placeholder="যেমন: মিনা"
                       value={name}
                       onChange={(e) => setName(e.target.value)}
                     />
                   </div>
                   <div>
-                    <label className="field-label">Gender / Voice</label>
+                    <label className="field-label">ছেলে না মেয়ে</label>
                     <select
                       className="studio-select"
                       value={gender}
@@ -534,26 +534,26 @@ export default function CharacterImportModal({ isOpen, onClose, onImported }) {
                         }
                       }}
                     >
-                      <option value="male">Male</option>
-                      <option value="female">Female</option>
+                      <option value="male">পুরুষ</option>
+                      <option value="female">নারী</option>
                     </select>
                   </div>
                 </div>
 
                 <div className="field-row-2col" style={{ marginTop: 8 }}>
                   <div>
-                    <label className="field-label">Role / Label</label>
+                    <label className="field-label">পরিচয়</label>
                     <input
                       type="text"
                       className="studio-input"
-                      placeholder="e.g. Hero, Friend..."
+                      placeholder="যেমন: বন্ধু"
                       value={role}
                       onChange={(e) => setRole(e.target.value)}
                     />
                   </div>
                   {importType === 'head-rig' ? (
                     <div>
-                      <label className="field-label">2D Body Outfit</label>
+                      <label className="field-label">পোশাক</label>
                       <select
                         className="studio-select"
                         value={outfitStyle}
@@ -568,7 +568,7 @@ export default function CharacterImportModal({ isOpen, onClose, onImported }) {
                     </div>
                   ) : (
                     <div>
-                      <label className="field-label">Height ({spriteHeight}px)</label>
+                      <label className="field-label">উচ্চতা ({spriteHeight})</label>
                       <input
                         type="range"
                         min={100}
@@ -583,7 +583,7 @@ export default function CharacterImportModal({ isOpen, onClose, onImported }) {
 
                 {importType === 'head-rig' && (
                   <div className="scale-inline" style={{ marginTop: 6 }}>
-                    <span>Head Size: {headScale.toFixed(2)}x</span>
+                    <span>মাথার আকার: {headScale.toFixed(2)}x</span>
                     <input
                       type="range"
                       min={0.7}
@@ -604,14 +604,14 @@ export default function CharacterImportModal({ isOpen, onClose, onImported }) {
                         checked={mouthEnabled}
                         onChange={(e) => setMouthEnabled(e.target.checked)}
                       />
-                      <span><Volume2 size={13} className="accent-icon" /> Animated 2D Lip-Sync Mouth</span>
+                      <span><Volume2 size={13} className="accent-icon" /> কথা বলার সময় মুখ নড়বে</span>
                     </label>
                   </div>
 
                   {mouthEnabled && !processedTalkUrl && (
                     <div className="mouth-sliders-grid">
                       <div>
-                        <span>Mouth X ({mouthX})</span>
+                        <span>ডানে-বাঁয়ে ({mouthX})</span>
                         <input
                           type="range"
                           min={-40}
@@ -621,7 +621,7 @@ export default function CharacterImportModal({ isOpen, onClose, onImported }) {
                         />
                       </div>
                       <div>
-                        <span>Mouth Y ({mouthY})</span>
+                        <span>উপরে-নিচে ({mouthY})</span>
                         <input
                           type="range"
                           min={-55}
@@ -631,7 +631,7 @@ export default function CharacterImportModal({ isOpen, onClose, onImported }) {
                         />
                       </div>
                       <div>
-                        <span>Mouth Size ({mouthScale.toFixed(1)}x)</span>
+                        <span>আকার ({mouthScale.toFixed(1)}x)</span>
                         <input
                           type="range"
                           min={0.5}
@@ -648,7 +648,7 @@ export default function CharacterImportModal({ isOpen, onClose, onImported }) {
                     <div className="optional-talk-frame">
                       <label className="btn-secondary btn-xs">
                         <Upload size={12} />{' '}
-                        {processedTalkUrl ? ' Open-Mouth Image Added ✓' : 'Optional: Open-Mouth 2nd PNG'}
+                        {processedTalkUrl ? 'মুখ খোলা ছবি দেওয়া হয়েছে ✓' : 'মুখ খোলা আরেকটা ছবি (না দিলেও চলে)'}
                         <input type="file" accept="image/*" hidden onChange={handleTalkFileSelect} />
                       </label>
                       {processedTalkUrl && (
@@ -660,7 +660,7 @@ export default function CharacterImportModal({ isOpen, onClose, onImported }) {
                             setProcessedTalkUrl('');
                           }}
                         >
-                          Remove
+                          সরান
                         </button>
                       )}
                     </div>
@@ -676,19 +676,19 @@ export default function CharacterImportModal({ isOpen, onClose, onImported }) {
                   disabled={submitting}
                 >
                   <Sparkles size={15} />
-                  {submitting ? 'Importing Character...' : 'Save & Add Character to Studio'}
+                  {submitting ? 'যোগ হচ্ছে...' : 'সেভ করে মঞ্চে আনুন'}
                 </button>
               </div>
             </form>
           ) : (
             <div className="json-import-box">
               <FileJson size={36} className="accent-icon" />
-              <h4>Import Character (.json)</h4>
+              <h4>ফাইল থেকে চরিত্র আনুন</h4>
               <p>
-                ToonGram 2D থেকে এক্সপোর্ট করা <code>.toongram-char.json</code> ফাইল সিলেক্ট করলে সাথে সাথে আপনার অ্যাকাউন্টে যুক্ত হয়ে যাবে।
+                এই স্টুডিও থেকে নামানো <code>.toongram-char.json</code> ফাইলটা দিন।
               </p>
               <label className="btn-primary" style={{ marginTop: 10, cursor: 'pointer' }}>
-                <Upload size={15} /> Choose Character JSON File
+                <Upload size={15} /> ফাইল বাছুন
                 <input type="file" accept=".json,application/json" hidden onChange={handleImportJsonFile} />
               </label>
               {errorMsg && <div className="or-error-banner" style={{ marginTop: 10 }}>{errorMsg}</div>}

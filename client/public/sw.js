@@ -6,7 +6,7 @@ const STATIC_CACHE = 'toongram-static-v4';
 const VOICE_CACHE = 'toongram-voices-v1';
 const MAX_ASSETS = 16; // enough for the current version, older files make room
 
-const PRECACHE_URLS = ['/', '/manifest.json'];
+const PRECACHE_URLS = ['/', '/icon-192.png'];
 
 self.addEventListener('install', (event) => {
   self.skipWaiting();
