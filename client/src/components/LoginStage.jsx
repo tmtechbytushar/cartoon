@@ -2,6 +2,7 @@ import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { renderSceneBackground, renderSceneForegroundAndAtmosphere } from '../engine/sceneRenderer';
 import { evaluateActorAtTime, renderCharacter } from '../engine/characterRenderer';
 import { Volume2, VolumeX } from 'lucide-react';
+import { createSoundscape, prepareSounds } from '../engine/soundscape';
 import { LOGIN_VOICES } from './loginVoices';
 
 const SHOT = 7; // seconds per scene
@@ -55,6 +56,10 @@ const SHOTS = [
 /** When each shot's line is spoken. */
 const LINE_AT = SHOTS.map((s) => s.actors.flatMap(([, , blocks]) => blocks).find((b) => b.id === 'say').startTime);
 
+/** Is the line being spoken, and when does somebody get a fright? */
+const LINE_END = SHOTS.map((s, i) => LINE_AT[i] + LOGIN_VOICES[s.id].duration);
+const FRIGHTS = SHOTS.map((s) => s.actors.flatMap(([, , blocks]) => blocks.filter((b) => b.action === 'scared').map((b) => b.startTime)));
+
 export default function LoginStage({ characters }) {
   const canvasRef = useRef(null);
   const barsRef = useRef([]);
@@ -68,6 +73,9 @@ export default function LoginStage({ characters }) {
   const wantRef = useRef(true);
   const tokenRef = useRef(0);
   const speakRef = useRef(() => {});
+  const effectsRef = useRef(null);
+  const soundingRef = useRef(sounding);
+  soundingRef.current = sounding;
 
   useEffect(() => {
     const audio = new Audio();
@@ -95,6 +103,31 @@ export default function LoginStage({ characters }) {
       tokenRef.current += 1;
       audio.pause();
       audio.removeAttribute('src');
+    };
+  }, []);
+
+  // Buses, birds and creaking doors: made on the device, nothing is downloaded for them
+  useEffect(() => {
+    const AudioCtx = window.AudioContext || window.webkitAudioContext;
+    if (!AudioCtx) return undefined;
+    const ctx = new AudioCtx();
+    effectsRef.current = { ctx, player: createSoundscape(ctx, ctx.destination) };
+    prepareSounds(SHOTS.map((s) => ({ sceneId: s.id, timeOfDay: s.tod })));
+    const wake = () => {
+      if (ctx.state === 'suspended') ctx.resume().catch(() => {});
+    };
+    document.addEventListener('click', wake, true);
+    document.addEventListener('keydown', wake, true);
+    const hush = () => {
+      if (document.hidden) effectsRef.current?.player.stop();
+    };
+    document.addEventListener('visibilitychange', hush);
+    return () => {
+      document.removeEventListener('click', wake, true);
+      document.removeEventListener('keydown', wake, true);
+      document.removeEventListener('visibilitychange', hush);
+      effectsRef.current = null;
+      ctx.close().catch(() => {});
     };
   }, []);
 
@@ -169,6 +202,15 @@ export default function LoginStage({ characters }) {
       } else if (!still && since < 0.4 && spokenRef.current !== index) {
         spokenRef.current = index;
         if (wantRef.current && !document.hidden && document.hasFocus()) speakRef.current(index, since);
+      }
+      const effects = effectsRef.current;
+      if (effects) {
+        if (soundingRef.current && effects.ctx.state === 'running' && !document.hidden && document.hasFocus()) {
+          effects.player.update({
+            scene: shot, timeOfDay: shot.tod, local: t, length: SHOT, frights: FRIGHTS[index],
+            speaking: t >= LINE_AT[index] && t < LINE_END[index],
+          });
+        } else if (effects.player.active) effects.player.stop();
       }
       const { width, height } = canvas;
       const k = Math.max(width / 960, height / 540);
