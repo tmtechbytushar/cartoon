@@ -1,5 +1,5 @@
 // Pixel size of the stage canvas: Full HD on computers, HD on phones, and a step
-// smaller whenever playback cannot keep up. Coordinates stay 960x540 everywhere.
+// smaller whenever playback cannot keep up. Other shapes of video have the same short side.
 
 const isPhone = () => window.innerWidth <= 900 || /Android|iPhone|iPad|iPod/i.test(navigator.userAgent);
 

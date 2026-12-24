@@ -11,6 +11,7 @@ import {
   Users,
   Package,
   Mic,
+  Proportions,
   Square,
   Upload,
   Volume2,
@@ -84,6 +85,8 @@ import NewStoryModal from './components/NewStoryModal';
 import { createSoundscape, frightsOf, prepareSounds } from './engine/soundscape';
 import AnimalMoves from './components/AnimalMoves';
 import { createStageScale } from './engine/stageScale';
+import { createCamera, drawBackdrop, frameOf, placeStage, savedFrame, saveFrame, subtitleStyle } from './engine/videoFrame';
+import VideoFrameModal from './components/VideoFrameModal';
 import { evaluateActorAtTime, renderCharacter, MOVABLE_ACTIONS } from './engine/characterRenderer';
 import {
   createLiveMicRecorder,
@@ -291,6 +294,7 @@ const lastProjectKey = (userId) => `toongram_last_project:${userId}`;
 function copyOfTemplate(tpl) {
   return {
     ...JSON.parse(JSON.stringify(tpl)),
+    ...savedFrame(),
     id: newProjectId(),
     isTemplate: false,
     createdAt: new Date().toISOString(),
@@ -327,6 +331,7 @@ export default function App() {
   const storedRef = useRef(null); // the project as it was last written to the device
   const [saveState, setSaveState] = useState('saved'); // 'saved' | 'dirty' | 'failed'
   const [moreOpen, setMoreOpen] = useState(false);
+  const [frameOpen, setFrameOpen] = useState(false);
   const [guideOpen, setGuideOpen] = useState(() => !localStorage.getItem(GUIDE_SEEN));
   const [project, setProject] = useState(null);
   const [loading, setLoading] = useState(false);
@@ -394,6 +399,8 @@ export default function App() {
   const activeClipIdRef = useRef(null);
   const bgLayerRef = useRef({ canvas: null, key: '', at: 0 });
   const [stageScale] = useState(createStageScale);
+  const cameraRef = useRef({}); // the camera for one version of the story
+  const stagePlaceRef = useRef(null); // where the stage lies in the picture that is shown
   const drawCostRef = useRef(0);
   const frameGapRef = useRef(16);
   const lowPowerRef = useRef(false);
@@ -1252,6 +1259,35 @@ export default function App() {
     });
   };
 
+  /** First stage column in the picture at a moment, for shapes that show only a part of the scene. */
+  const cameraLeftAt = (proj, frame, t) => {
+    const kept = cameraRef.current;
+    if (kept.proj !== proj || kept.frame !== frame) {
+      const sceneAt = (at) => {
+        const clip = getActiveSceneClipAtTime(proj, at);
+        const start = Math.min(at, Number(clip?.startTime) || 0);
+        return { start, end: Math.max(at + 0.01, start + (Number(clip?.duration) || 12)), clip };
+      };
+      const peopleAt = (at) => {
+        const cfg = { ...(proj.sceneSettings || {}), ...(sceneAt(at).clip?.sceneSettings || {}) };
+        const zoom = Number(cfg.cameraZoom) || 1;
+        const panX = Number(cfg.cameraPanX) || 0;
+        return (proj.actors || []).filter((a) => !a.hidden).flatMap((a) => {
+          const s = evaluateActorAtTime(a, at);
+          if (s.action === 'hide') return [];
+          return [{
+            key: a.instanceId,
+            x: (s.x - STAGE_WIDTH / 2 - panX) * zoom + STAGE_WIDTH / 2,
+            speaking: Boolean(s.activeBlock?.dialogue),
+            moving: MOVABLE_ACTIONS.has(s.action),
+          }];
+        });
+      };
+      cameraRef.current = { proj, frame, at: createCamera({ width: (STAGE_HEIGHT * frame.w) / frame.h, peopleAt, sceneAt }) };
+    }
+    return cameraRef.current.at(t);
+  };
+
   // Direct Canvas Renderer Function (Updated with latest studio state, invoked by 60fps RAF without React re-renders!)
   drawStageFrameRef.current = (renderTime, ambTime) => {
     const canvas = canvasRef.current;
@@ -1276,12 +1312,25 @@ export default function App() {
 
     // Drawn at a higher pixel size; every coordinate below stays in 960x540 stage units
     const px = stageScale({ gap: frameGapRef.current, isPlaying, isExporting });
-    if (canvas.width !== Math.round(STAGE_WIDTH * px)) {
-      canvas.width = Math.round(STAGE_WIDTH * px);
-      canvas.height = Math.round(STAGE_HEIGHT * px);
+    const frame = frameOf(proj);
+    if (canvas.width !== Math.round(frame.w * px) || canvas.height !== Math.round(frame.h * px)) {
+      canvas.width = Math.round(frame.w * px);
+      canvas.height = Math.round(frame.h * px);
     }
     ctx.setTransform(px, 0, 0, px, 0, 0);
-    ctx.clearRect(0, 0, STAGE_WIDTH, STAGE_HEIGHT);
+    ctx.clearRect(0, 0, frame.w, frame.h);
+    // While something is dragged the camera holds still, or it would run after the finger
+    const held = dragStateRef.current && stagePlaceRef.current?.frame === frame ? stagePlaceRef.current : null;
+    const place = held || { ...placeStage(frame, proj.frameFit, frame.id === '16:9' || proj.frameFit === 'whole' ? 0 : cameraLeftAt(proj, frame, renderTime)), frame };
+    stagePlaceRef.current = place;
+    ctx.save();
+    ctx.translate(place.x, place.y);
+    ctx.scale(place.k, place.k);
+    if (place.whole) {
+      ctx.beginPath();
+      ctx.rect(0, 0, STAGE_WIDTH, STAGE_HEIGHT);
+      ctx.clip();
+    }
 
     // Apply Camera Zoom & Pan
     ctx.save();
@@ -1298,9 +1347,10 @@ export default function App() {
       if (!layer.canvas) {
         layer.canvas = document.createElement('canvas');
       }
-      if (layer.canvas.width !== canvas.width) {
-        layer.canvas.width = canvas.width;
-        layer.canvas.height = canvas.height;
+      // Always the whole stage: the camera may move on before it is drawn again
+      if (layer.canvas.width !== Math.round(STAGE_WIDTH * px)) {
+        layer.canvas.width = Math.round(STAGE_WIDTH * px);
+        layer.canvas.height = Math.round(STAGE_HEIGHT * px);
         layer.key = '';
       }
       const key = `${scene?.id}|${frameTimeOfDay}|${JSON.stringify(frameSceneSettings)}`;
@@ -1319,8 +1369,8 @@ export default function App() {
         bctx.restore();
       }
       ctx.save();
-      ctx.setTransform(1, 0, 0, 1, 0, 0);
-      ctx.drawImage(layer.canvas, 0, 0);
+      ctx.setTransform(px * place.k, 0, 0, px * place.k, px * place.x, px * place.y);
+      ctx.drawImage(layer.canvas, 0, 0, STAGE_WIDTH, STAGE_HEIGHT);
       ctx.restore();
     } else {
       renderSceneBackground(ctx, scene, frameTimeOfDay, animT, frameSceneSettings, { clock, traffic: false });
@@ -1512,6 +1562,8 @@ export default function App() {
     }
 
     ctx.restore();
+    ctx.restore();
+    if (place.whole) drawBackdrop(ctx, frame, place, px);
 
     // 6. Screen-Space Progressive 2-Line Cinema Subtitles
     if (proj.showSubtitles !== false && activeDialogues.length > 0) {
@@ -1519,8 +1571,9 @@ export default function App() {
       const allWords = String(latest.text || '').trim().split(/\s+/).filter(Boolean);
 
       if (allWords.length > 0) {
+        const look = subtitleStyle(frame, place);
         // Even parts, so no single word is left alone at the end
-        const wordsPerChunk = Math.ceil(allWords.length / Math.ceil(allWords.length / 14));
+        const wordsPerChunk = Math.ceil(allWords.length / Math.ceil(allWords.length / look.words));
         const chunks = [];
         for (let i = 0; i < allWords.length; i += wordsPerChunk) {
           chunks.push(allWords.slice(i, i + wordsPerChunk).join(' '));
@@ -1532,12 +1585,12 @@ export default function App() {
         const chunkText = `${latest.speaker}: "${chunks[chunkIdx]}"`;
 
         ctx.save();
-        ctx.font = '600 16.5px "Hind Siliguri", Inter, sans-serif';
-        const maxLineW = 780;
+        ctx.font = `600 ${look.font}px "Hind Siliguri", Inter, sans-serif`;
+        const maxLineW = look.width;
 
         const chunkWords = chunkText.split(' ');
         const cached = subtitleCacheRef.current;
-        const isCached = cached.text === chunkText;
+        const isCached = cached.text === chunkText && cached.frame === frame;
         const lines = isCached ? [...cached.lines] : [];
         let curLine = '';
         for (const w of isCached ? [] : chunkWords) {
@@ -1550,19 +1603,19 @@ export default function App() {
           }
         }
         if (curLine) lines.push(curLine);
-        const visibleLines = lines.slice(0, 2);
+        const visibleLines = lines.slice(0, look.rows);
 
         const widestLine = isCached
           ? cached.widest
           : Math.max(...visibleLines.map((ln) => ctx.measureText(ln).width));
         if (!isCached) {
-          subtitleCacheRef.current = { text: chunkText, lines: visibleLines, widest: widestLine };
+          subtitleCacheRef.current = { text: chunkText, frame, lines: visibleLines, widest: widestLine };
         }
-        const boxW = Math.min(860, widestLine + 38);
-        const lineH = 23;
+        const boxW = Math.min(look.box, widestLine + 38);
+        const lineH = look.line;
         const boxH = visibleLines.length * lineH + 16;
-        const boxX = (STAGE_WIDTH - boxW) / 2;
-        const boxY = STAGE_HEIGHT - boxH - 16;
+        const boxX = (frame.w - boxW) / 2;
+        const boxY = look.top ?? look.bottom - boxH;
 
         ctx.fillStyle = 'rgba(15, 23, 42, 0.86)';
         ctx.beginPath();
@@ -1573,7 +1626,7 @@ export default function App() {
         ctx.textAlign = 'center';
         ctx.textBaseline = 'middle';
         visibleLines.forEach((ln, idx) => {
-          ctx.fillText(ln, STAGE_WIDTH / 2, boxY + 10 + idx * lineH + lineH / 2 - 2);
+          ctx.fillText(ln, frame.w / 2, boxY + 10 + idx * lineH + lineH / 2 - 2);
         });
         ctx.restore();
       }
@@ -1715,8 +1768,9 @@ export default function App() {
     const canvas = canvasRef.current;
     const rect = canvas.getBoundingClientRect();
     const ptSrc = e.touches?.[0] || e.changedTouches?.[0] || e;
-    const rawX = ((ptSrc.clientX - rect.left) / Math.max(1, rect.width)) * STAGE_WIDTH;
-    const rawY = ((ptSrc.clientY - rect.top) / Math.max(1, rect.height)) * STAGE_HEIGHT;
+    const place = stagePlaceRef.current || { ...placeStage(frameOf(project), 'follow', 0), frame: frameOf(project) };
+    const rawX = (((ptSrc.clientX - rect.left) / Math.max(1, rect.width)) * place.frame.w - place.x) / place.k;
+    const rawY = (((ptSrc.clientY - rect.top) / Math.max(1, rect.height)) * place.frame.h - place.y) / place.k;
     const zoom = Number(currentSceneSettings.cameraZoom) || 1.0;
     const panX = Number(currentSceneSettings.cameraPanX) || 0;
     return {
@@ -2823,7 +2877,7 @@ export default function App() {
   /** Opens what the AI made of a story. Returns false when the user stays with the old one. */
   const handleCreateAiStory = async ({ project: made, scenes, people, cut, voiceError }) => {
     if (!(await leaveProject())) return false;
-    openProject({ ...made, id: newProjectId(), createdAt: new Date().toISOString() });
+    openProject({ ...made, ...savedFrame(), id: newProjectId(), createdAt: new Date().toISOString() });
     storedRef.current = null; // kept from the start, like every new story
     setMobilePanel('preview');
     setAiStoryOpen(false);
@@ -2846,6 +2900,7 @@ export default function App() {
       timeOfDay: 'day',
       duration,
       showSubtitles: true,
+      ...savedFrame(),
       sceneSettings: { ...DEFAULT_SCENE_SETTINGS },
       sceneClips: [{ id: 'sc-1', sceneId, startTime: 0, duration }],
       props: [],
@@ -3273,6 +3328,13 @@ export default function App() {
     window.addEventListener('pointerup', onUp);
     window.addEventListener('pointercancel', onCancel);
     window.addEventListener('touchmove', blockTouchScroll, { passive: false });
+  };
+
+  const videoFrame = frameOf(project);
+  const handleFrameChange = (choice) => {
+    saveFrame(choice);
+    history.mark();
+    setProject((p) => ({ ...p, ...choice }));
   };
 
   const handleStageDrop = (e) => {
@@ -3935,8 +3997,9 @@ export default function App() {
 
         {/* CENTER STAGE */}
         <main className="stage-workspace">
+          <div className="stage-fit" style={{ '--ar': videoFrame.w / videoFrame.h }}>
           <div
-            className="canvas-frame-wrap"
+            className={`canvas-frame-wrap ${videoFrame.id === '16:9' ? '' : 'narrow'}`}
             onDragOver={(e) => {
               e.preventDefault();
               e.dataTransfer.dropEffect = 'copy';
@@ -3994,6 +4057,7 @@ export default function App() {
               onPointerCancel={handleCanvasPointerUp}
             />
           </div>
+          </div>
 
           <div className="stage-transport-bar">
             <div className="transport-left">
@@ -4031,6 +4095,9 @@ export default function App() {
             />
 
             <div className="transport-right">
+              <button type="button" className="frame-btn" title="ভিডিওর মাপ বদলান" aria-label={`ভিডিওর মাপ ${videoFrame.id}, বদলান`} disabled={isExporting} onClick={() => setFrameOpen(true)}>
+                <Proportions size={15} /> {videoFrame.id}
+              </button>
               <label className="loop-check hdr-extra">
                 <input
                   type="checkbox"
@@ -5365,6 +5432,9 @@ export default function App() {
             <button type="button" role="menuitem" className="phone-only" onClick={openSavedMenu}>
               <FolderOpen size={18} /> আমার গল্প ({savedProjects.length})
             </button>
+            <button type="button" role="menuitem" onClick={() => setFrameOpen(true)} disabled={isExporting}>
+              <Proportions size={18} /> ভিডিওর মাপ ({videoFrame.id})
+            </button>
             <div className="more-row phone-only">
               <span>দৃশ্যের সময়</span>
               <div className="segmented-ctrl">
@@ -5471,6 +5541,10 @@ export default function App() {
             ))}
           </div>
         </>
+      )}
+
+      {frameOpen && project && !isExporting && (
+        <VideoFrameModal frame={videoFrame.id} fit={project.frameFit === 'whole' ? 'whole' : 'follow'} onChange={handleFrameChange} onClose={() => setFrameOpen(false)} />
       )}
 
       {newStoryOpen && (
