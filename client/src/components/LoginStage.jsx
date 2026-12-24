@@ -1,9 +1,19 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { renderSceneBackground, renderSceneForegroundAndAtmosphere } from '../engine/sceneRenderer';
 import { evaluateActorAtTime, renderCharacter } from '../engine/characterRenderer';
+import { Volume2, VolumeX } from 'lucide-react';
+import { LOGIN_VOICES } from './loginVoices';
 
 const SHOT = 7; // seconds per scene
 const FADE = 0.45;
+
+const SOUND_KEY = 'toongram_login_sound';
+
+/** A spoken line, as long as its voice. */
+const say = (shotId, startTime, x, y, extra = {}) => ({
+  id: 'say', action: 'talk', startTime, duration: LOGIN_VOICES[shotId].duration + 0.15, fromX: x, toX: x, fromY: y, toY: y,
+  expression: 'happy', dialogue: ' ', voiceClip: LOGIN_VOICES[shotId], ...extra,
+});
 
 const block = (id, action, startTime, duration, fromX, toX, y, extra = {}) => ({
   id, action, startTime, duration, fromX, toX, fromY: y, toY: y, expression: 'happy', dialogue: '', ...extra,
@@ -15,15 +25,15 @@ const SHOTS = [
     id: 'uthan', tod: 'day', label: 'বাড়ির উঠান', groundY: 442,
     line: 'রিমা, আজ একটা নতুন গল্প বানাবো!',
     actors: [
-      ['rahim', false, [block('a', 'walk', 0, 1.8, 300, 412, 448), block('b', 'talk', 1.8, 3.4, 412, 412, 448, { dialogue: 'রিমা, আজ একটা নতুন গল্প বানাবো!' }), block('c', 'wave', 5.2, 3, 412, 412, 448)]],
-      ['rima', true, [block('a', 'idle', 0, 5.2, 566, 566, 446), block('b', 'clap', 5.2, 3, 566, 566, 446)]],
+      ['rahim', false, [block('a', 'walk', 0, 1.8, 300, 412, 448), say('uthan', 1.8, 412, 448), block('c', 'wave', 4.5, 4, 412, 412, 448)]],
+      ['rima', true, [block('a', 'idle', 0, 4.5, 566, 566, 446), block('b', 'clap', 4.5, 4, 566, 566, 446)]],
     ],
   },
   {
     id: 'highway', tod: 'sunset', label: 'মহাসড়ক', groundY: 474,
     line: 'এই গাড়িটা ধরতে হবে, চলো!',
     actors: [
-      ['sajid', false, [block('a', 'talk', 0, 3.2, 404, 404, 480, { dialogue: 'এই গাড়িটা ধরতে হবে, চলো!' }), block('b', 'walk', 3.2, 5, 404, 640, 480)]],
+      ['sajid', false, [block('a', 'idle', 0, 0.8, 404, 404, 480), say('highway', 0.8, 404, 480), block('b', 'walk', 2.89, 5.3, 404, 640, 480)]],
       ['nadia', false, [block('a', 'idle', 0, 3.4, 540, 540, 478), block('b', 'walk', 3.4, 5, 540, 780, 478)]],
     ],
   },
@@ -31,25 +41,92 @@ const SHOTS = [
     id: 'bhuter-ghor', tod: 'night', label: 'ভূতুড়ে ঘর', groundY: 446,
     line: 'ছবির চোখ দুটো কি নড়ে উঠলো?',
     actors: [
-      ['arafat', false, [block('a', 'walk', 0, 2.2, 330, 486, 450, { expression: 'surprised' }), block('b', 'talk', 2.2, 2.6, 486, 486, 450, { dialogue: 'ছবির চোখ দুটো কি নড়ে উঠলো?', expression: 'surprised' }), block('c', 'scared', 4.8, 3, 486, 486, 450, { expression: 'surprised' })]],
+      ['arafat', false, [block('a', 'walk', 0, 2.2, 330, 486, 450, { expression: 'surprised' }), say('bhuter-ghor', 2.2, 486, 450, { expression: 'surprised' }), block('c', 'scared', 4.48, 4, 486, 486, 450, { expression: 'surprised' })]],
     ],
   },
   {
     id: 'pukur-ghat', tod: 'day', label: 'পুকুর ঘাট', groundY: 446,
     line: 'দাদু, আরেকটা গল্প বলো না!',
     actors: [
-      ['abdul-dada', false, [block('a', 'idle', 0, 3.6, 408, 408, 450), block('b', 'laugh', 3.6, 4, 408, 408, 450)]],
-      ['mimi', true, [block('a', 'talk', 0.4, 3.2, 540, 540, 452, { dialogue: 'দাদু, আরেকটা গল্প বলো না!' }), block('b', 'happy', 3.6, 4, 540, 540, 452)]],
+      ['abdul-dada', false, [block('a', 'idle', 0, 3.3, 408, 408, 450), block('b', 'laugh', 3.3, 5, 408, 408, 450)]],
+      ['mimi', true, [block('a', 'idle', 0, 0.9, 540, 540, 452), say('pukur-ghat', 0.9, 540, 452), block('b', 'happy', 3.08, 5, 540, 540, 452)]],
     ],
   },
 ];
+
+/** When each shot's line is spoken. */
+const LINE_AT = SHOTS.map((s) => s.actors.flatMap(([, , blocks]) => blocks).find((b) => b.id === 'say').startTime);
 
 export default function LoginStage({ characters }) {
   const canvasRef = useRef(null);
   const barsRef = useRef([]);
   const clockRef = useRef(0);
+  const spokenRef = useRef(-1);
   const charsRef = useRef({});
   const [current, setCurrent] = useState(0);
+  // Browsers keep a page silent until the visitor touches it, so this follows what really plays
+  const [sounding, setSounding] = useState(false);
+  const audioRef = useRef(null);
+  const wantRef = useRef(true);
+  const tokenRef = useRef(0);
+  const speakRef = useRef(() => {});
+
+  useEffect(() => {
+    const audio = new Audio();
+    audioRef.current = audio;
+    try {
+      wantRef.current = localStorage.getItem(SOUND_KEY) !== 'off';
+    } catch {}
+    // One file at a time and only when it is needed; the device keeps them afterwards
+    speakRef.current = (index, offset = 0) => {
+      const token = ++tokenRef.current;
+      const url = LOGIN_VOICES[SHOTS[index].id].audioUrl;
+      if (!audio.src.endsWith(url)) audio.src = url;
+      audio.currentTime = offset;
+      audio.play().then(
+        () => token === tokenRef.current && setSounding(true),
+        (err) => token === tokenRef.current && err.name === 'NotAllowedError' && setSounding(false)
+      );
+    };
+    const hush = () => {
+      if (document.hidden || !document.hasFocus()) audio.pause();
+    };
+    document.addEventListener('visibilitychange', hush);
+    // Also when the Google window opens
+    window.addEventListener('blur', hush);
+    return () => {
+      document.removeEventListener('visibilitychange', hush);
+      window.removeEventListener('blur', hush);
+      tokenRef.current += 1;
+      audio.pause();
+      audio.removeAttribute('src');
+    };
+  }, []);
+
+  /** Goes to a shot; with sound on, straight to its line (phones only allow sound that starts in the tap itself). */
+  const goTo = (index) => {
+    if (wantRef.current) {
+      clockRef.current = index * SHOT + LINE_AT[index];
+      spokenRef.current = index;
+      speakRef.current(index);
+    } else {
+      clockRef.current = index * SHOT + FADE;
+    }
+  };
+
+  const toggleSound = () => {
+    wantRef.current = !sounding;
+    try {
+      localStorage.setItem(SOUND_KEY, wantRef.current ? 'on' : 'off');
+    } catch {}
+    if (wantRef.current) {
+      goTo(current);
+    } else {
+      tokenRef.current += 1;
+      audioRef.current?.pause();
+      setSounding(false);
+    }
+  };
 
   charsRef.current = useMemo(() => Object.fromEntries((characters || []).map((c) => [c.id, c])), [characters]);
 
@@ -76,6 +153,16 @@ export default function LoginStage({ characters }) {
       const t = still ? 2.6 : total % SHOT;
       const shot = SHOTS[index];
       const scene = { id: shot.id, groundY: shot.groundY };
+      const since = t - LINE_AT[index];
+      if (!still && since < 0) {
+        if (spokenRef.current !== -1) {
+          spokenRef.current = -1;
+          audioRef.current?.pause();
+        }
+      } else if (!still && since < 0.4 && spokenRef.current !== index) {
+        spokenRef.current = index;
+        if (wantRef.current && !document.hidden && document.hasFocus()) speakRef.current(index, since);
+      }
       const { width, height } = canvas;
       const k = Math.max(width / 960, height / 540);
 
@@ -125,7 +212,11 @@ export default function LoginStage({ characters }) {
 
   return (
     <section className="login-stage" aria-label="ToonGram দিয়ে বানানো দৃশ্যের নমুনা">
-      <canvas ref={canvasRef} className="login-stage-canvas" aria-hidden="true" />
+      <canvas ref={canvasRef} className="login-stage-canvas" aria-hidden="true" onClick={() => !sounding && toggleSound()} />
+      <button type="button" className={`login-sound${sounding ? ' on' : ''}`} onClick={toggleSound}>
+        {sounding ? <Volume2 size={18} aria-hidden="true" /> : <VolumeX size={18} aria-hidden="true" />}
+        {sounding ? 'শব্দ বন্ধ করুন' : 'শব্দ চালু করুন'}
+      </button>
       <div className="login-stage-foot">
         <p key={current} className="login-line">{SHOTS[current].line}</p>
         <div className="login-shots">
@@ -135,9 +226,7 @@ export default function LoginStage({ characters }) {
               type="button"
               className={i === current ? 'active' : ''}
               aria-current={i === current}
-              onClick={() => {
-                clockRef.current = i * SHOT + FADE;
-              }}
+              onClick={() => goTo(i)}
             >
               <i><b ref={(el) => { barsRef.current[i] = el; }} /></i>
               <span>{s.label}</span>
