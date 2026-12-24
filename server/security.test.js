@@ -160,3 +160,25 @@ test('made-up tokens do not get around the request limit', async () => {
   assert.ok(refused > 0);
   assert.equal((await call('GET', '/api/v1/health', { as: 'a' })).status, 200);
 });
+
+test('only an admin can change what search engines see', async () => {
+  // A visitor of their own: the tests above have used up the request limit of the usual one
+  const ask = (method, url, more = {}) => call(method, url, { ...more, headers: { 'x-forwarded-for': '203.0.113.77' } });
+  const image = `data:image/jpeg;base64,${Buffer.concat([Buffer.from('ffd8ffe0', 'hex'), Buffer.alloc(300)]).toString('base64')}`;
+  for (const [as, status] of [[undefined, 401], ['a', 403], ['gone', 403]]) {
+    assert.equal((await ask('PUT', '/api/v1/admin/seo', { as, body: { indexing: false } })).status, status);
+    assert.equal((await ask('PUT', '/api/v1/admin/seo/image', { as, body: { image } })).status, status);
+    assert.equal((await ask('DELETE', '/api/v1/admin/seo/image', { as })).status, status);
+  }
+  assert.equal((await ask('PUT', '/api/v1/admin/seo/image', { as: 'admin', body: { image: PNG } })).status, 400);
+  const saved = await ask('PUT', '/api/v1/admin/seo/image', { as: 'admin', body: { image } });
+  assert.equal(saved.status, 200);
+  const picture = await ask('GET', saved.json.shareImageUrl);
+  assert.equal(picture.status, 200);
+  assert.equal(picture.headers['content-type'], 'image/jpeg');
+  // Saving the words keeps the picture
+  const words = await ask('PUT', '/api/v1/admin/seo', { as: 'admin', body: { pages: { '/': { title: 'নতুন' } }, shareImage: '../data/db.json' } });
+  assert.equal(words.json.seo.shareImageUrl, saved.json.shareImageUrl);
+  assert.equal((await ask('DELETE', '/api/v1/admin/seo/image', { as: 'admin' })).json.ownShareImage, false);
+  assert.notEqual((await ask('GET', saved.json.shareImageUrl)).headers['content-type'], 'image/jpeg');
+});

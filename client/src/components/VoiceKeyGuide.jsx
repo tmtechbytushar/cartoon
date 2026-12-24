@@ -64,6 +64,34 @@ export function AdsenseGuide() {
   );
 }
 
+export function SearchConsoleGuide({ siteUrl }) {
+  return (
+    <details className="key-guide">
+      <summary>Google-এ সাইট কীভাবে তুলবেন? (ধাপে ধাপে)</summary>
+      <ol>
+        <li>
+          <Link href="https://search.google.com/search-console">search.google.com/search-console</Link> খুলে নিজের
+          Google অ্যাকাউন্ট দিয়ে ঢুকুন।
+        </li>
+        <li>
+          <b>URL prefix</b> ঘরে <code>{siteUrl}</code> লিখে Continue চাপুন।
+        </li>
+        <li>
+          যাচাইয়ের উপায় থেকে <b>HTML tag</b> খুলে কোডটা কপি করুন। নিচের ঘরে পেস্ট করে <b>সেভ করুন</b>, তারপর
+          Search Console-এ ফিরে <b>Verify</b> চাপুন।
+        </li>
+        <li>
+          বাঁ পাশের <b>Sitemaps</b>-এ গিয়ে <code>sitemap.xml</code> লিখে Submit করুন।
+        </li>
+        <li>
+          ওপরের খোঁজার ঘরে নিজের একটা পাতার লিঙ্ক দিয়ে <b>Request indexing</b> চাপলে Google-কে আগে দেখতে বলা হয়।
+        </li>
+      </ol>
+      <p>Google-এ আসতে কয়েক দিন থেকে কয়েক সপ্তাহ লাগতে পারে। কত নম্বরে দেখাবে, সেটা কেউ নিশ্চিত করে বলতে পারে না।</p>
+    </details>
+  );
+}
+
 export function AzureGuide() {
   return (
     <details className="key-guide">

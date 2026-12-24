@@ -5,10 +5,9 @@
 const express = require('express');
 const { SCENES, CHARACTERS, PROPS_CATALOG, DEFAULT_TEMPLATES } = require('./seedData');
 const { readAdsense, adsTxt } = require('./adsense');
+const { SITE_NAME, esc, readSeo, pageMeta, headTags, publisher } = require('./seo');
 
 const bn = (n) => Number(n).toLocaleString('bn-BD', { useGrouping: false });
-const esc = (s) =>
-  String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const sceneName = Object.fromEntries(SCENES.map((s) => [s.id, s.nameBn || s.name]));
 
 const STORY_INFO = [
@@ -48,6 +47,9 @@ const STORY_INFO = [
     lesson: 'ভূতের সাথে একটু হাসিও মেশানো আছে এই গল্পে। অযথা বাহাদুরি না দেখিয়ে বড়দের সাবধানবাণী শোনা ভালো, বাবুল মিয়া সেটা এক রাতেই শিখে গেছে।',
   },
 ];
+
+/** Ends at a whole word: search results show about this much. */
+const shorten = (text) => (text.length <= 155 ? text : `${text.slice(0, 154).replace(/\s+\S*$/, '')}…`);
 
 const STORIES = STORY_INFO.map((info) => {
   const t = DEFAULT_TEMPLATES.find((x) => x.id === info.id);
@@ -100,6 +102,17 @@ function stop(){a.pause();if(l[i])l[i].classList.remove('now');i=-1;b.textConten
 function next(){if(l[i])l[i].classList.remove('now');i++;if(!l[i])return stop();l[i].classList.add('now');l[i].scrollIntoView({block:'center',behavior:matchMedia('(prefers-reduced-motion: reduce)').matches?'auto':'smooth'});a.src=l[i].dataset.audio;a.play().catch(function(e){if(e.name!=='AbortError')stop()})}
 a.onended=next;a.onerror=function(){if(i>=0)next()};b.hidden=false;b.onclick=function(){if(i>=0)stop();else{b.textContent='থামান';next()}}})()</script>`;
 
+const PAGES = {
+  '/stories': { name: 'গল্পের তালিকা', title: 'বাংলা কার্টুন গল্প', description: 'গ্রামের গল্প, শহরের গল্প আর ভূতের গল্প। ছবি আর কণ্ঠসহ পড়ুন ও শুনুন, লগইন ছাড়াই।' },
+  '/guide': { name: 'কীভাবে বানাবেন', title: 'কীভাবে নিজের কার্টুন গল্প বানাবেন', description: 'দৃশ্য বাছাই থেকে ভিডিও নামানো পর্যন্ত, ToonGram Studio দিয়ে বাংলা কার্টুন বানানোর পুরো নিয়ম।' },
+  '/about': { name: 'পরিচিতি', title: 'পরিচিতি', description: 'ToonGram Studio কী, কাদের জন্য, আর এখানে কী কী আছে।' },
+  ...Object.fromEntries(STORIES.map((s) => [`/stories/${s.slug}`, { name: `গল্প: ${s.title}`, title: s.title, description: shorten(s.intro) }])),
+};
+const fullTitle = (title) => `${title} | ${SITE_NAME}`;
+
+/** The pages whose words the admin can change, with the words they come with. */
+const EDITABLE_PAGES = Object.entries(PAGES).map(([path, p]) => ({ ...p, path, title: fullTitle(p.title) }));
+
 function createPublicPages({ getSettings, publicUrl, onProduction = () => true }) {
   const router = express.Router();
 
@@ -108,17 +121,18 @@ function createPublicPages({ getSettings, publicUrl, onProduction = () => true }
       ? `<aside class="ad"><span>বিজ্ঞাপন</span><ins class="adsbygoogle" style="display:block" data-ad-client="ca-pub-${esc(ads.publisherId)}" data-ad-slot="${esc(ads.pageSlot)}" data-ad-format="auto" data-full-width-responsive="true"${ads.test ? ' data-adtest="on"' : ''}></ins><script>(adsbygoogle=window.adsbygoogle||[]).push({})</script></aside>`
       : '';
 
-  function page(req, res, { title, description, image, body, withAds = false, status = 200 }) {
+  function page(req, res, { title, description, image, body, type, data, withAds = false, status = 200 }) {
     const ads = { ...readAdsense(getSettings()), test: !onProduction(req) };
     const ad = withAds ? adUnit(ads) : '';
-    const url = publicUrl + req.path;
+    const path = req.path.replace(/(.)\/+$/, '$1');
+    const head = headTags(getSettings(), {
+      ...pageMeta(getSettings(), path, fullTitle(title), description), publicUrl, path, image, type, data, index: status === 200,
+    });
     const link = (href, text) => `<a href="${href}"${req.path === href ? ' aria-current="page"' : ''}>${text}</a>`;
     res.status(status).setHeader('Cache-Control', 'public, max-age=300');
     res.type('html').send(`<!DOCTYPE html>
 <html lang="bn"><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1">
-<title>${esc(title)} | ToonGram Studio</title><meta name="description" content="${esc(description)}">
-${status === 200 ? `<link rel="canonical" href="${esc(url)}">` : '<meta name="robots" content="noindex">'}
-<meta property="og:title" content="${esc(title)}"><meta property="og:description" content="${esc(description)}">${image ? `<meta property="og:image" content="${esc(publicUrl + image)}">` : ''}
+${head}
 ${ads.publisherId ? `<meta name="google-adsense-account" content="ca-pub-${esc(ads.publisherId)}">` : ''}
 ${ad ? `<script async src="https://pagead2.googlesyndication.com/pagead/js/adsbygoogle.js?client=ca-pub-${esc(ads.publisherId)}" crossorigin="anonymous"></script>` : ''}
 <link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
@@ -132,8 +146,7 @@ ${ad ? `<script async src="https://pagead2.googlesyndication.com/pagead/js/adsby
 
   router.get('/stories', (req, res) =>
     page(req, res, {
-      title: 'বাংলা কার্টুন গল্প', withAds: true, image: STORIES[0].parts[0].image,
-      description: 'গ্রামের গল্প, শহরের গল্প আর ভূতের গল্প। ছবি আর কণ্ঠসহ পড়ুন ও শুনুন, লগইন ছাড়াই।',
+      ...PAGES['/stories'], withAds: true, image: STORIES[0].parts[0].image,
       body: (ad) => `<h1>বাংলা কার্টুন গল্প</h1><p class="text" style="margin-left:0">${bn(STORIES.length)}টি গল্প, সবগুলোই ToonGram Studio দিয়ে বানানো। এখানে পড়তে আর শুনতে পারবেন। স্টুডিওতে ঢুকলে কার্টুন হিসেবে দেখা যায়, নিজের মতো বদলানোও যায়।</p>
 <div class="grid">${STORIES.map((s) => `<a class="card" href="/stories/${s.slug}"><img src="${s.parts[0].image}" alt="${esc(s.title)}: ${esc(s.parts[0].place)}" width="960" height="540" loading="lazy"><h2>${esc(s.title)}</h2><span class="meta">${s.kind}, ${bn(s.minutes)} মিনিট</span><p>${esc(s.intro.split('। ')[0].replace(/।?$/, '।'))}</p></a>`).join('')}</div>${ad}`,
     })
@@ -146,7 +159,17 @@ ${ad ? `<script async src="https://pagead2.googlesyndication.com/pagead/js/adsby
     const more = STORIES[(i + 1) % STORIES.length];
     const line = (l) => `<li${l.audio ? ` data-audio="${esc(l.audio)}"` : ''}${l.who === 'কথক' ? ' class="told"' : ''}>${l.who === 'কথক' ? '' : `<b>${esc(l.who)}:</b> `}${esc(l.text)}</li>`;
     return page(req, res, {
-      title: s.title, description: s.intro.slice(0, 155), image: s.parts[0].image, withAds: true,
+      ...PAGES[`/stories/${s.slug}`], image: s.parts[0].image, withAds: true, type: 'article',
+      data: [
+        {
+          '@type': 'Article', headline: s.title, description: shorten(s.intro), image: publicUrl + s.parts[0].image, inLanguage: 'bn', genre: s.kind,
+          mainEntityOfPage: `${publicUrl}/stories/${s.slug}`, author: publisher(getSettings(), publicUrl), publisher: publisher(getSettings(), publicUrl),
+        },
+        {
+          '@type': 'BreadcrumbList',
+          itemListElement: [['গল্প', '/stories'], [s.title, `/stories/${s.slug}`]].map(([name, path], n) => ({ '@type': 'ListItem', position: n + 1, name, item: publicUrl + path })),
+        },
+      ],
       body: (ad) => `<article class="text"><h1>${esc(s.title)}</h1><p class="meta">${s.kind}, ${bn(s.minutes)} মিনিট</p><p>${esc(s.intro)}</p><p><button class="btn" id="listen" type="button" hidden>গল্পটা শুনুন</button></p>
 ${s.parts.map((p, n) => `<section class="scene"><img src="${p.image}" alt="${esc(s.title)}: ${esc(p.place)}" width="960" height="540"${n ? ' loading="lazy"' : ''}><h2>${esc(p.place)}</h2><ul class="lines">${p.lines.map(line).join('')}</ul></section>`).join('')}
 <h2>গল্পটা নিয়ে দু-কথা</h2><p>${esc(s.lesson)}</p>${ad}
@@ -156,8 +179,7 @@ ${s.parts.map((p, n) => `<section class="scene"><img src="${p.image}" alt="${esc
 
   router.get('/guide', (req, res) =>
     page(req, res, {
-      title: 'কীভাবে নিজের কার্টুন গল্প বানাবেন', withAds: true, image: '/story-art/sototar-puroskar-3.webp',
-      description: 'দৃশ্য বাছাই থেকে ভিডিও নামানো পর্যন্ত, ToonGram Studio দিয়ে বাংলা কার্টুন বানানোর পুরো নিয়ম।',
+      ...PAGES['/guide'], withAds: true, image: '/story-art/sototar-puroskar-3.webp',
       body: (ad) => `<article class="text"><h1>কীভাবে নিজের কার্টুন গল্প বানাবেন</h1><p>আঁকতে জানার দরকার নেই, কিছু ইনস্টলও করতে হয় না। ফোন বা কম্পিউটারের ব্রাউজারেই পুরো কাজ হয়।</p>
 <h2>১. ছোট একটা গল্প ভাবুন</h2><p>প্রথমবার এক মিনিটের গল্প দিয়ে শুরু করুন। দুই বা তিনজন চরিত্র, একটা সমস্যা আর তার সমাধান, এটুকুই যথেষ্ট। এক মিনিটে সাধারণত আট থেকে দশটা সংলাপ আঁটে।</p>
 <h2>২. দৃশ্য বাছুন</h2><p>স্টুডিওতে ${bn(SCENES.length)}টি দৃশ্য আছে: ধানক্ষেত, বাজার, রেল স্টেশন, শহরের রাস্তা, স্কুল, ভূতুড়ে বাড়ি আরও অনেক কিছু। দিন, বিকেল বা রাত বেছে নেওয়া যায়। একটা গল্পে কয়েকটা দৃশ্য পরপর বসাতে পারবেন।</p>
@@ -172,8 +194,7 @@ ${s.parts.map((p, n) => `<section class="scene"><img src="${p.image}" alt="${esc
 
   router.get('/about', (req, res) =>
     page(req, res, {
-      title: 'পরিচিতি', image: '/story-art/prothom-chakri-4.webp',
-      description: 'ToonGram Studio কী, কাদের জন্য, আর এখানে কী কী আছে।',
+      ...PAGES['/about'], image: '/story-art/prothom-chakri-4.webp',
       body: () => `<article class="text"><h1>ToonGram Studio কী</h1><p>ToonGram Studio একটা অনলাইন কার্টুন স্টুডিও। এখানে বাংলায় সংলাপ লিখে, দৃশ্য আর চরিত্র বসিয়ে নিজের কার্টুন গল্প বানানো যায়, তারপর ভিডিও হিসেবে নামিয়ে নেওয়া যায়।</p>
 <img src="/story-art/prothom-chakri-4.webp" alt="রাতের শহরে ছাদ বাগানে আরাফাত, স্টুডিওতে বানানো একটি দৃশ্য" width="960" height="540" style="border-radius:12px">
 <h2>কাদের জন্য</h2><p>যারা ভিডিও বানান, ক্লাসে গল্প দিয়ে পড়ান, কিংবা শুধু নিজের মাথার গল্পটা চোখে দেখতে চান, তাদের জন্য। আঁকা বা অ্যানিমেশন শেখার দরকার হয় না।</p>
@@ -234,10 +255,13 @@ ${s.parts.map((p, n) => `<section class="scene"><img src="${p.image}" alt="${esc
   router.get('/sitemap.xml', (req, res) => {
     const paths = ['/', '/stories', ...STORIES.map((s) => `/stories/${s.slug}`), '/guide', '/about', '/privacy', '/terms'];
     if (readAdsense(getSettings()).contactEmail) paths.push('/contact');
-    res.type('application/xml').send(`<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">${paths.map((p) => `<url><loc>${esc(publicUrl + p)}</loc></url>`).join('')}</urlset>\n`);
+    // A page that asks not to be found has no place in the list
+    if (!readSeo(getSettings()).indexing) paths.length = 0;
+    const picture = Object.fromEntries(STORIES.map((s) => [`/stories/${s.slug}`, s.parts[0].image]));
+    res.type('application/xml').send(`<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9" xmlns:image="http://www.google.com/schemas/sitemap-image/1.1">${paths.map((p) => `<url><loc>${esc(publicUrl + p)}</loc>${picture[p] ? `<image:image><image:loc>${esc(publicUrl + picture[p])}</image:loc></image:image>` : ''}</url>`).join('')}</urlset>\n`);
   });
 
   return router;
 }
 
-module.exports = { createPublicPages, STORIES };
+module.exports = { createPublicPages, STORIES, EDITABLE_PAGES };

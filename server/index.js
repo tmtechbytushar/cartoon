@@ -38,7 +38,8 @@ const {
 } = require('./seedData');
 const azureTts = require('./azureTts');
 const { readAdsense, adsenseForAdmin, validateAdsense, studioAd } = require('./adsense');
-const { createPublicPages } = require('./publicPages');
+const { createPublicPages, EDITABLE_PAGES } = require('./publicPages');
+const { HOME, SHARE_IMAGE_PATTERN, readSeo, validateSeo, readShareImage, homePage, seoForAdmin } = require('./seo');
 const { createJsonStore } = require('./jsonStore');
 
 const app = express();
@@ -80,6 +81,7 @@ const UPLOADS_ROOT = path.join(STORAGE_ROOT, 'uploads');
 const DATA_DIR = path.join(STORAGE_ROOT, 'data');
 const UPLOADS_DIR = path.join(UPLOADS_ROOT, 'audio');
 const CHAR_UPLOADS_DIR = path.join(UPLOADS_ROOT, 'characters');
+const SITE_IMAGES_DIR = path.join(STORAGE_ROOT, 'site-images');
 const DB_PATH = path.join(DATA_DIR, 'db.json');
 const store = createJsonStore(DB_PATH);
 const SECRET_PATH = path.join(DATA_DIR, 'jwt.secret');
@@ -96,6 +98,7 @@ const MAX_PROJECTS_PER_USER = Number(process.env.MAX_PROJECTS_PER_USER) || 50;
 fs.mkdirSync(DATA_DIR, { recursive: true });
 fs.mkdirSync(UPLOADS_DIR, { recursive: true });
 fs.mkdirSync(CHAR_UPLOADS_DIR, { recursive: true });
+fs.mkdirSync(SITE_IMAGES_DIR, { recursive: true });
 
 function getJwtSecret() {
   if (process.env.JWT_SECRET && process.env.JWT_SECRET.trim().length >= 16) {
@@ -980,6 +983,7 @@ app.get('/api/v1/admin/overview', requireAdmin, (req, res) => {
       announcementBanner: db.settings?.announcementBanner || '',
     },
     adsense: adsenseForAdmin(db.settings),
+    seo: seoForAdmin(db.settings, EDITABLE_PAGES, PUBLIC_URL),
     // Never includes the key itself
     aiVoiceStatus: (() => {
       const cfg = getTtsConfig();
@@ -1079,6 +1083,42 @@ app.put('/api/v1/admin/adsense', requireAdmin, (req, res) => {
   db.settings.adsense = value;
   saveDb(db);
   return res.json({ ok: true, adsense: adsenseForAdmin(db.settings) });
+});
+
+app.put('/api/v1/admin/seo', requireAdmin, (req, res) => {
+  const { value, error } = validateSeo(req.body, [HOME, ...EDITABLE_PAGES]);
+  if (error) return res.status(400).json({ error });
+  const db = loadDb();
+  db.settings.seo = { ...value, shareImage: readSeo(db.settings).shareImage };
+  saveDb(db);
+  return res.json({ ok: true, seo: seoForAdmin(db.settings, EDITABLE_PAGES, PUBLIC_URL) });
+});
+
+/** The picture shown when the site's link is shared. Only the current one is kept. */
+function setShareImage(name) {
+  const db = loadDb();
+  const old = readSeo(db.settings).shareImage;
+  db.settings.seo = { ...db.settings.seo, shareImage: name };
+  saveDb(db);
+  if (old && old !== name) fs.rmSync(path.join(SITE_IMAGES_DIR, old), { force: true });
+  const { shareImageUrl, ownShareImage } = seoForAdmin(db.settings, EDITABLE_PAGES, PUBLIC_URL);
+  return { ok: true, shareImageUrl, ownShareImage };
+}
+
+app.put('/api/v1/admin/seo/image', requireAdmin, (req, res) => {
+  const { bytes, name, error } = readShareImage(req.body?.image);
+  if (error) return res.status(400).json({ error });
+  fs.writeFileSync(path.join(SITE_IMAGES_DIR, name), bytes);
+  return res.json(setShareImage(name));
+});
+
+app.delete('/api/v1/admin/seo/image', requireAdmin, (req, res) => res.json(setShareImage('')));
+
+app.get('/:name', (req, res, next) => {
+  if (!SHARE_IMAGE_PATTERN.test(req.params.name)) return next();
+  return res.sendFile(path.join(SITE_IMAGES_DIR, req.params.name), { maxAge: '30d' }, (err) => {
+    if (err && !res.headersSent) res.sendStatus(404);
+  });
 });
 
 app.put('/api/v1/admin/ai-voice', requireAdmin, ttsUserRateLimit, async (req, res) => {
@@ -2299,7 +2339,7 @@ if (fs.existsSync(CLIENT_DIST)) {
     const { publisherId } = readAdsense(loadDb().settings);
     const tag = publisherId ? `<meta name="google-adsense-account" content="ca-pub-${publisherId}" />\n  ` : '';
     res.setHeader('Cache-Control', 'no-cache');
-    res.type('html').send(shell.replace('</head>', () => `${tag}</head>`));
+    res.type('html').send(homePage(shell, loadDb().settings, PUBLIC_URL).replace('</head>', () => `${tag}</head>`));
   });
   app.use(
     '/story-art',
@@ -2313,12 +2353,15 @@ if (fs.existsSync(CLIENT_DIST)) {
         if (filePath.endsWith('sw.js') || filePath.endsWith('firebase-messaging-sw.js') || filePath.endsWith('index.html')) {
           res.setHeader('Cache-Control', 'no-cache');
         }
+        if (filePath.endsWith('index.html')) res.setHeader('X-Robots-Tag', 'noindex');
       },
     })
   );
   app.get('*', (req, res, next) => {
     if (req.path.startsWith('/api') || req.path.startsWith('/uploads')) return next();
+    // Any other address opens the studio too, but must not count as a page of its own
     res.setHeader('Cache-Control', 'no-cache');
+    res.setHeader('X-Robots-Tag', 'noindex');
     res.sendFile(path.join(CLIENT_DIST, 'index.html'));
   });
 }

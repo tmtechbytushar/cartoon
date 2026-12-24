@@ -512,6 +512,21 @@ export async function adminUpdateSiteSettings(payload) {
   return data;
 }
 
+async function seoRequest(path, method, payload) {
+  const res = await fetch(`${API_BASE}/admin/seo${path}`, {
+    method,
+    headers: authHeaders(payload ? { 'Content-Type': 'application/json' } : {}),
+    body: payload && JSON.stringify(payload),
+  });
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok) throw new Error(data.error || 'সেভ করা যায়নি। আবার চেষ্টা করুন।');
+  return data;
+}
+
+export const adminSaveSeo = async (payload) => (await seoRequest('', 'PUT', payload)).seo;
+export const adminSaveShareImage = (image) => seoRequest('/image', 'PUT', { image });
+export const adminRemoveShareImage = () => seoRequest('/image', 'DELETE');
+
 export async function adminSaveAdsense(payload) {
   const res = await fetch(`${API_BASE}/admin/adsense`, {
     method: 'PUT',
