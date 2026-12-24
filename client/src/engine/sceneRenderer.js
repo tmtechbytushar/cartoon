@@ -273,6 +273,36 @@ const WOODEN_BOX = {
   'wooden-bench': { l: -82, t: -54, r: 82, b: 18 },
 };
 
+/**
+ * Where a prop is at a moment. Animals may go from their place to moveX, moveY between moveStart and moveEnd,
+ * once or back and forth. Gives { x, y, flipX, speed, dist }.
+ */
+export function propAt(p, time = 0) {
+  if (p.moveX === undefined || !ITEMS[p.propId]?.animal) return p;
+  const from = p.moveStart ?? p.startTime ?? 0;
+  const span = Math.max(0.3, (p.moveEnd ?? from + 4) - from);
+  const [dx, dy] = [p.moveX - p.x, (p.moveY ?? p.y) - p.y];
+  const way = Math.hypot(dx, dy);
+  if (way < 3 || time < from) return p;
+  const laps = (time - from) / span;
+  const back = p.moveLoop && Math.floor(laps) % 2 === 1;
+  const u = p.moveLoop ? laps % 1 : Math.min(1, laps);
+  const k = back ? 1 - u : u;
+  const left = dx === 0 ? Boolean(p.flipX) : dx < 0;
+  const size = p.scale || 1;
+  return {
+    ...p,
+    x: p.x + dx * k,
+    y: p.y + dy * k,
+    flipX: back ? !left : left,
+    speed: p.moveLoop || laps < 1 ? way / span / size : 0,
+    dist: ((p.moveLoop ? laps : u) * way) / size,
+  };
+}
+
+/** Birds and butterflies keep to the air on their way, and wherever there is no ground under them. */
+const inAir = (p) => Boolean(ITEMS[p.propId]?.air) && (p.speed > 3 || (p.y < 380 && ['butterfly', 'bat', 'eagle'].includes(p.propId)));
+
 /** Area a prop covers around its x, y. */
 export function propBox({ propId, scale = 1, flipX }) {
   let b = WOODEN_BOX[propId] || { l: -27, t: -28, r: 27, b: 18 };
@@ -285,7 +315,7 @@ export function propBox({ propId, scale = 1, flipX }) {
   return { l: b.l * scale, t: b.t * scale, r: b.r * scale, b: b.b * scale };
 }
 
-export function renderProp(ctx, propInstance, catalogMap, isSelected = false) {
+export function renderProp(ctx, propInstance, catalogMap, isSelected = false, time = performance.now() / 1000) {
   const meta = catalogMap[propInstance.propId];
   if (!meta) return;
   const { x, y, scale = 1 } = propInstance;
@@ -314,7 +344,8 @@ export function renderProp(ctx, propInstance, catalogMap, isSelected = false) {
     });
   } else if (ITEMS[propInstance.propId]) {
     const { h = 0, w } = ITEMS[propInstance.propId];
-    if (propInstance.propId !== 'papers') {
+    const air = inAir(propInstance);
+    if (propInstance.propId !== 'papers' && !air && !(ITEMS[propInstance.propId].air && propInstance.y < 380)) {
       ctx.fillStyle = 'rgba(24,14,40,0.28)';
       ctx.beginPath();
       ctx.ellipse(0, 14, propInstance.propId === 'tin-sheet' ? 40 : w || 19, w > 40 ? 6.4 : 4.6, 0, 0, Math.PI * 2);
@@ -323,7 +354,7 @@ export function renderProp(ctx, propInstance, catalogMap, isSelected = false) {
     ctx.save();
     ctx.translate(0, 14 - h);
     if (propInstance.flipX && !HAS_LETTERS.has(propInstance.propId)) ctx.scale(-1, 1);
-    drawItem(ctx, propInstance.propId, performance.now() / 1000);
+    drawItem(ctx, propInstance.propId, time, { speed: propInstance.speed, dist: propInstance.dist, air });
     ctx.restore();
   } else {
     ctx.fillStyle = 'rgba(0,0,0,0.22)';

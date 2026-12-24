@@ -243,7 +243,52 @@ const LOOPS = {
   jet: () => seamless(mix([filter(noise(5, 161), 'low', 700), 1], [filter(noise(5, 162), 'band', 1900, 6), 0.5]), 4),
 };
 
+/**
+ * An animal's voice: a rough buzz from the throat, shaped by its mouth.
+ * mouth: [[hertz, sharpness, loudness], ...]; rasp adds breath, shake a trembling.
+ */
+function throat(seconds, freq, env, mouth, { rasp = 0, shake = 0, rate = 28, seed = 300, bright = 14 } = {}) {
+  const buzz = voiced(seconds, (t) => freq(t) * (1 + 0.012 * Math.sin(TAU * 5.3 * t)), () => 1, Array.from({ length: bright }, (_, h) => 1 / (h + 1) ** 0.8));
+  const n = noise(seconds, seed);
+  const src = each(buzz, (t, i) => (buzz[i] * (1 - rasp) + n[i] * rasp * 1.6) * (1 - shake * (0.5 + 0.5 * Math.sin(TAU * rate * t))));
+  const heard = mix(...mouth.map(([f, q, g]) => [filter(src, 'band', f, q), g]));
+  return each(heard, (t, i) => heard[i] * env(t));
+}
+const swell = (L, a, r) => (t) => rise(t, a) * fade(t, L, r);
+const several = (seconds, list) => list.reduce((out, [at, s, g = 1]) => add(out, at, s, g), empty(seconds));
+const woof = (f, seed) => throat(0.2, (t) => f * (1.25 - 1.7 * t), (t) => rise(t, 0.012) * Math.exp(-t * 15) * fade(t, 0.2, 0.05), [[620, 1.6, 1], [1250, 2.4, 0.7]], { rasp: 0.34, seed });
+const miaow = (L, f) => throat(L, (t) => f * (0.86 + 0.42 * Math.sin((Math.PI * t) / L)), swell(L, 0.1, 0.28), [[900, 2, 1], [1900, 3, 0.8], [3000, 4, 0.35]], { bright: 9 });
+const tweet = (L, a, b) => tone(L, (t) => a + (b - a) * (t / L), (t) => Math.sin((Math.PI * t) / L), [1, 0.12]);
+
+const CRIES = {
+  moo: () => throat(1.7, (t) => 108 + 44 * Math.sin(Math.min(1, t / 1.3) * Math.PI * 0.8), swell(1.7, 0.22, 0.5), [[290, 2, 1], [640, 2.4, 0.55], [1100, 3, 0.16]], { rasp: 0.06 }),
+  bleat: () => throat(1, (t) => 330 - 40 * t, swell(1, 0.05, 0.3), [[720, 2, 1], [1650, 3, 0.75]], { shake: 0.75, rate: 11, rasp: 0.1 }),
+  bark: () => several(0.95, [[0, woof(330, 301)], [0.34, woof(350, 302), 0.9], [0.6, woof(320, 303), 0.8]]),
+  yap: () => several(0.7, [[0, woof(640, 304)], [0.24, woof(700, 305), 0.9]]),
+  howl: () => echo(throat(2.2, (t) => 300 + 230 * rise(t, 0.6) - 90 * Math.max(0, t - 1.3), swell(2.2, 0.3, 0.8), [[520, 3, 1], [1000, 4, 0.3]], { bright: 5 }), 0.24, 0.35, 3.4).map((v, i, a) => v * fade(i, a.length, 9000)),
+  meow: () => miaow(0.85, 560),
+  mew: () => miaow(0.5, 860),
+  neigh: () => throat(1.6, (t) => 980 - 420 * t + 60 * Math.sin(TAU * 9 * t), swell(1.6, 0.06, 0.6), [[1100, 1.6, 1], [2300, 2.6, 0.6]], { shake: 0.55, rate: 10, rasp: 0.16 }),
+  bray: () => several(2.3, [0, 0.8, 1.55].flatMap((at) => [[at, throat(0.34, () => 520, swell(0.34, 0.04, 0.1), [[900, 2, 1], [2000, 3, 0.5]], { rasp: 0.42 }), 0.7], [at + 0.34, throat(0.4, () => 230, swell(0.4, 0.04, 0.14), [[600, 2, 1], [1300, 3, 0.5]], { rasp: 0.16 })]])),
+  trumpet: () => throat(1.5, (t) => 420 + 260 * rise(t, 0.3) - 120 * Math.max(0, t - 0.8), swell(1.5, 0.06, 0.4), [[820, 1.4, 1], [1700, 2, 0.8], [2900, 3, 0.45]], { rasp: 0.2, shake: 0.2, rate: 34, bright: 18 }),
+  roar: () => throat(1.9, (t) => 86 + 34 * Math.sin((Math.PI * t) / 1.9), (t) => rise(t, 0.16) * fade(t, 1.9, 1), [[210, 1.2, 1], [520, 1.6, 0.9], [1000, 2, 0.34]], { rasp: 0.42, shake: 0.5, rate: 23 }),
+  chatter: () => several(1.1, [0, 0.13, 0.26, 0.42, 0.55, 0.72].map((at, i) => [at, throat(0.11, (t) => 760 + (i % 2) * 200 + 1500 * t, swell(0.11, 0.015, 0.05), [[1300, 2, 1], [2400, 3, 0.6]], { rasp: 0.12 })])),
+  cluck: () => several(1.3, [0, 0.24, 0.45, 0.78].map((at, i) => [at, throat(i === 3 ? 0.4 : 0.09, (t) => (i === 3 ? 620 + 500 * t : 540), swell(i === 3 ? 0.4 : 0.09, 0.012, i === 3 ? 0.2 : 0.05), [[1100, 2, 1], [2200, 3, 0.4]], { rasp: 0.14 }), i === 3 ? 1 : 0.7])),
+  rooster: () => several(2.3, [[0, 0.2, 520, 640], [0.24, 0.24, 720, 760], [0.52, 0.34, 900, 980], [0.9, 1.1, 960, 520]].map(([at, L, a, b]) => [at, throat(L, (t) => a + (b - a) * (t / L) ** 1.6, swell(L, 0.03, L * 0.35), [[1250, 1.6, 1], [2500, 2.4, 0.6]], { rasp: 0.1 })])),
+  peep: () => several(1, [[0, tweet(0.09, 3900, 3200)], [0.15, tweet(0.09, 3700, 3300)], [0.34, tweet(0.13, 3400, 4100), 0.9], [0.56, tweet(0.09, 4000, 3300), 0.8]]),
+  quack: () => several(1.1, [0, 0.27, 0.5, 0.7].map((at, i) => [at, throat(0.19, (t) => 290 - 190 * t, swell(0.19, 0.015, 0.09), [[1050, 2.6, 1], [2200, 3, 0.7]], { rasp: 0.14, bright: 22 }), 1 - i * 0.16])),
+  coo: () => several(1.7, [[0, 0.28], [0.36, 0.6], [1.06, 0.42]].map(([at, L]) => [at, tone(L, (t) => 270 + 70 * Math.sin((Math.PI * t) / L), (t) => Math.sin((Math.PI * t) / L) * (0.72 + 0.28 * Math.sin(TAU * 21 * t)), [1, 0.2])])),
+  squawk: () => several(1, [[0, throat(0.4, (t) => 1150 - 700 * t, swell(0.4, 0.03, 0.16), [[1700, 1.5, 1], [3100, 2.4, 0.7]], { rasp: 0.24 })], [0.5, throat(0.3, (t) => 1250 - 800 * t, swell(0.3, 0.03, 0.14), [[1700, 1.5, 1], [3100, 2.4, 0.7]], { rasp: 0.24 }), 0.8]]),
+  caw: () => several(1.5, [0, 0.46, 0.92].map((at) => [at, throat(0.34, (t) => 470 - 170 * t, swell(0.34, 0.035, 0.12), [[1250, 1.8, 1], [2000, 2.6, 0.8]], { rasp: 0.3, bright: 20 })])),
+  hiss() {
+    const n = filter(noise(1.5, 341), 'high', 3400);
+    return n.map((v, i) => v * swell(1.5, 0.2, 0.7)(i / RATE));
+  },
+  croak: () => several(1.3, [0, 0.66].map((at) => [at, throat(0.46, () => 132, swell(0.46, 0.04, 0.14), [[480, 3, 1], [1350, 4, 0.6]], { shake: 0.9, rate: 31 })])),
+};
+
 const SHOTS = {
+  ...CRIES,
   busHorn: () => add(horn(1, [349, 440], 0.75), 0, new Float32Array(1)),
   truckHorn: () => horn(1.25, [185, 233, 277], 0.7),
   carHorn() {

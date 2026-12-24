@@ -6,7 +6,15 @@ const SIZE = 64;
 /** The prop itself, drawn small. */
 const PropThumb = memo(function PropThumb({ prop }) {
   const ref = useRef(null);
+  const [seen, setSeen] = useState(typeof IntersectionObserver === 'undefined');
   useEffect(() => {
+    if (seen || !ref.current) return undefined;
+    const io = new IntersectionObserver(([e]) => e.isIntersecting && setSeen(true), { rootMargin: '200px' });
+    io.observe(ref.current);
+    return () => io.disconnect();
+  }, [seen]);
+  useEffect(() => {
+    if (!seen) return;
     const c = ref.current;
     const dpr = Math.min(2, window.devicePixelRatio || 1);
     c.width = SIZE * dpr;
@@ -17,8 +25,8 @@ const PropThumb = memo(function PropThumb({ prop }) {
     g.scale(dpr, dpr);
     g.translate(SIZE / 2 - ((b.l + b.r) / 2) * k, SIZE / 2 - ((b.t + b.b) / 2) * k);
     g.scale(k, k);
-    renderProp(g, { propId: prop.id, x: 0, y: 0, scale: 1 }, { [prop.id]: prop });
-  }, [prop]);
+    renderProp(g, { propId: prop.id, x: 0, y: 0, scale: 1 }, { [prop.id]: prop }, false, 1.3);
+  }, [prop, seen]);
   return <canvas ref={ref} className="prop-thumb" aria-hidden="true" />;
 });
 

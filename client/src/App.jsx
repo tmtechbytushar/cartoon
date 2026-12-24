@@ -71,6 +71,7 @@ import {
   trafficDepth,
   renderSceneForegroundAndAtmosphere,
   renderProp,
+  propAt,
   propBox,
   DEFAULT_SCENE_SETTINGS,
   STAGE_WIDTH,
@@ -81,6 +82,7 @@ import PropsPanel from './components/PropsPanel';
 import StudioAd from './components/StudioAd';
 import NewStoryModal from './components/NewStoryModal';
 import { createSoundscape, frightsOf, prepareSounds } from './engine/soundscape';
+import AnimalMoves from './components/AnimalMoves';
 import { createStageScale } from './engine/stageScale';
 import { evaluateActorAtTime, renderCharacter, MOVABLE_ACTIONS } from './engine/characterRenderer';
 import {
@@ -220,6 +222,14 @@ function connectVoiceNodeWithFx(audioCtx, srcNode, destNode, clip, characterId) 
   }
 }
 
+/** A prop that was dragged to x, y. One that is on its way takes its whole path along. */
+function movedProp(p, x, y, time) {
+  if (p.moveX === undefined) return { ...p, x, y };
+  const here = propAt(p, time);
+  const [dx, dy] = [x - here.x, y - here.y];
+  return { ...p, x: p.x + dx, y: p.y + dy, moveX: p.moveX + dx, moveY: p.moveY + dy };
+}
+
 /** Effects of the scene for this moment of the story, following the picture. */
 function playSceneSounds(soundscape, proj, time, sceneMap, frights) {
   const clip = getActiveSceneClipAtTime(proj, time);
@@ -235,6 +245,7 @@ function playSceneSounds(soundscape, proj, time, sceneMap, frights) {
     time,
     speaking,
     frights,
+    props: proj.props,
   });
 }
 
@@ -962,7 +973,7 @@ export default function App() {
     [project?.sceneClips, project?.sceneId, project?.timeOfDay, project?.sceneSettings]
   );
   useEffect(() => {
-    if (soundClips.length && project?.soundEffects !== false) prepareSounds(soundClips);
+    if (soundClips.length && project?.soundEffects !== false) prepareSounds(soundClips, project?.props);
   }, [soundClips, project?.soundEffects]);
   const frightsRef = useRef(frights);
   frightsRef.current = frights;
@@ -1256,6 +1267,18 @@ export default function App() {
     }
 
     // 2. Movement Path Preview in Edit Mode
+    const roaming = !isPlaying && !isExporting && (proj.props || []).find((p) => p.instanceId === selectedPropId && p.moveX !== undefined);
+    if (roaming) {
+      ctx.save();
+      ctx.strokeStyle = '#22d3ee';
+      ctx.lineWidth = 3;
+      ctx.setLineDash([8, 6]);
+      ctx.beginPath();
+      ctx.moveTo(roaming.x, roaming.y + 14);
+      ctx.lineTo(roaming.moveX, roaming.moveY + 14);
+      ctx.stroke();
+      ctx.restore();
+    }
     if (!isPlaying && selectedActor && selectedBlock) {
       const isMoveAction = MOVABLE_ACTIONS.has(selectedBlock.action);
       if (isMoveAction) {
@@ -1296,13 +1319,13 @@ export default function App() {
     }
 
     // 3. Furniture Props (Behind characters so characters sit naturally on draggable benches/chairs!)
-    const allProps = (proj.props || []).filter(
-      (p) => renderTime >= (p.startTime ?? 0) && renderTime < (p.endTime ?? Infinity)
-    );
+    const allProps = (proj.props || [])
+      .filter((p) => renderTime >= (p.startTime ?? 0) && renderTime < (p.endTime ?? Infinity))
+      .map((p) => propAt(p, renderTime));
     allProps
       .filter((p) => p.propId?.startsWith('wooden-'))
       .forEach((prop) => {
-        renderProp(ctx, prop, propsMap, !isPlaying && selectedPropId === prop.instanceId);
+        renderProp(ctx, prop, propsMap, !isPlaying && selectedPropId === prop.instanceId, animT);
       });
 
     // 4. Lifelike Rigged Characters
@@ -1312,7 +1335,7 @@ export default function App() {
     });
     evaluatedActors.sort((a, b) => a.evalState.y - b.evalState.y);
     const drawProp = (prop) =>
-      renderProp(ctx, prop, propsMap, !isPlaying && selectedPropId === prop.instanceId);
+      renderProp(ctx, prop, propsMap, !isPlaying && selectedPropId === prop.instanceId, animT);
     // Everything standing on the ground is drawn from far to near: traffic, things, people
     const waiting = allProps
       .filter((p) => !p.propId?.startsWith('wooden-') && standsOnGround(p))
@@ -1411,11 +1434,22 @@ export default function App() {
     allProps
       .filter((p) => !p.propId?.startsWith('wooden-') && !standsOnGround(p))
       .forEach((prop) => {
-        renderProp(ctx, prop, propsMap, !isPlaying && selectedPropId === prop.instanceId);
+        renderProp(ctx, prop, propsMap, !isPlaying && selectedPropId === prop.instanceId, animT);
       });
 
     // 5. Foreground Parallax Layer, Weather & Mood Tint
     renderSceneForegroundAndAtmosphere(ctx, scene, frameTimeOfDay, animT, frameSceneSettings);
+
+    if (roaming) {
+      // Handle for where the animal goes
+      ctx.fillStyle = '#22c55e';
+      ctx.strokeStyle = '#ffffff';
+      ctx.lineWidth = 2.5;
+      ctx.beginPath();
+      ctx.arc(roaming.moveX, roaming.moveY + 14, 12, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+    }
 
     ctx.restore();
 
@@ -1662,6 +1696,13 @@ export default function App() {
       }
     }
 
+    const roamer = (project.props || []).find((p) => p.instanceId === selectedPropId && p.moveX !== undefined);
+    if (roamer && Math.hypot(pt.x - roamer.moveX, pt.y - roamer.moveY - 14) <= (isTouch ? 32 : 20)) {
+      capture();
+      dragStateRef.current = { pointerId: e.pointerId, type: 'prop-target', propInstanceId: roamer.instanceId };
+      return;
+    }
+
     // Small things win over people, big ones (cow, bed, bicycle) only where nobody stands
     const grabProp = (big) => {
       const pad = isTouch ? 14 : 5;
@@ -1670,8 +1711,9 @@ export default function App() {
         const pr = project.props[i];
         if (Boolean(ITEMS[pr.propId]?.stage) !== big) continue;
         if (now < (pr.startTime ?? 0) || now >= (pr.endTime ?? Infinity)) continue;
-        const b = propBox(pr);
-        const [dx, dy] = [pt.x - pr.x, pt.y - pr.y];
+        const here = propAt(pr, now);
+        const b = propBox(here);
+        const [dx, dy] = [pt.x - here.x, pt.y - here.y];
         if (dx < b.l - pad || dx > b.r + pad || dy < b.t - pad || dy > b.b + pad) continue;
         capture();
         setSelectedPropId(pr.instanceId);
@@ -1737,13 +1779,20 @@ export default function App() {
       const clampedX = Math.max(40, Math.min(STAGE_WIDTH - 40, pt.x));
       const clampedY = Math.max(250, Math.min(STAGE_HEIGHT - 18, pt.y + 20));
       updateBlockField(drag.actorId, drag.blockId, { toX: clampedX, toY: clampedY });
+    } else if (drag.type === 'prop-target') {
+      const moveX = Math.max(-120, Math.min(STAGE_WIDTH + 120, pt.x));
+      const moveY = Math.max(40, Math.min(STAGE_HEIGHT - 15, pt.y - 14));
+      setProject((prev) => ({
+        ...prev,
+        props: prev.props.map((p) => (p.instanceId === drag.propInstanceId ? { ...p, moveX, moveY } : p)),
+      }));
     } else if (drag.type === 'prop') {
       const nx = Math.max(25, Math.min(STAGE_WIDTH - 25, pt.x - drag.offsetX));
       const ny = Math.max(40, Math.min(STAGE_HEIGHT - 15, pt.y - drag.offsetY));
       setProject((prev) => ({
         ...prev,
         props: prev.props.map((p) =>
-          p.instanceId === drag.propInstanceId ? { ...p, x: nx, y: ny } : p
+          p.instanceId === drag.propInstanceId ? movedProp(p, nx, ny, currentTimeRef.current) : p
         ),
       }));
     } else if (drag.type === 'actor') {
@@ -1878,7 +1927,7 @@ export default function App() {
           instanceId,
           propId: propMeta.id,
           x: 480,
-          y: ITEMS[propMeta.id]?.stage ? 440 : 425,
+          y: ITEMS[propMeta.id]?.stage || ITEMS[propMeta.id]?.animal ? 440 : 425,
           scale: propMeta.defaultScale || 1,
         },
       ],
@@ -2763,7 +2812,7 @@ export default function App() {
       keepAliveOsc.connect(keepAliveGain);
       keepAliveGain.connect(dest);
       keepAliveOsc.start();
-      if (project.soundEffects !== false) await prepareSounds(soundClips);
+      if (project.soundEffects !== false) await prepareSounds(soundClips, project?.props);
       exportSoundscapeRef.current = createSoundscape(audioCtx, dest);
 
       // The picture follows this clock, so voice and mouth stay together for the whole video
@@ -3701,6 +3750,9 @@ export default function App() {
                         পুরো ভিডিওতে
                       </button>
                     </div>
+                    {ITEMS[selectedProp.propId]?.animal && (
+                      <AnimalMoves prop={selectedProp} now={() => currentTimeRef.current} onChange={updateSelectedProp} />
+                    )}
                   </div>
                 )}
                 {selectedPropId && (
