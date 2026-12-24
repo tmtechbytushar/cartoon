@@ -4,10 +4,12 @@ import { askPollinations, checkPollinationsKey, groupModels } from './pollinatio
 
 const model = (id, more = {}) => ({ id, title: id, category: 'text', supported_endpoints: ['/v1/chat/completions'], pricing: { completionTextTokens: '0.1' }, ...more });
 
-test('free models come first, unfit ones are left out', () => {
-  const all = [model('paid', { paid_only: true }), model('quest'), model('free-small', { community: true, context_length: 64000 }), model('free-big', { community: true, context_length: 1000000 }),
+test('free models come first, the most used on top, unfit ones are left out', () => {
+  const all = [model('paid', { paid_only: true }), model('rare', { health: { requests: 3 } }), model('deepseek', { health: { requests: 9000 } }), model('zero', { community: true, health: { requests: 50 } }),
     model('agent', { community: true }), model('broken', { health: { status: 'down' } }), model('tiny', { context_length: 8000 }), model('image', { category: 'image' })];
-  assert.deepEqual(groupModels(all, new Set(['free-small', 'free-big'])).map((g) => g.options.map((o) => o.id)), [['free-big', 'free-small'], ['quest'], ['paid']]);
+  const groups = groupModels(all, new Set(['zero']));
+  assert.deepEqual(groups.map((g) => g.options.map((o) => o.id)), [['deepseek', 'zero', 'rare'], ['paid'], ['agent']]);
+  assert.match(groups[0].options[1].name, /০ Pollen/);
 });
 
 test('answers, streams and refusals', async (t) => {

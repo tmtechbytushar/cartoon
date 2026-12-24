@@ -37,10 +37,11 @@ export async function checkPollinationsKey(key) {
   await call('/account/key', { key });
 }
 
-const price = (m) => Number(m.pricing?.completionTextTokens) || 0;
-
-/** Models that can write a story, in three groups: free first, then those the free Quest credit covers, then paid. */
-export function groupModels(all, freeIds) {
+/**
+ * The models that can write a story, in groups: first all that need no bought Pollen, the most used ones on top.
+ * Nothing is listed here by name: what Pollinations offers today is what shows.
+ */
+export function groupModels(all, zeroIds) {
   const usable = all.filter(
     (m) =>
       m.category === 'text' && m.health?.status !== 'down' &&
@@ -48,22 +49,24 @@ export function groupModels(all, freeIds) {
       // The instructions with every scene and character need room
       (!m.context_length || m.context_length >= 32000)
   );
-  const option = (m) => ({ id: m.id, name: m.title || m.id });
-  const free = usable.filter((m) => freeIds.has(m.id)).sort((a, b) => (b.context_length || 0) - (a.context_length || 0));
-  // Community models that cost something are mostly assistants for other jobs
-  const official = usable.filter((m) => !m.community && !freeIds.has(m.id));
-  const byPrice = (a, b) => price(a) - price(b);
+  const used = (m) => Number(m.health?.requests) || 0;
+  const group = (label, fits) => ({
+    label,
+    options: usable.filter(fits).sort((a, b) => used(b) - used(a))
+      .map((m) => ({ id: m.id, name: `${m.title || m.id}${zeroIds.has(m.id) ? ' (০ Pollen)' : ''}` })),
+  });
   return [
-    { label: '🟢 ফ্রি মডেল (Pollen কাটে না)', options: free.map(option) },
-    { label: '🟡 Quest-এর ফ্রি Pollen দিয়ে চলে', options: official.filter((m) => !m.paid_only).sort(byPrice).map(option) },
-    { label: '💳 পেইড মডেল (কেনা Pollen লাগে)', options: official.filter((m) => m.paid_only).sort(byPrice).map(option) },
+    group('🟢 ফ্রি মডেল', (m) => !m.paid_only && (!m.community || zeroIds.has(m.id))),
+    group('💳 পেইড মডেল (কেনা Pollen লাগে)', (m) => m.paid_only && !m.community),
+    group('👥 অন্য ইউজারদের বানানো', (m) => !m.paid_only && m.community && !zeroIds.has(m.id)),
   ].filter((g) => g.options.length > 0);
 }
 
+/** Asked with the key, so the list holds what this key may use. */
 export async function fetchPollinationsModels(key) {
-  const [all, free] = await Promise.all(['/v1/models', '/v1/models?free=1'].map(async (p) => (await (await call(p, { key })).json()).data || []));
-  const groups = groupModels(all, new Set(free.map((m) => m.id)));
-  if (groups.length === 0) throw new Error('এখন কোনো মডেল পাওয়া যাচ্ছে না। একটু পরে চেষ্টা করুন।');
+  const [all, zero] = await Promise.all(['/v1/models', '/v1/models?free=1'].map(async (p) => (await (await call(p, { key })).json()).data || []));
+  const groups = groupModels(all, new Set(zero.map((m) => m.id)));
+  if (groups.length === 0) throw new Error('এই key দিয়ে কোনো লেখার মডেল পাওয়া যায়নি। Pollinations-এ key-র মডেল অনুমতি দেখুন।');
   return groups;
 }
 
