@@ -1,5 +1,6 @@
 import React, { useMemo, useState } from 'react';
 import { FilePlus2 } from 'lucide-react';
+import { CATEGORY_NAMES } from '../labels';
 
 const LENGTHS = [
   [30, '৩০ সেকেন্ড'],
@@ -13,7 +14,7 @@ const LENGTHS = [
 ];
 
 /** Name, first scene and length of a new, empty story. */
-export default function NewStoryModal({ scenes, unsaved, onCreate, onClose }) {
+export default function NewStoryModal({ scenes, onCreate, onClose }) {
   const [title, setTitle] = useState('');
   const [sceneId, setSceneId] = useState(scenes.some((s) => s.id === 'village') ? 'village' : scenes[0]?.id);
   const [duration, setDuration] = useState(60);
@@ -25,9 +26,9 @@ export default function NewStoryModal({ scenes, unsaved, onCreate, onClose }) {
     return [...map];
   }, [scenes]);
 
-  const create = async (saveFirst) => {
+  const create = async () => {
     setBusy(true);
-    const done = await onCreate({ title: title.trim() || 'আমার নতুন গল্প', sceneId, duration }, saveFirst);
+    const done = await onCreate({ title: title.trim() || 'আমার নতুন গল্প', sceneId, duration });
     if (!done) setBusy(false);
   };
 
@@ -45,7 +46,7 @@ export default function NewStoryModal({ scenes, unsaved, onCreate, onClose }) {
         }}
         onSubmit={(e) => {
           e.preventDefault();
-          if (!busy) create(unsaved);
+          if (!busy) create();
         }}
       >
         <div className="modal-header">
@@ -53,7 +54,7 @@ export default function NewStoryModal({ scenes, unsaved, onCreate, onClose }) {
             <FilePlus2 size={20} className="accent-icon" />
             <div>
               <h3 id="new-story-title">নতুন গল্প</h3>
-              <p>খালি গল্প খুলবে। পরে সবকিছু বদলানো যাবে।</p>
+              <p>খালি গল্প খুলবে, আগেরটা সেভ থাকবে।</p>
             </div>
           </div>
           <button type="button" className="icon-btn" aria-label="বন্ধ করুন" onClick={onClose}>
@@ -68,7 +69,7 @@ export default function NewStoryModal({ scenes, unsaved, onCreate, onClose }) {
               <label className="field-label" htmlFor="ns-scene">প্রথম দৃশ্য</label>
               <select id="ns-scene" className="studio-input" value={sceneId} onChange={(e) => setSceneId(e.target.value)}>
                 {groups.map(([name, list]) => (
-                  <optgroup key={name} label={name}>
+                  <optgroup key={name} label={CATEGORY_NAMES[name] || name}>
                     {list.map((s) => (
                       <option key={s.id} value={s.id}>{s.name}</option>
                     ))}
@@ -85,15 +86,9 @@ export default function NewStoryModal({ scenes, unsaved, onCreate, onClose }) {
               </select>
             </div>
           </div>
-          {unsaved && <p className="new-story-warn">এখনকার গল্পে করা বদল সেভ করা নেই।</p>}
           <div className="new-story-actions">
-            {unsaved && (
-              <button type="button" className="btn-secondary" disabled={busy} onClick={() => create(false)}>
-                সেভ না করে শুরু করুন
-              </button>
-            )}
             <button type="submit" className="btn-primary" disabled={busy}>
-              {unsaved ? 'সেভ করে শুরু করুন' : 'শুরু করুন'}
+              শুরু করুন
             </button>
           </div>
         </div>

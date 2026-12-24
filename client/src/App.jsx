@@ -39,12 +39,13 @@ import {
   ShieldCheck,
   Bell,
   HardDrive,
+  HelpCircle,
+  MoreHorizontal,
 } from 'lucide-react';
 import {
   fetchCatalog,
   fetchProjects,
   fetchProjectById,
-  createProject,
   updateProject,
   deleteProject,
   uploadVoiceClip,
@@ -59,7 +60,7 @@ import {
   fetchUserNotifications,
   markNotificationsRead,
 } from './api';
-import { getDeviceStorageStats } from './localDeviceStore';
+import { getDeviceStorageStats, newProjectId, summarizeProject } from './localDeviceStore';
 import {
   initFirebasePushForUser,
   requestAndRegisterFcmToken,
@@ -98,6 +99,8 @@ import ScenePreviewCanvas from './components/ScenePreviewCanvas';
 import { PlayheadPercent, PlayheadScrubber, PlayheadText } from './components/PlayheadViews';
 import { playhead } from './engine/playhead';
 import { useProjectHistory } from './engine/projectHistory';
+import { ACTION_NAMES, CATEGORY_NAMES, inBangla } from './labels';
+import StudioGuide from './components/StudioGuide';
 import { MAX_DURATION, getScenes, pasteClips, splitAt } from './engine/timelineEdit';
 import TimelinePanel, { formatTimeMMSS } from './components/TimelinePanel';
 import ApiExplorerModal from './components/ApiExplorerModal';
@@ -121,39 +124,39 @@ const QUICK_COLOR_SWATCHES = [
 ];
 
 const OPENROUTER_VOICES = [
-  { id: 'auto', label: '✨ Auto / Model Default Voice (Recommended)' },
-  { id: 'alloy', label: 'Alloy (OpenAI Balanced)' },
-  { id: 'nova', label: 'Nova (OpenAI Warm Female)' },
-  { id: 'shimmer', label: 'Shimmer (OpenAI Clear Female)' },
-  { id: 'echo', label: 'Echo (OpenAI Smooth Male)' },
-  { id: 'onyx', label: 'Onyx (OpenAI Deep Male)' },
-  { id: 'fable', label: 'Fable (OpenAI Storyteller)' },
-  { id: 'coral', label: 'Coral (OpenAI Expressive)' },
-  { id: 'sage', label: 'Sage (OpenAI Calm)' },
+  { id: 'auto', label: '✨ মডেলের নিজের ভয়েস' },
+  { id: 'alloy', label: 'Alloy (স্বাভাবিক)' },
+  { id: 'nova', label: 'Nova (নারী, কোমল)' },
+  { id: 'shimmer', label: 'Shimmer (নারী, স্পষ্ট)' },
+  { id: 'echo', label: 'Echo (পুরুষ, মসৃণ)' },
+  { id: 'onyx', label: 'Onyx (পুরুষ, ভারী)' },
+  { id: 'fable', label: 'Fable (গল্প বলার মতো)' },
+  { id: 'coral', label: 'Coral (আবেগী)' },
+  { id: 'sage', label: 'Sage (শান্ত)' },
 ];
 
 const WEATHER_OPTIONS = [
-  { id: 'clear', label: '☀️ Clear' },
-  { id: 'rain', label: '🌧️ Brishti (Rain)' },
-  { id: 'fog', label: '🌫️ Kuasha (Fog)' },
-  { id: 'fireflies', label: '✨ Jonaki / Lights' },
-  { id: 'petals', label: '🌸 Phul Brishti' },
+  { id: 'clear', label: '☀️ পরিষ্কার আকাশ' },
+  { id: 'rain', label: '🌧️ বৃষ্টি' },
+  { id: 'fog', label: '🌫️ কুয়াশা' },
+  { id: 'fireflies', label: '✨ জোনাকি' },
+  { id: 'petals', label: '🌸 ফুলের বৃষ্টি' },
 ];
 
 const MOOD_TINTS = [
-  { id: 'none', label: 'Natural' },
-  { id: 'warm', label: 'Golden Warm' },
-  { id: 'cool', label: 'Cinema Cool' },
-  { id: 'vintage', label: 'Vintage Gram' },
-  { id: 'vibrant', label: 'Vibrant Pop' },
+  { id: 'none', label: 'স্বাভাবিক' },
+  { id: 'warm', label: 'সোনালি' },
+  { id: 'cool', label: 'সিনেমার নীল' },
+  { id: 'vintage', label: 'পুরোনো দিনের' },
+  { id: 'vibrant', label: 'ঝলমলে' },
 ];
 
 const VEHICLE_OPTIONS = [
-  { id: 'auto', label: '✨ Auto (Scene)' },
-  { id: 'micro', label: '🚐 মাইক্রো (Micro)' },
-  { id: 'bus', label: '🚌 বাস (Bus)' },
-  { id: 'truck', label: '🚚 ট্রাক (Truck)' },
-  { id: 'train', label: '🚆 ট্রেন (Train)' },
+  { id: 'auto', label: '✨ দৃশ্য অনুযায়ী' },
+  { id: 'micro', label: '🚐 মাইক্রো' },
+  { id: 'bus', label: '🚌 বাস' },
+  { id: 'truck', label: '🚚 ট্রাক' },
+  { id: 'train', label: '🚆 ট্রেন' },
   { id: 'cng', label: '🛺 সিএনজি' },
   { id: 'road-mix', label: '🚌+🛺 বাস ও সিএনজি' },
   { id: 'jam', label: '🚦 জ্যাম (দাঁড়ানো গাড়ি)' },
@@ -262,6 +265,19 @@ function getActiveSceneClipAtTime(proj, t) {
   return before.length ? before[before.length - 1] : clips[0];
 }
 
+const GUIDE_SEEN = 'toongram_guide_seen';
+const lastProjectKey = (userId) => `toongram_last_project:${userId}`;
+
+/** A story of the user's own, made from a ready one. */
+function copyOfTemplate(tpl) {
+  return {
+    ...JSON.parse(JSON.stringify(tpl)),
+    id: newProjectId(),
+    isTemplate: false,
+    createdAt: new Date().toISOString(),
+  };
+}
+
 export default function App() {
   // Google Authentication, Admin Panel & Firebase Notification State
   const [currentUser, setCurrentUser] = useState(null);
@@ -288,7 +304,10 @@ export default function App() {
   const [charImportOpen, setCharImportOpen] = useState(false);
   const [savedProjects, setSavedProjects] = useState([]);
   const [newStoryOpen, setNewStoryOpen] = useState(false);
-  const lastSavedRef = useRef(null);
+  const storedRef = useRef(null); // the project as it was last written to the device
+  const [saveState, setSaveState] = useState('saved'); // 'saved' | 'dirty' | 'failed'
+  const [moreOpen, setMoreOpen] = useState(false);
+  const [guideOpen, setGuideOpen] = useState(() => !localStorage.getItem(GUIDE_SEEN));
   const [project, setProject] = useState(null);
   const [loading, setLoading] = useState(false);
 
@@ -307,9 +326,36 @@ export default function App() {
   const [assetDrag, setAssetDrag] = useState(null);
   const justDraggedRef = useRef(false);
   const projectRef = useRef(null);
+  const saveStateRef = useRef(saveState);
+  saveStateRef.current = saveState;
   projectRef.current = project;
   const history = useProjectHistory(project, setProject);
   const [loadCount, setLoadCount] = useState(0); // counts opened projects
+  const keepProjectRef = useRef(null);
+
+  // Changes are kept by themselves: shortly after the last one, and when the page is left
+  useEffect(() => {
+    if (!project || project === storedRef.current) return undefined;
+    setSaveState('dirty');
+    const timer = setTimeout(() => keepProjectRef.current(), 1200);
+    return () => clearTimeout(timer);
+  }, [project]);
+  useEffect(() => {
+    const keep = () => {
+      if (document.visibilityState === 'hidden') keepProjectRef.current?.();
+    };
+    const leave = (e) => {
+      const unsaved = projectRef.current && projectRef.current !== storedRef.current;
+      keepProjectRef.current?.();
+      if (unsaved && saveStateRef.current === 'failed') e.preventDefault();
+    };
+    document.addEventListener('visibilitychange', keep);
+    window.addEventListener('beforeunload', leave);
+    return () => {
+      document.removeEventListener('visibilitychange', keep);
+      window.removeEventListener('beforeunload', leave);
+    };
+  }, []);
 
   // Playback State (ambientClock kept in ref so idle canvas never triggers 60fps React DOM re-renders on mobile!)
   const [isPlaying, setIsPlaying] = useState(false);
@@ -341,7 +387,6 @@ export default function App() {
   const [apiModalOpen, setApiModalOpen] = useState(false);
   const [projectsMenuOpen, setProjectsMenuOpen] = useState(false);
   const [toast, setToast] = useState(null);
-  const [isSaving, setIsSaving] = useState(false);
   const [isExporting, setIsExporting] = useState(false);
 
   // Voice & Browser Free TTS State
@@ -396,7 +441,7 @@ export default function App() {
           ...(azureOn ? [{ id: 'azure', label: 'Azure — বাংলা ভয়েস' }] : []),
         ],
       },
-      { label: 'ব্রাউজার', options: [{ id: 'browser', label: 'Free Browser Voice (key লাগে না)' }] },
+      { label: 'ব্রাউজার', options: [{ id: 'browser', label: 'ব্রাউজারের ফ্রি ভয়েস (key লাগে না)' }] },
       { label: '💳 পেইড ভয়েস (OpenRouter, টাকা কাটে)', options: orOptions((m) => speaks(m) && !m.isFree) },
       { label: '✍️ AI সংলাপ লিখে দেয়', options: orOptions((m) => !speaks(m)) },
     ].filter((g) => g.options.length > 0);
@@ -531,28 +576,19 @@ export default function App() {
           getDeviceStorageStats(),
         ]);
         if (!active) return;
-        setCatalog(cat);
+        setCatalog(inBangla(cat));
         setCustomCharacters(cat.customCharacters || []);
         setSavedProjects(projs);
         setDeviceStorageMB(storageEst.usedMB || 0);
 
-        if (cat.templates && cat.templates.length > 0) {
-          const starter = JSON.parse(JSON.stringify(cat.templates[0]));
-          starter.id = null;
-          starter.isTemplate = false;
-          starter.sceneSettings = {
-            ...DEFAULT_SCENE_SETTINGS,
-            ...(starter.sceneSettings || {}),
-          };
-          history.reset();
-          setProject(starter);
-          setLoadCount((n) => n + 1);
-          const firstActor = starter.actors?.[0];
-          setSelectedActorId(firstActor?.instanceId || null);
-          setSelectedBlockId(firstActor?.blocks?.[0]?.id || null);
-        }
+        // Go on with the story of last time, or show the first ready one
+        const lastId = localStorage.getItem(lastProjectKey(currentUser.id));
+        const last = projs.some((p) => p.id === lastId) ? await fetchProjectById(lastId).catch(() => null) : null;
+        if (!active) return;
+        if (last) openProject(last);
+        else if (cat.templates?.length > 0) openProject(copyOfTemplate(cat.templates[0]));
       } catch (err) {
-        if (active) showToast('Could not load studio catalog', 'error');
+        if (active) showToast('স্টুডিও লোড হয়নি। ইন্টারনেট দেখে আবার খুলুন।', 'error');
       } finally {
         if (active) setLoading(false);
       }
@@ -1745,33 +1781,35 @@ export default function App() {
   };
 
   // Project & Actor Mutation Helpers
-  const handleLoadTemplate = (tpl, opts = {}) => {
+  const openProject = (next) => {
+    const opened = { ...next, sceneSettings: { ...DEFAULT_SCENE_SETTINGS, ...(next.sceneSettings || {}) } };
     stopAllAudio();
     setIsPlaying(false);
-    currentTimeRef.current = 0;
     setCurrentTime(0);
-    const copy = JSON.parse(JSON.stringify(tpl));
-    copy.id = null;
-    copy.isTemplate = false;
-    copy.sceneSettings = {
-      ...DEFAULT_SCENE_SETTINGS,
-      ...(copy.sceneSettings || {}),
-    };
     history.reset();
-    setProject(copy);
+    storedRef.current = opened;
+    setSaveState('saved');
+    setProject(opened);
     setLoadCount((n) => n + 1);
-    setSelectedSceneClipId(copy.sceneClips?.[0]?.id || null);
-    const first = copy.actors?.[0];
+    setSelectedPropId(null);
+    setSelectedSceneClipId(opened.sceneClips?.[0]?.id || null);
+    const first = opened.actors?.[0];
     setSelectedActorId(first?.instanceId || null);
     setSelectedBlockId(first?.blocks?.[0]?.id || null);
+  };
+
+  const handleLoadTemplate = async (tpl, opts = {}) => {
+    if (isExporting) return;
+    if (opts.autoPlay) ensureUnlockedAudioCtx();
+    if (!(await leaveProject())) return;
+    openProject(copyOfTemplate(tpl));
     if (opts.openTimeline) {
       setMobilePanel('timeline');
     }
     if (opts.autoPlay) {
-      ensureUnlockedAudioCtx();
       setTimeout(() => setIsPlaying(true), 60);
     }
-    showToast(`Loaded: ${tpl.title}`);
+    showToast(`খোলা হয়েছে: ${tpl.title}`);
   };
 
   const handleAddCharacterToScene = (charMeta, startAt = 0) => {
@@ -1827,7 +1865,7 @@ export default function App() {
     setSelectedActorId(instanceId);
     setSelectedBlockId(blockId);
     setInspectorTab('character');
-    showToast(`${charMeta.name} added to scene!`);
+    showToast(`${charMeta.name} মঞ্চে এসেছে`);
   };
 
   const handleAddPropToScene = (propMeta) => {
@@ -2178,7 +2216,7 @@ export default function App() {
     const generated = generateDialogueFromPrompt({
       prompt: voicePrompt,
       actorName: selectedActor.name,
-      characterRole: charMeta?.role || '',
+      characterRole: charMeta?.roleEn || charMeta?.role || '',
       sceneName: scene?.name || 'Scene',
       language: promptLang,
     });
@@ -2201,7 +2239,7 @@ export default function App() {
     const phonetic = applyPhoneticBrowserTTS(finalText);
     setVoicePrompt('');
     if (phonetic) {
-      showToast(`Free Browser TTS Voice & Lip-Sync applied! (${phonetic.duration}s)`);
+      showToast(`ভয়েস বসেছে (${phonetic.duration} সেকেন্ড)`);
     }
   };
 
@@ -2272,11 +2310,11 @@ export default function App() {
       return;
     }
     if (!openRouterKey.trim()) {
-      showToast('Enter your OpenRouter API key first', 'error');
+      showToast('আগে OpenRouter API key বসান', 'error');
       return;
     }
     if (!selectedOrModelId) {
-      showToast('Connect API key and select a model from the list', 'error');
+      showToast('আগে তালিকা থেকে একটা ভয়েস মডেল বাছুন', 'error');
       return;
     }
 
@@ -2298,7 +2336,7 @@ export default function App() {
         text: selectedBlock.dialogue || '',
         prompt: voicePrompt || '',
         actorName: selectedActor.name,
-        characterRole: charMeta?.role || '',
+        characterRole: charMeta?.roleEn || charMeta?.role || '',
         sceneName: scene?.name || 'Scene',
         language: promptLang,
       });
@@ -2376,14 +2414,14 @@ export default function App() {
         setVoicePrompt('');
         setCurrentTime(selectedBlock.startTime);
         setIsPlaying(true);
-        showToast(`OpenRouter Voice Audio & Auto Lip-Sync generated!`);
+        showToast('ভয়েস তৈরি হয়েছে, মুখও মিলবে');
       } else {
         // B) Free OpenRouter AI Model generated dialogue -> voice & lip-sync via Browser TTS!
         const aiLine = resp.dialogue || selectedBlock.dialogue || 'Hello!';
         if (aiVoiceOn) await applyAiVoice(aiLine);
         else applyPhoneticBrowserTTS(aiLine);
         setVoicePrompt('');
-        showToast(`Free OpenRouter AI Dialogue + TTS Lip-Sync applied!`);
+        showToast('সংলাপ আর ভয়েস তৈরি হয়েছে');
       }
     } catch (err) {
       setOrErrorMsg(err.message);
@@ -2449,9 +2487,9 @@ export default function App() {
         setProject((prev) => ({ ...prev, duration: neededTotal }));
       }
 
-      showToast(`Mic Auto Lip-Sync ready! (${analyzed.lipSyncEnvelope.length} mouth frames)`);
+      showToast('ভয়েস বসেছে, মুখও মিলবে');
     } catch (err) {
-      showToast('Voice upload failed: ' + err.message, 'error');
+      showToast('ভয়েস সেভ হয়নি। আবার চেষ্টা করুন।', 'error');
     } finally {
       setIsProcessingVoice(false);
     }
@@ -2459,7 +2497,7 @@ export default function App() {
 
   const handleStartMicRecord = async () => {
     if (!selectedActor || !selectedBlock) {
-      showToast('Select a character block first', 'error');
+      showToast('আগে টাইমলাইনে চরিত্রের একটা কাজ বাছুন', 'error');
       return;
     }
     stopAllAudio();
@@ -2473,7 +2511,7 @@ export default function App() {
       micRecorderRef.current = rec;
       setIsRecordingMic(true);
     } catch (err) {
-      showToast('Mic access unavailable — use Browser TTS, OpenRouter, or Upload Audio!', 'error');
+      showToast('মাইক চালু হয়নি। ব্রাউজারে মাইকের অনুমতি দিন, অথবা অডিও ফাইল দিন।', 'error');
     }
   };
 
@@ -2486,7 +2524,7 @@ export default function App() {
       micRecorderRef.current = null;
       await attachAnalyzedVoiceToSelectedBlock(result, 1.0);
     } catch (err) {
-      showToast('Could not process recording: ' + err.message, 'error');
+      showToast('রেকর্ডিং পড়া যায়নি। আবার চেষ্টা করুন।', 'error');
     }
   };
 
@@ -2500,7 +2538,7 @@ export default function App() {
       await attachAnalyzedVoiceToSelectedBlock(analyzed, 1.0);
     } catch (err) {
       setIsProcessingVoice(false);
-      showToast('Invalid audio file format', 'error');
+      showToast('এই অডিও ফাইল চলবে না। MP3 বা WAV দিন।', 'error');
     }
   };
 
@@ -2515,32 +2553,111 @@ export default function App() {
   // -------------------------------------------------------------------------
   // Save / Load Project via REST Web API
   // -------------------------------------------------------------------------
-  /** Returns true when the project is stored. */
-  const handleSaveProject = async () => {
-    if (!project) return false;
-    setIsSaving(true);
+  /** Writes the project to the device if it has changed. Returns true when it is safe there. */
+  const keepProject = async ({ always = false } = {}) => {
+    const now = projectRef.current;
+    const before = storedRef.current;
+    if (!now || (now === before && !always)) return true;
+    storedRef.current = now;
     try {
-      let saved;
-      if (project.id && !project.isTemplate) {
-        saved = await updateProject(project.id, project);
-      } else {
-        saved = await createProject(project);
-      }
-      history.ignoreNext();
-      lastSavedRef.current = saved;
-      setProject(saved);
-      const [list, storageEst] = await Promise.all([fetchProjects(), getDeviceStorageStats()]);
-      setSavedProjects(list);
-      setDeviceStorageMB(storageEst.usedMB || 0);
-      showToast('Saved locally on your Phone/Browser Storage (Zero Server Load)!');
+      const saved = await updateProject(now.id, now);
+      localStorage.setItem(lastProjectKey(currentUser?.id), now.id);
+      setSavedProjects((list) => [summarizeProject(saved), ...list.filter((p) => p.id !== saved.id)]);
+      if (projectRef.current === now) setSaveState('saved');
       return true;
     } catch (err) {
-      showToast('Save failed: ' + err.message, 'error');
+      if (storedRef.current === now) storedRef.current = before;
+      setSaveState('failed');
+      showToast('সেভ হয়নি। ডিভাইসে জায়গা আছে কি না দেখুন।', 'error');
       return false;
-    } finally {
-      setIsSaving(false);
     }
   };
+  keepProjectRef.current = keepProject;
+
+  /** Before another story is opened. */
+  const leaveProject = async () =>
+    (await keepProject()) || window.confirm('এই গল্পের শেষ বদলগুলো সেভ হয়নি। তবু অন্য গল্প খুলবেন?');
+
+  const handleSaveProject = async () => {
+    if (await keepProject({ always: true })) showToast('এই ডিভাইসে সেভ হয়েছে');
+  };
+
+  const openSavedMenu = () => {
+    setMoreOpen(false);
+    setProjectsMenuOpen((o) => !o);
+    getDeviceStorageStats().then((s) => setDeviceStorageMB(s.usedMB || 0));
+  };
+
+  const openVoiceKeys = () => {
+    if (!selectedActorId && project?.actors?.length > 0) {
+      setSelectedActorId(project.actors[0].instanceId);
+      setSelectedBlockId(project.actors[0].blocks?.[0]?.id || null);
+    }
+    setInspectorTab('character');
+    setMobilePanel('character');
+    setVoiceTab('ai');
+    setOrKeyModalOpen(true);
+  };
+
+  const closeGuide = () => {
+    localStorage.setItem(GUIDE_SEEN, '1');
+    setGuideOpen(false);
+  };
+  const guideTo = (go) => () => {
+    closeGuide();
+    go();
+  };
+  const ownStory = !project?.isReadyStory;
+  const guideSteps = [
+    {
+      title: 'দৃশ্য বাছুন',
+      text: 'গ্রাম, শহর, স্কুল... পছন্দের দৃশ্যে চাপুন।',
+      done: ownStory && Boolean(project?.sceneClips?.length),
+      open: guideTo(() => {
+        setLeftTab('scenes');
+        setMobilePanel('assets');
+      }),
+    },
+    {
+      title: 'চরিত্র আনুন',
+      text: '"মঞ্চে আনুন" চাপুন, তারপর আঙুল দিয়ে টেনে জায়গায় বসান।',
+      done: ownStory && Boolean(project?.actors?.length),
+      open: guideTo(() => {
+        setLeftTab('characters');
+        setMobilePanel('assets');
+      }),
+    },
+    {
+      title: 'সংলাপ ও ভয়েস দিন',
+      text: 'কী বলবে লিখে "ভয়েস তৈরি করুন" চাপুন, অথবা নিজের গলা রেকর্ড করুন।',
+      done: ownStory && Boolean(project?.actors?.some((a) => a.blocks?.some((b) => b.voiceClip))),
+      open: guideTo(() => {
+        const actor = selectedActor || project?.actors?.[0];
+        if (!actor) {
+          setLeftTab('characters');
+          setMobilePanel('assets');
+          showToast('আগে একটা চরিত্র আনুন');
+          return;
+        }
+        if (!selectedActor) {
+          setSelectedActorId(actor.instanceId);
+          setSelectedBlockId(actor.blocks?.[0]?.id || null);
+        }
+        setInspectorTab('character');
+        setMobilePanel('character');
+        setTimeout(() => document.querySelector('.voice-card')?.scrollIntoView({ block: 'start' }), 80);
+      }),
+    },
+    {
+      title: 'ভিডিও বানান',
+      text: 'চালিয়ে দেখে নিন, তারপর উপরের "ভিডিও বানান" চাপুন। ভিডিও ডাউনলোড হবে।',
+      done: false,
+      open: guideTo(() => {
+        setMobilePanel('preview');
+        showToast('চালিয়ে দেখুন। ঠিক থাকলে উপরের "ভিডিও বানান" চাপুন।');
+      }),
+    },
+  ];
 
   const openNewStory = () => {
     if (isExporting) return;
@@ -2550,14 +2667,12 @@ export default function App() {
     setNewStoryOpen(true);
   };
 
-  /** Opens an empty story. Returns false when the old one had to be saved first and could not be. */
-  const handleCreateStory = async ({ title, sceneId, duration }, saveFirst) => {
-    if (saveFirst && !(await handleSaveProject())) return false;
-    history.reset();
-    currentTimeRef.current = 0;
-    setCurrentTime(0);
-    setProject({
-      id: null,
+  /** Opens an empty story. Returns false when the user stays with the old one. */
+  const handleCreateStory = async ({ title, sceneId, duration }) => {
+    if (!(await leaveProject())) return false;
+    openProject({
+      id: newProjectId(),
+      createdAt: new Date().toISOString(),
       isTemplate: false,
       title,
       description: '',
@@ -2570,10 +2685,7 @@ export default function App() {
       props: [],
       actors: [],
     });
-    setLoadCount((n) => n + 1);
-    setSelectedSceneClipId('sc-1');
-    setSelectedActorId(null);
-    setSelectedBlockId(null);
+    storedRef.current = null; // a new story is kept from the start
     setLeftTab('characters');
     setMobilePanel('assets');
     setNewStoryOpen(false);
@@ -2583,33 +2695,34 @@ export default function App() {
 
   const handleOpenSavedProject = async (projId) => {
     try {
+      if (isExporting || !(await leaveProject())) return;
       const full = await fetchProjectById(projId);
-      stopAllAudio();
-      setIsPlaying(false);
-      setCurrentTime(0);
-      full.sceneSettings = {
-        ...DEFAULT_SCENE_SETTINGS,
-        ...(full.sceneSettings || {}),
-      };
-      history.reset();
-      setProject(full);
-      setLoadCount((n) => n + 1);
-      setSelectedActorId(full.actors?.[0]?.instanceId || null);
-      setSelectedBlockId(full.actors?.[0]?.blocks?.[0]?.id || null);
+      openProject(full);
+      localStorage.setItem(lastProjectKey(currentUser?.id), projId);
       setProjectsMenuOpen(false);
-      showToast(`Opened "${full.title}"`);
+      showToast(`খোলা হয়েছে: ${full.title}`);
     } catch (err) {
-      showToast('Failed to load project', 'error');
+      showToast('গল্পটা খোলা যায়নি', 'error');
     }
   };
 
-  const handleDeleteSavedProject = async (e, projId) => {
+  const handleDeleteSavedProject = async (e, { id, title }) => {
     e.stopPropagation();
+    if (isExporting || !window.confirm(`"${title}" গল্পটা মুছে ফেলবেন? আর ফেরত আনা যাবে না।`)) return;
+    const isOpen = projectRef.current?.id === id;
+    // Or the open story would be written again
+    if (isOpen) storedRef.current = projectRef.current;
     try {
-      await deleteProject(projId);
-      setSavedProjects((prev) => prev.filter((p) => p.id !== projId));
-      showToast('Deleted project');
-    } catch {}
+      await deleteProject(id);
+      setSavedProjects((prev) => prev.filter((p) => p.id !== id));
+      if (isOpen) {
+        localStorage.removeItem(lastProjectKey(currentUser?.id));
+        openProject(copyOfTemplate(catalog.templates[0]));
+      }
+      showToast('গল্পটা মুছে ফেলা হয়েছে');
+    } catch {
+      showToast('মোছা যায়নি। আবার চেষ্টা করুন।', 'error');
+    }
   };
 
   // -------------------------------------------------------------------------
@@ -2715,7 +2828,7 @@ export default function App() {
         setTimeout(() => URL.revokeObjectURL(url), 5000);
         setIsExporting(false);
         exportRecorderRef.current = null;
-        showToast(`✅ ভিডিও ও AI ভয়েস এক্সপোর্ট সম্পন্ন হয়েছে (.${ext})!`);
+        showToast(`✅ ভিডিও তৈরি হয়ে ডাউনলোড হয়েছে (.${ext})`);
       };
 
       exportRecorderRef.current = recorder;
@@ -2727,7 +2840,7 @@ export default function App() {
     } catch (err) {
       exportClockRef.current = null;
       setIsExporting(false);
-      showToast('Export failed: ' + err.message, 'error');
+      showToast('ভিডিও তৈরি হয়নি: ' + err.message, 'error');
     }
   };
 
@@ -2751,16 +2864,17 @@ export default function App() {
     if (project) {
       handleAddCharacterToScene(createdChar);
     } else {
-      showToast(`Imported character "${createdChar.name}"!`);
+      showToast(`চরিত্র যোগ হয়েছে: ${createdChar.name}`);
     }
   };
 
   const handleDeleteCustomCharacter = async (e, charObj) => {
     e.stopPropagation();
+    if (!window.confirm(`"${charObj.name}" চরিত্রটা মুছে ফেলবেন? আর ফেরত আনা যাবে না।`)) return;
     try {
       await deleteCustomCharacter(charObj.id);
       setCustomCharacters((prev) => prev.filter((c) => c.id !== charObj.id));
-      showToast(`Deleted custom character "${charObj.name}"`);
+      showToast(`চরিত্র মুছে ফেলা হয়েছে: ${charObj.name}`);
     } catch (err) {
       showToast(err.message, 'error');
     }
@@ -2799,13 +2913,14 @@ export default function App() {
       a.click();
       URL.revokeObjectURL(url);
     } catch {
-      showToast('Could not export character JSON', 'error');
+      showToast('চরিত্রের ফাইল তৈরি হয়নি', 'error');
     }
   };
 
   const handleLogout = async () => {
     stopAllAudio();
     setIsPlaying(false);
+    if (!(await leaveProject())) return;
     await logoutUserSession();
     setCurrentUser(null);
     setProject(null);
@@ -2863,7 +2978,7 @@ export default function App() {
     setProject({ ...next.project, sceneId: next.project.sceneClips[0].sceneId });
     setSelectedSceneClipId(clip.id);
     setCurrentTime(clip.startTime);
-    showToast('Scene added to timeline!');
+    showToast('দৃশ্য টাইমলাইনে যোগ হয়েছে');
   };
 
   const handleTimelineEdit = (next) => {
@@ -3012,7 +3127,7 @@ export default function App() {
     try {
       await requestAndRegisterFcmToken();
       setPushSubscribed(true);
-      showToast('🔔 Firebase Push Notifications সক্রিয় হয়েছে!');
+      showToast('🔔 নোটিফিকেশন চালু হয়েছে');
     } catch (err) {
       showToast(err.message, 'error');
     }
@@ -3032,7 +3147,7 @@ export default function App() {
       <div className="loading-screen">
         <div className="spinner" />
         <h2>ToonGram 2D Studio</h2>
-        <p>Checking Google Account Session...</p>
+        <p>একটু অপেক্ষা করুন...</p>
       </div>
     );
   }
@@ -3042,7 +3157,7 @@ export default function App() {
       <div className="auth-gate-screen">
         <div className="auth-card">
           <h2 style={{ marginBottom: 10 }}>
-            {accessDeniedInfo.blocked ? '🚫 Account Restricted' : '🛠️ Maintenance Mode'}
+            {accessDeniedInfo.blocked ? '🚫 অ্যাকাউন্ট বন্ধ আছে' : '🛠️ সাইটের কাজ চলছে'}
           </h2>
           <p className="auth-subtitle">{accessDeniedInfo.error}</p>
           <button
@@ -3053,7 +3168,7 @@ export default function App() {
               setAccessDeniedInfo(null);
             }}
           >
-            Back to Google Sign-In
+            লগইন পাতায় ফিরুন
           </button>
         </div>
       </div>
@@ -3079,8 +3194,8 @@ export default function App() {
     return (
       <div className="loading-screen">
         <div className="spinner" />
-        <h2>Welcome, {currentUser.name}!</h2>
-        <p>Loading your 2D Animation Workspace & Custom Characters...</p>
+        <h2>স্বাগতম, {currentUser.name}!</h2>
+        <p>আপনার স্টুডিও খুলছে...</p>
       </div>
     );
   }
@@ -3098,7 +3213,7 @@ export default function App() {
           <div className="brand-text-wrap">
             <h1>ToonGram Studio</h1>
             <span className="api-pill">
-              {catalog.scenes.length} Pro Scenes • {allCharacters.length} Chars • Auto Lip-Sync
+              {catalog.scenes.length} দৃশ্য • {allCharacters.length} চরিত্র
             </span>
           </div>
         </div>
@@ -3109,95 +3224,69 @@ export default function App() {
             className="project-title-input"
             value={project?.title || ''}
             onChange={(e) => setProject((p) => ({ ...p, title: e.target.value }))}
-            placeholder="Animation Title..."
+            placeholder="গল্পের নাম"
+            aria-label="গল্পের নাম"
           />
         </div>
 
         <div className="header-controls">
-          <div className="segmented-ctrl" title="Scene Lighting / Time of Day">
+          <div className="segmented-ctrl hdr-extra" title="দৃশ্যের সময়">
             <button
               className={effectiveTimeOfDay === 'day' ? 'active' : ''}
               onClick={() => handleSetTimeOfDay('day')}
             >
-              <Sun size={14} /> Day
+              <Sun size={14} /> দিন
             </button>
             <button
               className={effectiveTimeOfDay === 'sunset' ? 'active' : ''}
               onClick={() => handleSetTimeOfDay('sunset')}
             >
-              <Sunset size={14} /> Bikel
+              <Sunset size={14} /> বিকেল
             </button>
             <button
               className={effectiveTimeOfDay === 'night' ? 'active' : ''}
               onClick={() => handleSetTimeOfDay('night')}
             >
-              <Moon size={14} /> Night
+              <Moon size={14} /> রাত
             </button>
           </div>
 
           <button
-            className={`btn-secondary or-header-btn ${orConnectedInfo || ownAzure || ownCartesia ? 'connected' : ''}`}
-            onClick={() => {
-              if (!selectedActorId && project?.actors?.length > 0) {
-                setSelectedActorId(project.actors[0].instanceId);
-                setSelectedBlockId(project.actors[0].blocks?.[0]?.id || null);
-              }
-              setInspectorTab('character');
-              setMobilePanel('character');
-              setVoiceTab('ai');
-              setOrKeyModalOpen(true);
-            }}
-            title="Free Voice API: Azure ও OpenRouter key বসান"
+            className={`btn-secondary or-header-btn hdr-extra ${orConnectedInfo || ownAzure || ownCartesia ? 'connected' : ''}`}
+            onClick={openVoiceKeys}
+            title="ভালো ভয়েসের জন্য নিজের API key বসান"
           >
             <KeyRound size={14} />
-            <span style={{ whiteSpace: 'nowrap' }}>Free Voice API</span>
+            <span>ভয়েস API</span>
           </button>
 
           <button
-            className={`btn-ghost desktop-scene-btn ${
-              inspectorTab === 'scene' ? 'active-toggle' : ''
-            }`}
-            onClick={() => {
-              setInspectorTab('scene');
-              setMobilePanel('scene');
-            }}
-            title="Customize Scene Weather, Signboard, Camera & Details"
-          >
-            <Sliders size={15} /> Scene Setup
-          </button>
-
-          <button
-            className={`btn-ghost subtitle-btn ${project?.showSubtitles !== false ? 'active-toggle' : ''}`}
+            className={`btn-ghost subtitle-btn hdr-extra ${project?.showSubtitles !== false ? 'active-toggle' : ''}`}
             onClick={() =>
               setProject((p) => ({ ...p, showSubtitles: p.showSubtitles === false }))
             }
-            title="Toggle Dialogue Subtitles on Video"
+            title="ভিডিওতে সংলাপের লেখা"
+            aria-label="ভিডিওতে সংলাপের লেখা"
+            aria-pressed={project?.showSubtitles !== false}
           >
-            <Subtitles size={15} /> <span>Subtitles</span>
+            <Subtitles size={15} />
           </button>
 
           <button type="button" className="btn-primary btn-new-story" onClick={openNewStory} disabled={isExporting} title="খালি একটা গল্প শুরু করুন">
             <FilePlus2 size={15} /> নতুন গল্প
           </button>
 
-          <button
-            className="btn-secondary"
-            onClick={() => setProjectsMenuOpen((o) => !o)}
-          >
-            <FolderOpen size={15} /> Saved ({savedProjects.length})
+          <button className="btn-secondary hdr-extra" onClick={openSavedMenu}>
+            <FolderOpen size={15} /> আমার গল্প ({savedProjects.length})
           </button>
 
           <button
             className="btn-secondary btn-save-hdr"
             onClick={handleSaveProject}
-            disabled={isSaving}
-            title="Saves directly into your Phone / Browser IndexedDB Storage"
+            title="বদলগুলো নিজে নিজেই এই ডিভাইসে সেভ হয়"
           >
-            <Save size={15} /> {isSaving ? 'Saving...' : 'Save'}
-          </button>
-
-          <button className="btn-secondary web-api-btn" title="Web API" aria-label="Web API" onClick={() => setApiModalOpen(true)}>
-            <Code2 size={15} /> <span>Web API</span>
+            {saveState === 'saved' ? <CheckCircle2 size={15} className="saved-tick" /> : <Save size={15} />}
+            {saveState === 'failed' ? 'সেভ হয়নি' : 'সেভ'}
           </button>
 
           <button
@@ -3205,27 +3294,29 @@ export default function App() {
             onClick={handleExportVideo}
             disabled={isExporting}
           >
-            <Download size={15} /> {isExporting ? 'Recording...' : 'Export Video'}
+            <Download size={15} /> {isExporting ? 'তৈরি হচ্ছে...' : 'ভিডিও বানান'}
           </button>
 
           {/* Super Admin Panel Button (Visible only to tusharmehmed1@gmail.com / Admins) */}
           {currentUser.isAdmin && (
             <button
               type="button"
-              className="btn-admin-hdr"
+              className="btn-admin-hdr hdr-extra"
               onClick={() => setAdminModalOpen(true)}
-              title="Open Super Admin Control Panel"
+              title="অ্যাডমিন প্যানেল"
+              aria-label="অ্যাডমিন প্যানেল"
             >
-              <ShieldCheck size={15} /> <span>Admin Panel</span>
+              <ShieldCheck size={15} /> <span>অ্যাডমিন</span>
             </button>
           )}
 
           {/* Firebase & Live Notification Bell */}
           <button
             type="button"
-            className="notif-bell-btn"
+            className="notif-bell-btn hdr-extra"
             onClick={handleToggleNotifMenu}
-            title="Notifications"
+            title="নোটিফিকেশন"
+            aria-label="নোটিফিকেশন"
           >
             <Bell size={16} />
             {unreadNotifCount > 0 && (
@@ -3233,7 +3324,7 @@ export default function App() {
             )}
           </button>
 
-          <div className="user-profile-chip" title={currentUser.email}>
+          <div className="user-profile-chip hdr-extra" title={currentUser.email}>
             {currentUser.picture ? (
               <img
                 src={currentUser.picture}
@@ -3252,12 +3343,18 @@ export default function App() {
             <button
               type="button"
               className="user-logout-btn"
-              title="Sign out of Google account"
+              title="লগআউট"
+              aria-label="লগআউট"
               onClick={handleLogout}
             >
               <LogOut size={13} />
             </button>
           </div>
+
+          <button type="button" className="btn-secondary btn-more" aria-expanded={moreOpen} aria-label="আরও" onClick={() => setMoreOpen((o) => !o)}>
+            <MoreHorizontal size={16} /> <span>আরও</span>
+            {unreadNotifCount > 0 && <i className="more-dot" />}
+          </button>
         </div>
       </header>
 
@@ -3271,28 +3368,28 @@ export default function App() {
               onClick={() => setLeftTab('templates')}
             >
               <Sparkles size={16} />
-              <span>Defaults</span>
+              <span>রেডি গল্প</span>
             </button>
             <button
               className={leftTab === 'scenes' ? 'active' : ''}
               onClick={() => setLeftTab('scenes')}
             >
               <ImageIcon size={16} />
-              <span>Scenes ({catalog.scenes.length})</span>
+              <span>দৃশ্য ({catalog.scenes.length})</span>
             </button>
             <button
               className={leftTab === 'characters' ? 'active' : ''}
               onClick={() => setLeftTab('characters')}
             >
               <Users size={16} />
-              <span>Chars ({allCharacters.length})</span>
+              <span>চরিত্র ({allCharacters.length})</span>
             </button>
             <button
               className={leftTab === 'props' ? 'active' : ''}
               onClick={() => setLeftTab('props')}
             >
               <Package size={16} />
-              <span>Props</span>
+              <span>জিনিস</span>
             </button>
           </div>
 
@@ -3300,8 +3397,8 @@ export default function App() {
             {leftTab === 'templates' && (
               <div className="asset-list">
                 <div className="panel-section-head">
-                  <h4>🎬 রেডি স্টোরি ও টেমপ্লেট</h4>
-                  <p>AI ভয়েসসহ ২ মিনিটের ৪টা আর ১ মিনিটের ৩টা গল্প। Timeline চাপলে দেখবেন কীভাবে বানানো, নিজের মতো বদলাতেও পারবেন</p>
+                  <h4>🎬 রেডি গল্প</h4>
+                  <p>AI ভয়েসসহ ২ মিনিটের ৪টা আর ১ মিনিটের ৩টা গল্প। চালিয়ে দেখুন, নিজের মতো বদলাতেও পারবেন।</p>
                 </div>
                 <button type="button" className="btn-primary new-story-wide" onClick={openNewStory} disabled={isExporting}>
                   <FilePlus2 size={15} /> নতুন গল্প বানান
@@ -3329,7 +3426,7 @@ export default function App() {
                         <h5>{tpl.title}</h5>
                         <p>{tpl.description}</p>
                         <div className="template-meta">
-                          <span>{sceneCount} Scenes • {tpl.actors?.length || 0} Chars</span>
+                          <span>{sceneCount} দৃশ্য • {tpl.actors?.length || 0} চরিত্র</span>
                           <span>{formatTimeMMSS(tpl.duration)}</span>
                         </div>
                         {tpl.isReadyStory ? (
@@ -3339,15 +3436,15 @@ export default function App() {
                               className="btn-primary btn-sm"
                               onClick={() => handleLoadTemplate(tpl, { autoPlay: true })}
                             >
-                              <Play size={13} /> Play Story
+                              <Play size={13} /> দেখুন
                             </button>
                             <button
                               type="button"
                               className="btn-secondary btn-sm"
                               onClick={() => handleLoadTemplate(tpl, { openTimeline: true })}
-                              title="Load & view the full editing tracks on timeline"
+                              title="টাইমলাইনে খুলে বদলান"
                             >
-                              <Clock size={13} /> Timeline
+                              <Clock size={13} /> বদলান
                             </button>
                           </div>
                         ) : (
@@ -3356,7 +3453,7 @@ export default function App() {
                             className="btn-primary btn-full btn-sm"
                             onClick={() => handleLoadTemplate(tpl)}
                           >
-                            Use & Customize
+                            ব্যবহার করুন
                           </button>
                         )}
                       </div>
@@ -3370,7 +3467,7 @@ export default function App() {
               <div className="asset-list">
                 <div className="panel-section-head">
                   <div className="row-between">
-                    <h4>{catalog.scenes.length} Detailed 2D Scenes</h4>
+                    <h4>{catalog.scenes.length}টি দৃশ্য</h4>
                     <button
                       className="btn-secondary btn-xs"
                       onClick={() => {
@@ -3378,7 +3475,7 @@ export default function App() {
                         setMobilePanel('scene');
                       }}
                     >
-                      <Sliders size={11} /> Customize
+                      <Sliders size={11} /> দৃশ্য সাজান
                     </button>
                   </div>
                   <div className="filter-pills wrap-pills">
@@ -3388,12 +3485,12 @@ export default function App() {
                         className={sceneCategory === cat ? 'active' : ''}
                         onClick={() => setSceneCategory(cat)}
                       >
-                        {cat}
+                        {CATEGORY_NAMES[cat] || cat}
                       </button>
                     ))}
                   </div>
                 </div>
-                <p className="drag-hint">🎬 Scene টেনে Timeline-এ ছাড়ুন অথবা “+ Timeline” চাপুন</p>
+                <p className="drag-hint">🎬 ছবিতে চাপলে এখনকার দৃশ্য বদলাবে। “টাইমলাইনে” চাপলে নতুন দৃশ্য যোগ হবে।</p>
                 {filteredScenes.map((sc) => (
                   <div
                     key={sc.id}
@@ -3412,9 +3509,8 @@ export default function App() {
                     <div className="scene-card-info">
                       <div>
                         <strong>{sc.name}</strong>
-                        <span className="bn-sub">{sc.nameBn}</span>
                       </div>
-                      <span className="cat-tag">{sc.category}</span>
+                      <span className="cat-tag">{CATEGORY_NAMES[sc.category] || sc.category}</span>
                     </div>
                     <div className="scene-card-actions">
                       <button
@@ -3425,7 +3521,7 @@ export default function App() {
                           handleAddOrDropSceneOnTimeline(sc.id, null);
                         }}
                       >
-                        <Plus size={12} /> Timeline
+                        <Plus size={12} /> টাইমলাইনে
                       </button>
                     </div>
                   </div>
@@ -3437,21 +3533,21 @@ export default function App() {
               <div className="asset-list">
                 <div className="panel-section-head">
                   <div className="row-between" style={{ marginBottom: 6 }}>
-                    <h4>Characters ({allCharacters.length})</h4>
+                    <h4>চরিত্র</h4>
                     <button
                       type="button"
                       className="btn-primary btn-xs"
                       onClick={openCharacterImporterGuarded}
                     >
-                      <UserPlus size={12} /> Import Character
+                      <UserPlus size={12} /> নিজের চরিত্র
                     </button>
                   </div>
                   <div className="filter-pills wrap-pills">
                     {[
-                      { id: 'all', label: `All (${allCharacters.length})` },
-                      { id: 'custom', label: `Imported (${customCharacters.length})` },
-                      { id: 'male', label: 'Male' },
-                      { id: 'female', label: 'Female' },
+                      { id: 'all', label: `সব (${allCharacters.length})` },
+                      { id: 'custom', label: `নিজের (${customCharacters.length})` },
+                      { id: 'male', label: 'পুরুষ' },
+                      { id: 'female', label: 'নারী' },
                     ].map((g) => (
                       <button
                         key={g.id}
@@ -3466,13 +3562,13 @@ export default function App() {
 
                 {genderFilter === 'custom' && customCharacters.length === 0 && (
                   <div className="empty-custom-chars">
-                    <p>এখনো কোনো কাস্টম ক্যারেক্টার ইমপোর্ট করা হয়নি।</p>
+                    <p>এখনো নিজের কোনো চরিত্র যোগ করেননি।</p>
                     <button
                       type="button"
                       className="btn-primary btn-sm"
                       onClick={openCharacterImporterGuarded}
                     >
-                      <UserPlus size={14} /> Import PNG / Face / JSON
+                      <UserPlus size={14} /> ছবি থেকে চরিত্র বানান
                     </button>
                   </div>
                 )}
@@ -3486,12 +3582,13 @@ export default function App() {
                     >
                       {ch.isCustom && (
                         <div className="custom-char-card-top">
-                          <span className="custom-badge">Custom</span>
+                          <span className="custom-badge">নিজের</span>
                           <div className="custom-card-actions">
                             <button
                               type="button"
                               className="icon-tiny-btn"
-                              title="Export character as .json"
+                              title="চরিত্রের ফাইল নামান"
+                              aria-label="চরিত্রের ফাইল নামান"
                               onClick={(e) => handleExportCustomCharacterJson(e, ch)}
                             >
                               <Download size={11} />
@@ -3499,7 +3596,8 @@ export default function App() {
                             <button
                               type="button"
                               className="icon-tiny-btn danger"
-                              title="Delete custom character"
+                              title="চরিত্র মুছুন"
+                              aria-label="চরিত্র মুছুন"
                               onClick={(e) => handleDeleteCustomCharacter(e, ch)}
                             >
                               <Trash2 size={11} />
@@ -3515,7 +3613,7 @@ export default function App() {
                           className="btn-secondary btn-xs btn-full"
                           onClick={() => handleAddCharacterToScene(ch)}
                         >
-                          <Plus size={12} /> Add to Stage
+                          <Plus size={12} /> মঞ্চে আনুন
                         </button>
                       </div>
                     </div>
@@ -3527,8 +3625,8 @@ export default function App() {
             {leftTab === 'props' && (
               <div className="asset-list">
                 <div className="panel-section-head">
-                  <h4>Draggable Stage Props</h4>
-                  <p>Add props and drag them anywhere on canvas</p>
+                  <h4>মঞ্চের জিনিস</h4>
+                  <p>চাপলে মঞ্চে আসবে, টেনে জায়গায় বসান।</p>
                 </div>
                 {selectedProp && (
                   <div className="prop-timing prop-selected">
@@ -3617,7 +3715,7 @@ export default function App() {
                       setSelectedPropId(null);
                     }}
                   >
-                    <Trash2 size={14} /> Remove Selected Prop
+                    <Trash2 size={14} /> বাছাই করা জিনিস মুছুন
                   </button>
                 )}
                 <PropsPanel
@@ -3647,7 +3745,7 @@ export default function App() {
               <div className="live-mic-banner export-progress-banner">
                 <span className="rec-dot" />
                 <span>
-                  🎬 ভিডিও ও AI ভয়েস এক্সপোর্ট হচ্ছে:{' '}
+                  🎬 ভিডিও তৈরি হচ্ছে:{' '}
                   <strong>
                     <PlayheadPercent duration={project?.duration || 60} />
                   </strong>{' '}
@@ -3665,7 +3763,7 @@ export default function App() {
                     setIsPlaying(false);
                   }}
                 >
-                  Save Now
+                  এখানেই শেষ করুন
                 </button>
               </div>
             )}
@@ -3673,8 +3771,7 @@ export default function App() {
               <div className="live-mic-banner">
                 <span className="rec-dot" />
                 <span>
-                  Recording Mic — Speak now! Mouth Viseme:{' '}
-                  <strong>{liveMicFrame.viseme.toUpperCase()}</strong>
+                  রেকর্ড হচ্ছে, এখন কথা বলুন
                 </span>
                 <div className="live-level-bar">
                   <div
@@ -3700,7 +3797,8 @@ export default function App() {
             <div className="transport-left">
               <button
                 className="icon-btn"
-                title="Restart from 0s"
+                title="শুরু থেকে"
+                aria-label="শুরু থেকে"
                 onClick={() => {
                   stopAllAudio();
                   currentTimeRef.current = 0;
@@ -3714,7 +3812,7 @@ export default function App() {
                 onClick={handleTogglePlay}
               >
                 {isPlaying ? <Pause size={18} /> : <Play size={18} />}
-                <span className="play-btn-txt">{isPlaying ? 'Pause' : 'Play'}</span>
+                <span className="play-btn-txt">{isPlaying ? 'থামান' : 'চালান'}</span>
               </button>
               <span className="time-readout">
                 <PlayheadText format={formatTimeMMSS} duration={project?.duration || 12} />
@@ -3731,13 +3829,13 @@ export default function App() {
             />
 
             <div className="transport-right">
-              <label className="loop-check">
+              <label className="loop-check hdr-extra">
                 <input
                   type="checkbox"
                   checked={loopPlayback}
                   onChange={(e) => setLoopPlayback(e.target.checked)}
                 />
-                <span>Loop</span>
+                <span>বারবার</span>
               </label>
               <label className="loop-check" title="গাড়ি, পাখি, ভূতুড়ে শব্দ। ভিডিওতেও থাকবে">
                 <input
@@ -3748,13 +3846,14 @@ export default function App() {
                     setProject((p) => ({ ...p, soundEffects: on }));
                   }}
                 />
-                <span>ইফেক্ট</span>
+                <span>শব্দ</span>
               </label>
               {mobilePanel !== 'preview' && (
                 <button
                   type="button"
                   className="icon-btn mobile-stage-size-btn"
-                  title={mobileStageCompact ? 'Expand Stage Canvas' : 'Compact Stage Canvas'}
+                  title={mobileStageCompact ? 'পর্দা বড় করুন' : 'পর্দা ছোট করুন'}
+                  aria-label={mobileStageCompact ? 'পর্দা বড় করুন' : 'পর্দা ছোট করুন'}
                   onClick={() => setMobileStageCompact((c) => !c)}
                 >
                   {mobileStageCompact ? <Maximize2 size={15} /> : <Minimize2 size={15} />}
@@ -3766,7 +3865,7 @@ export default function App() {
           {/* 1-Click Ready Stories Quick Bar (Visible on Mobile & Desktop!) */}
           {(catalog.templates || []).some((t) => t.isReadyStory) && (
             <div className="ready-stories-quickbar">
-              <span className="rs-quick-label">🎬 রেডি স্টোরি:</span>
+              <span className="rs-quick-label">🎬 রেডি গল্প:</span>
               {catalog.templates
                 .filter((t) => t.isReadyStory)
                 .map((st) => {
@@ -3783,7 +3882,7 @@ export default function App() {
                       type="button"
                       className={`rs-quick-pill ${isActiveStory ? 'active' : ''}`}
                       onClick={() => handleLoadTemplate(st)}
-                      title={`${st.title} — টাইমলাইনে এডিট দেখুন ও প্লে করুন`}
+                      title={`${st.title} খুলুন`}
                     >
                       <span>{shortIcon}</span>
                       <span>{st.storyCategory || st.title}</span>
@@ -3805,7 +3904,7 @@ export default function App() {
                 setMobilePanel('character');
               }}
             >
-              <Users size={14} /> Character & Voice
+              <Users size={14} /> চরিত্র ও ভয়েস
             </button>
             <button
               className={inspectorTab === 'scene' ? 'active' : ''}
@@ -3814,7 +3913,7 @@ export default function App() {
                 setMobilePanel('scene');
               }}
             >
-              <Sliders size={14} /> Scene Customizer
+              <Sliders size={14} /> দৃশ্য সাজান
             </button>
           </div>
 
@@ -3825,40 +3924,40 @@ export default function App() {
                 <div className="inspector-card-head">
                   <h5>
                     <ImageIcon size={15} className="accent-icon" />{' '}
-                    {activeSceneMeta?.name || 'Scene'}
+                    {activeSceneMeta?.name || 'দৃশ্য'}
                   </h5>
                   <button
                     className="link-reset-btn"
                     onClick={() => updateSceneSettings({ ...DEFAULT_SCENE_SETTINGS })}
                   >
-                    <RefreshCw size={11} /> Reset Scene
+                    <RefreshCw size={11} /> আগের মতো
                   </button>
                 </div>
 
                 <label className="field-label">
-                  Custom Scene Signboard / Board / Banner Text
+                  সাইনবোর্ড বা ব্যানারের লেখা
                 </label>
                 <input
                   type="text"
                   className="studio-input"
-                  placeholder="e.g. 'বন্ধু চায়ের দোকান', 'শুভ বিবাহ', 'গণিত ক্লাস'..."
+                  placeholder="যেমন: বন্ধু চায়ের দোকান"
                   value={currentSceneSettings.customSignText || ''}
                   onChange={(e) =>
                     updateSceneSettings({ customSignText: e.target.value })
                   }
                 />
                 <small className="helper-note">
-                  Scene-er signboard, station name, chalkboard ba wooden signpost-e live dekhabe!
+                  দৃশ্যের সাইনবোর্ড, স্টেশনের নাম বা ব্ল্যাকবোর্ডে দেখা যাবে।
                 </small>
               </section>
 
               <section className="inspector-card">
                 <div className="inspector-card-head">
-                  <h5>🚐 যানবাহন ও আসবাব (Vehicles & Furniture)</h5>
+                  <h5>🚐 যানবাহন ও আসবাব</h5>
                 </div>
 
                 <label className="field-label">
-                  সিনারিতে গাড়ি বা ট্রেন নির্বাচন করুন (Micro / Bus / Truck / Train)
+                  দৃশ্যে কোন গাড়ি থাকবে
                 </label>
                 <div className="actions-grid">
                   {VEHICLE_OPTIONS.map((v) => (
@@ -3876,7 +3975,7 @@ export default function App() {
                 </div>
 
                 <label className="field-label" style={{ marginTop: 8 }}>
-                  গাড়ি বা ট্রেন চলবে নাকি থেমে থাকবে? (Motion State)
+                  গাড়ি বা ট্রেন চলবে নাকি থেমে থাকবে?
                 </label>
                 <div className="vehicle-motion-toggle">
                   {VEHICLE_MOTIONS.map((m) => (
@@ -3898,7 +3997,7 @@ export default function App() {
                       checked={currentSceneSettings.showFurniture !== false}
                       onChange={(e) => updateSceneSettings({ showFurniture: e.target.checked })}
                     />
-                    <span>🪑 সিনারির টেবিল, চেয়ার ও বেঞ্চি (Tables, Chairs & Benches)</span>
+                    <span>🪑 দৃশ্যের টেবিল, চেয়ার ও বেঞ্চি</span>
                   </label>
                 </div>
               </section>
@@ -3906,7 +4005,7 @@ export default function App() {
               <section className="inspector-card">
                 <div className="inspector-card-head">
                   <h5>
-                    <CloudRain size={15} className="accent-icon" /> Weather & Atmosphere
+                    <CloudRain size={15} className="accent-icon" /> আবহাওয়া
                   </h5>
                 </div>
                 <div className="actions-grid">
@@ -3924,7 +4023,7 @@ export default function App() {
                 </div>
 
                 <label className="field-label" style={{ marginTop: 8 }}>
-                  Cinema Color Grading / Mood Tint
+                  ভিডিওর রং
                 </label>
                 <div className="filter-pills wrap-pills">
                   {MOOD_TINTS.map((m) => (
@@ -3941,20 +4040,20 @@ export default function App() {
 
               <section className="inspector-card">
                 <div className="inspector-card-head">
-                  <h5>Camera Zoom & Framing</h5>
+                  <h5>ক্যামেরা</h5>
                   <button
                     className="link-reset-btn"
                     onClick={() =>
                       updateSceneSettings({ cameraZoom: 1.0, cameraPanX: 0 })
                     }
                   >
-                    1.0x Center
+                    মাঝখানে ফেরান
                   </button>
                 </div>
 
                 <div className="tts-sliders-row">
                   <div>
-                    <span>Zoom: {Number(currentSceneSettings.cameraZoom).toFixed(2)}x</span>
+                    <span>জুম: {Number(currentSceneSettings.cameraZoom).toFixed(2)}x</span>
                     <input
                       type="range"
                       min={0.85}
@@ -3967,7 +4066,7 @@ export default function App() {
                     />
                   </div>
                   <div>
-                    <span>Pan X: {currentSceneSettings.cameraPanX}px</span>
+                    <span>ডানে-বাঁয়ে: {currentSceneSettings.cameraPanX}</span>
                     <input
                       type="range"
                       min={-160}
@@ -3984,7 +4083,7 @@ export default function App() {
 
               <section className="inspector-card">
                 <div className="inspector-card-head">
-                  <h5>Rich Scene Details & Parallax Layers</h5>
+                  <h5>দৃশ্যের খুঁটিনাটি</h5>
                 </div>
 
                 <div className="toggle-list">
@@ -3996,7 +4095,7 @@ export default function App() {
                         updateSceneSettings({ extraDetails: e.target.checked })
                       }
                     />
-                    <span>Extra Props & Architecture (Rickshaw, Ghat, Fan, Shelves)</span>
+                    <span>বাড়তি জিনিস (রিকশা, ঘাট, ফ্যান, তাক)</span>
                   </label>
 
                   <label className="toggle-row">
@@ -4007,7 +4106,7 @@ export default function App() {
                         updateSceneSettings({ showForeground: e.target.checked })
                       }
                     />
-                    <span>Foreground Parallax Layer (Grass, Flowers, Lamps, Shells)</span>
+                    <span>সামনের ঘাস, ফুল ও বাতি</span>
                   </label>
 
                   <label className="toggle-row">
@@ -4018,13 +4117,13 @@ export default function App() {
                         updateSceneSettings({ showWildlife: e.target.checked })
                       }
                     />
-                    <span>Flying Birds & Butterflies</span>
+                    <span>পাখি ও প্রজাপতি</span>
                   </label>
                 </div>
 
                 <div className="scale-inline" style={{ marginTop: 8 }}>
                   <span>
-                    Cloud & Breeze Speed: {Number(currentSceneSettings.cloudSpeed).toFixed(1)}x
+                    মেঘ ও বাতাসের গতি: {Number(currentSceneSettings.cloudSpeed).toFixed(1)}x
                   </span>
                   <input
                     type="range"
@@ -4042,8 +4141,8 @@ export default function App() {
           ) : !selectedActor ? (
             <div className="inspector-empty">
               <Users size={32} />
-              <h4>Select or Add a Character</h4>
-              <p>Canvas-er upore jekono character-e tap/click korun othoba Assets theke add korun.</p>
+              <h4>একটা চরিত্র বাছুন</h4>
+              <p>মঞ্চে কোনো চরিত্রে চাপুন, অথবা তালিকা থেকে নতুন আনুন।</p>
               {(project?.actors?.length || 0) > 0 && (
                 <div className="quick-actor-pills" style={{ justifyContent: 'center', marginTop: 6 }}>
                   {project.actors.map((act) => (
@@ -4074,7 +4173,7 @@ export default function App() {
                   setMobilePanel('assets');
                 }}
               >
-                <Plus size={14} /> Browse Characters
+                <Plus size={14} /> চরিত্রের তালিকা
               </button>
             </div>
           ) : (
@@ -4109,17 +4208,17 @@ export default function App() {
                       setLeftTab('characters');
                       setMobilePanel('assets');
                     }}
-                    title="Add character from library"
+                    title="তালিকা থেকে চরিত্র আনুন"
                   >
-                    <Plus size={12} /> Char
+                    <Plus size={12} /> চরিত্র
                   </button>
                   <button
                     type="button"
                     className="quick-actor-pill add-pill"
                     onClick={openCharacterImporterGuarded}
-                    title="Import your own custom character"
+                    title="নিজের চরিত্র যোগ করুন"
                   >
-                    <UserPlus size={12} /> Import
+                    <UserPlus size={12} /> নিজের
                   </button>
                 </div>
 
@@ -4137,16 +4236,16 @@ export default function App() {
                           if (!isPlaying) setCurrentTime(blk.startTime);
                         }}
                       >
-                        #{idx + 1} {blk.action.toUpperCase()} ({formatTimeMMSS(blk.startTime)})
+                        {idx + 1}. {ACTION_NAMES[blk.action] || blk.action} ({formatTimeMMSS(blk.startTime)})
                       </button>
                     ))}
                     <button
                       type="button"
                       className="quick-block-pill add-pill"
                       onClick={() => handleAddBlockToActor(selectedActor.instanceId)}
-                      title="Append next action block"
+                      title="এর পরের কাজ যোগ করুন"
                     >
-                      <Plus size={11} /> Action
+                      <Plus size={11} /> কাজ
                     </button>
                   </div>
                 )}
@@ -4169,6 +4268,7 @@ export default function App() {
                       <input
                         type="text"
                         className="actor-name-input"
+                        aria-label="চরিত্রের নাম"
                         value={selectedActor.name}
                         onChange={(e) => updateSelectedActor({ name: e.target.value })}
                       />
@@ -4176,13 +4276,14 @@ export default function App() {
                         {(
                           characterMap[selectedActor.characterId] ||
                           selectedActor.customCharMeta
-                        )?.role || 'Character'}
+                        )?.role || 'চরিত্র'}
                       </small>
                     </div>
                   </div>
                   <button
                     className="icon-danger-sm"
-                    title="Remove character from scene"
+                    title="চরিত্রটা গল্প থেকে সরান"
+                    aria-label="চরিত্রটা গল্প থেকে সরান"
                     onClick={handleDeleteSelectedActor}
                   >
                     <Trash2 size={15} />
@@ -4194,10 +4295,10 @@ export default function App() {
                     className="btn-secondary btn-xs"
                     onClick={() => updateSelectedActor({ flipX: !selectedActor.flipX })}
                   >
-                    <FlipHorizontal size={13} /> Flip Face
+                    <FlipHorizontal size={13} /> মুখ ঘোরান
                   </button>
                   <div className="scale-inline">
-                    <span>Size: {Number(selectedActor.scale || 1).toFixed(2)}x</span>
+                    <span>আকার: {Number(selectedActor.scale || 1).toFixed(2)}x</span>
                     <input
                       type="range"
                       min={0.65}
@@ -4219,7 +4320,7 @@ export default function App() {
                     ?.importType === 'head-rig') && (
                   <div className="outfit-colors-box">
                     <div className="outfit-label-row">
-                      <span>Dress & Look Colors</span>
+                      <span>পোশাক ও চুলের রং</span>
                       <button
                         className="link-reset-btn"
                         onClick={() =>
@@ -4233,7 +4334,7 @@ export default function App() {
                           })
                         }
                       >
-                        <RefreshCw size={11} /> Reset
+                        <RefreshCw size={11} /> আগের মতো
                       </button>
                     </div>
 
@@ -4244,7 +4345,7 @@ export default function App() {
                           value={selectedActor.colors?.top || '#16a34a'}
                           onChange={(e) => updateActorColor('top', e.target.value)}
                         />
-                        <span>Top</span>
+                        <span>জামা</span>
                       </label>
                       <label>
                         <input
@@ -4252,7 +4353,7 @@ export default function App() {
                           value={selectedActor.colors?.bottom || '#1d4ed8'}
                           onChange={(e) => updateActorColor('bottom', e.target.value)}
                         />
-                        <span>Bottom/Saree</span>
+                        <span>প্যান্ট/শাড়ি</span>
                       </label>
                       <label>
                         <input
@@ -4260,7 +4361,7 @@ export default function App() {
                           value={selectedActor.colors?.accent || '#facc15'}
                           onChange={(e) => updateActorColor('accent', e.target.value)}
                         />
-                        <span>Accent</span>
+                        <span>বাড়তি</span>
                       </label>
                       <label>
                         <input
@@ -4268,7 +4369,7 @@ export default function App() {
                           value={selectedActor.colors?.hair || '#1c1917'}
                           onChange={(e) => updateActorColor('hair', e.target.value)}
                         />
-                        <span>Hair</span>
+                        <span>চুল</span>
                       </label>
                     </div>
 
@@ -4278,7 +4379,8 @@ export default function App() {
                           key={hex}
                           className="swatch-dot"
                           style={{ backgroundColor: hex }}
-                          title="Quick apply dress top color"
+                          title="জামার রং"
+                          aria-label={`জামার রং ${hex}`}
                           onClick={() => updateActorColor('top', hex)}
                         />
                       ))}
@@ -4315,7 +4417,7 @@ export default function App() {
                             });
                           }}
                         />
-                        <span>2D Lip-Sync Mouth Position</span>
+                        <span>কথা বলার মুখ</span>
                       </label>
                     </div>
 
@@ -4336,7 +4438,7 @@ export default function App() {
                           return (
                             <>
                               <div>
-                                <span>X ({mCfg.x || 0})</span>
+                                <span>ডানে-বাঁয়ে ({mCfg.x || 0})</span>
                                 <input
                                   type="range"
                                   min={-40}
@@ -4354,7 +4456,7 @@ export default function App() {
                                 />
                               </div>
                               <div>
-                                <span>Y ({mCfg.y || 0})</span>
+                                <span>উপরে-নিচে ({mCfg.y || 0})</span>
                                 <input
                                   type="range"
                                   min={-55}
@@ -4372,7 +4474,7 @@ export default function App() {
                                 />
                               </div>
                               <div>
-                                <span>Size ({Number(mCfg.scale || 1).toFixed(1)}x)</span>
+                                <span>আকার ({Number(mCfg.scale || 1).toFixed(1)}x)</span>
                                 <input
                                   type="range"
                                   min={0.5}
@@ -4404,15 +4506,15 @@ export default function App() {
                 <section className="inspector-card">
                   <div className="inspector-card-head">
                     <h5>
-                      Action ({formatTimeMMSS(selectedBlock.startTime)} –{' '}
+                      কী করবে ({formatTimeMMSS(selectedBlock.startTime)} –{' '}
                       {formatTimeMMSS(selectedBlock.startTime + selectedBlock.duration)})
                     </h5>
                     <button
                       className="link-danger-btn"
                       onClick={handleRemoveBlock}
-                      title="Delete this timeline block"
+                      title="এই কাজটা মুছুন"
                     >
-                      Delete
+                      মুছুন
                     </button>
                   </div>
 
@@ -4441,7 +4543,7 @@ export default function App() {
 
                   {MOVABLE_ACTIONS.has(selectedBlock.action) && (
                     <div className="walk-hint-box">
-                      Tip: Stage-er sobuj <strong>END</strong> circle-ta drag kore movement path set korun!
+                      মঞ্চের সবুজ <strong>END</strong> গোলটা টেনে ঠিক করুন কোথায় গিয়ে থামবে।
                     </div>
                   )}
 
@@ -4487,7 +4589,7 @@ export default function App() {
 
                   <div className="field-row-3col">
                     <div>
-                      <label className="field-label">Expression</label>
+                      <label className="field-label">মুখের ভাব</label>
                       <select
                         className="studio-select"
                         value={selectedBlock.expression || 'auto'}
@@ -4505,7 +4607,7 @@ export default function App() {
                       </select>
                     </div>
                     <div>
-                      <label className="field-label">Start (s)</label>
+                      <label className="field-label">শুরু (সেকেন্ড)</label>
                       <input
                         type="number"
                         className="studio-input"
@@ -4524,7 +4626,7 @@ export default function App() {
                       />
                     </div>
                     <div>
-                      <label className="field-label">Duration (s)</label>
+                      <label className="field-label">কতক্ষণ (সেকেন্ড)</label>
                       <input
                         type="number"
                         className="studio-input"
@@ -4551,10 +4653,10 @@ export default function App() {
                 <section className="inspector-card voice-card">
                   <div className="inspector-card-head">
                     <h5>
-                      <Volume2 size={15} className="accent-icon" /> Voice & Auto Lip-Sync
+                      <Volume2 size={15} className="accent-icon" /> সংলাপ ও ভয়েস
                     </h5>
                     {selectedBlock.voiceClip && (
-                      <span className="lipsync-ready-pill">Lip-Sync Ready</span>
+                      <span className="lipsync-ready-pill">ভয়েস আছে</span>
                     )}
                   </div>
 
@@ -4569,7 +4671,7 @@ export default function App() {
                       className={voiceTab === 'mic' ? 'active' : ''}
                       onClick={() => setVoiceTab('mic')}
                     >
-                      Mic / File
+                      মাইক বা ফাইল
                     </button>
                   </div>
 
@@ -4611,12 +4713,12 @@ export default function App() {
                   {voiceTab === 'ai' && (
                     <div className="prompt-tts-box">
                       <div className="prompt-header-row">
-                        <label className="field-label">Prompt / Idea</label>
+                        <label className="field-label">আইডিয়া দিন (সংলাপ নিজে লিখলে লাগবে না)</label>
                         <div className="lang-mini-tabs">
                           {[
                             { id: 'bn', label: 'বাংলা' },
                             { id: 'banglish', label: 'Banglish' },
-                            { id: 'en', label: 'EN' },
+                            { id: 'en', label: 'English' },
                           ].map((l) => (
                             <button
                               key={l.id}
@@ -4632,7 +4734,7 @@ export default function App() {
                         <input
                           type="text"
                           className="studio-input"
-                          placeholder="Topic: e.g. 'brishtir dine chayer adda'..."
+                          placeholder="যেমন: বৃষ্টির দিনে চায়ের আড্ডা"
                           value={voicePrompt}
                           onChange={(e) => setVoicePrompt(e.target.value)}
                         />
@@ -4641,18 +4743,19 @@ export default function App() {
                             className="btn-secondary btn-xs"
                             onClick={handlePromptToDialogue}
                           >
-                            Script
+                            সংলাপ লিখুন
                           </button>
                         )}
                       </div>
                     </div>
                   )}
 
-                  <label className="field-label">Character Dialogue / Subtitle</label>
+                  <label className="field-label" htmlFor="dialogue">চরিত্র কী বলবে</label>
                   <textarea
+                    id="dialogue"
                     rows={2}
                     className="studio-textarea"
-                    placeholder="Character ki bolbe likhun..."
+                    placeholder="সংলাপ এখানে লিখুন"
                     value={selectedBlock.dialogue || ''}
                     onChange={(e) =>
                       updateBlockField(selectedActor.instanceId, selectedBlock.id, {
@@ -4681,7 +4784,7 @@ export default function App() {
                         <div className="tts-sliders-row">
                           {!isCartesiaVoice && (
                             <div>
-                              <span>Pitch: {Number(ttsPitch).toFixed(2)}</span>
+                              <span>গলা চিকন-মোটা: {Number(ttsPitch).toFixed(2)}</span>
                               <input
                                 type="range"
                                 min={0.7}
@@ -4693,7 +4796,7 @@ export default function App() {
                             </div>
                           )}
                           <div>
-                            <span>Speed: {Number(ttsRate).toFixed(2)}x</span>
+                            <span>গতি: {Number(ttsRate).toFixed(2)}x</span>
                             <input
                               type="range"
                               min={0.65}
@@ -4736,7 +4839,7 @@ export default function App() {
                       )}
                       <div className="tts-settings-box">
                         <label className="field-label">
-                          Browser Free Voice ({browserVoices.length} available)
+                          ব্রাউজারের ফ্রি ভয়েস ({browserVoices.length}টি)
                         </label>
                         <select
                           className="studio-select"
@@ -4744,7 +4847,7 @@ export default function App() {
                           onChange={(e) => setSelectedVoiceURI(e.target.value)}
                         >
                           {browserVoices.length === 0 && (
-                            <option value="">System Default Browser Voice</option>
+                            <option value="">ডিভাইসের নিজের ভয়েস</option>
                           )}
                           {browserVoices.map((v) => (
                             <option key={v.voiceURI} value={v.voiceURI}>
@@ -4755,7 +4858,7 @@ export default function App() {
 
                         <div className="tts-sliders-row">
                           <div>
-                            <span>Pitch: {Number(ttsPitch).toFixed(2)}</span>
+                            <span>গলা চিকন-মোটা: {Number(ttsPitch).toFixed(2)}</span>
                             <input
                               type="range"
                               min={0.5}
@@ -4766,7 +4869,7 @@ export default function App() {
                             />
                           </div>
                           <div>
-                            <span>Speed: {Number(ttsRate).toFixed(2)}x</span>
+                            <span>গতি: {Number(ttsRate).toFixed(2)}x</span>
                             <input
                               type="range"
                               min={0.65}
@@ -4783,7 +4886,7 @@ export default function App() {
                         className="btn-ai-voice btn-full"
                         onClick={handleApplyBrowserTTSVoice}
                       >
-                        <Wand2 size={14} /> Make Free Browser TTS Voice
+                        <Wand2 size={14} /> ভয়েস তৈরি করুন
                       </button>
                     </>
                   )}
@@ -4815,7 +4918,7 @@ export default function App() {
                                   {v.label}
                                 </option>
                               ))}
-                            <option value="custom">নিজের Voice ID...</option>
+                            <option value="custom">অন্য Voice ID...</option>
                           </select>
                           {selectedOrVoice === 'custom' && (
                             <input
@@ -4849,16 +4952,16 @@ export default function App() {
                           onClick={handleStartMicRecord}
                           disabled={isProcessingVoice}
                         >
-                          <Mic size={14} /> Record Mic
+                          <Mic size={14} /> রেকর্ড করুন
                         </button>
                       ) : (
                         <button className="btn-record stop" onClick={handleStopMicRecord}>
-                          <Square size={14} /> Stop & Sync
+                          <Square size={14} /> থামান
                         </button>
                       )}
 
                       <label className="btn-secondary btn-upload-label">
-                        <Upload size={14} /> Audio File
+                        <Upload size={14} /> অডিও ফাইল দিন
                         <input
                           type="file"
                           accept="audio/*"
@@ -4877,7 +4980,7 @@ export default function App() {
                           className="btn-secondary btn-xs"
                           onClick={handlePreviewVoiceClip}
                         >
-                          <Volume2 size={13} /> Preview ({selectedBlock.voiceClip.duration}s)
+                          <Volume2 size={13} /> শুনুন ({selectedBlock.voiceClip.duration} সে.)
                         </button>
                         <span className="voice-mode-label">
                           {selectedBlock.voiceClip.mode === 'ai-voice'
@@ -4885,12 +4988,13 @@ export default function App() {
                             : selectedBlock.voiceClip.mode === 'openrouter-audio'
                             ? `OR: ${selectedBlock.voiceClip.modelId?.split('/').pop()}`
                             : selectedBlock.voiceClip.mode === 'browser-tts'
-                            ? selectedBlock.voiceClip.voiceName?.slice(0, 18) || 'Browser TTS'
-                            : 'Mic / Audio'}
+                            ? selectedBlock.voiceClip.voiceName?.slice(0, 18) || 'ব্রাউজারের ভয়েস'
+                            : 'রেকর্ড করা'}
                         </span>
                         <button
                           className="icon-danger-sm"
-                          title="Remove voice clip"
+                          title="ভয়েস মুছুন"
+                          aria-label="ভয়েস মুছুন"
                           onClick={() => {
                             stopAllAudio();
                             updateBlockField(selectedActor.instanceId, selectedBlock.id, {
@@ -4902,7 +5006,7 @@ export default function App() {
                         </button>
                       </div>
 
-                      <div className="viseme-strip" title="25 FPS Extracted Mouth Shapes">
+                      <div className="viseme-strip" title="মুখের নড়াচড়া">
                         {(selectedBlock.voiceClip.lipSyncEnvelope || [])
                           .slice(0, 48)
                           .map((v, i) => {
@@ -4981,14 +5085,14 @@ export default function App() {
       />
 
       {/* MOBILE & TABLET BOTTOM STUDIO NAVIGATION */}
-      <nav className="mobile-bottom-nav" aria-label="Mobile Studio Navigation">
+      <nav className="mobile-bottom-nav" aria-label="স্টুডিওর মেনু">
         <button
           type="button"
           className={mobilePanel === 'assets' ? 'active' : ''}
           onClick={() => setMobilePanel('assets')}
         >
           <Sparkles size={18} />
-          <span>Assets</span>
+          <span>তালিকা</span>
         </button>
         <button
           type="button"
@@ -4996,7 +5100,7 @@ export default function App() {
           onClick={() => setMobilePanel('timeline')}
         >
           <Clock size={18} />
-          <span>Timeline</span>
+          <span>টাইমলাইন</span>
         </button>
         <button
           type="button"
@@ -5007,7 +5111,7 @@ export default function App() {
           }}
         >
           <Users size={18} />
-          <span>Character</span>
+          <span>চরিত্র</span>
         </button>
         <button
           type="button"
@@ -5018,7 +5122,7 @@ export default function App() {
           }}
         >
           <Sliders size={18} />
-          <span>Scene</span>
+          <span>দৃশ্য</span>
         </button>
         <button
           type="button"
@@ -5028,9 +5132,71 @@ export default function App() {
           }
         >
           <Maximize2 size={18} />
-          <span>Stage</span>
+          <span>বড় পর্দা</span>
         </button>
       </nav>
+
+      {moreOpen && (
+        <>
+          <div className="dropdown-backdrop" onClick={() => setMoreOpen(false)} />
+          <div className="projects-dropdown more-menu" role="menu" onClick={(e) => e.target.closest('[role=menuitem]') && setMoreOpen(false)}>
+            <button type="button" role="menuitem" className="phone-only" onClick={openSavedMenu}>
+              <FolderOpen size={18} /> আমার গল্প ({savedProjects.length})
+            </button>
+            <div className="more-row phone-only">
+              <span>দৃশ্যের সময়</span>
+              <div className="segmented-ctrl">
+                {[
+                  ['day', 'দিন'],
+                  ['sunset', 'বিকেল'],
+                  ['night', 'রাত'],
+                ].map(([id, label]) => (
+                  <button key={id} type="button" className={effectiveTimeOfDay === id ? 'active' : ''} onClick={() => handleSetTimeOfDay(id)}>
+                    {label}
+                  </button>
+                ))}
+              </div>
+            </div>
+            <label className="more-row phone-only">
+              <span>ভিডিওতে সংলাপের লেখা</span>
+              <input
+                type="checkbox"
+                checked={project?.showSubtitles !== false}
+                onChange={(e) => {
+                  const on = e.target.checked;
+                  setProject((p) => ({ ...p, showSubtitles: on }));
+                }}
+              />
+            </label>
+            <label className="more-row phone-only">
+              <span>বারবার চলবে</span>
+              <input type="checkbox" checked={loopPlayback} onChange={(e) => setLoopPlayback(e.target.checked)} />
+            </label>
+            <button type="button" role="menuitem" className="phone-only" onClick={openVoiceKeys}>
+              <KeyRound size={18} /> ভয়েস API key
+            </button>
+            <button type="button" role="menuitem" className="phone-only" onClick={handleToggleNotifMenu}>
+              <Bell size={18} /> নোটিফিকেশন {unreadNotifCount > 0 && <b>({unreadNotifCount})</b>}
+            </button>
+            {currentUser.isAdmin && (
+              <button type="button" role="menuitem" className="phone-only" onClick={() => setAdminModalOpen(true)}>
+                <ShieldCheck size={18} /> অ্যাডমিন প্যানেল
+              </button>
+            )}
+            <button type="button" role="menuitem" onClick={() => setGuideOpen(true)}>
+              <HelpCircle size={18} /> কীভাবে বানাবেন
+            </button>
+            <button type="button" role="menuitem" onClick={() => setApiModalOpen(true)}>
+              <Code2 size={18} /> Web API (ডেভেলপারদের জন্য)
+            </button>
+            <button type="button" role="menuitem" className="phone-only" onClick={handleLogout}>
+              <LogOut size={18} /> লগআউট ({(currentUser.name || 'User').split(' ')[0]})
+            </button>
+          </div>
+        </>
+      )}
+
+      {guideOpen && !adminModalOpen && <StudioGuide steps={guideSteps} onNewStory={() => (closeGuide(), openNewStory())} onClose={closeGuide} />}
 
       {/* Saved Projects Floating Popover (Never clipped by mobile overflow) */}
       {projectsMenuOpen && (
@@ -5043,7 +5209,7 @@ export default function App() {
             <div className="dropdown-head">
               <span>
                 <HardDrive size={11} style={{ verticalAlign: 'middle', marginRight: 4 }} />
-                Device Storage ({deviceStorageMB} MB)
+                আমার গল্প (এই ডিভাইসে {deviceStorageMB} MB)
               </span>
               <button
                 type="button"
@@ -5057,7 +5223,7 @@ export default function App() {
               <FilePlus2 size={15} /> নতুন গল্প
             </button>
             {savedProjects.length === 0 && (
-              <div className="dropdown-empty">No saved projects yet</div>
+              <div className="dropdown-empty">এখনো কোনো গল্প নেই। কিছু বদলালেই নিজে নিজে সেভ হবে।</div>
             )}
             {savedProjects.map((sp) => (
               <div
@@ -5068,12 +5234,14 @@ export default function App() {
                 <div>
                   <strong>{sp.title}</strong>
                   <small>
-                    {sp.sceneId} • {formatTimeMMSS(sp.duration)} • {sp.characterCount} chars
+                    {sceneMap[sp.sceneId]?.name || sp.sceneId} • {formatTimeMMSS(sp.duration)} • {sp.characterCount} চরিত্র
                   </small>
                 </div>
                 <button
                   className="icon-danger-sm"
-                  onClick={(e) => handleDeleteSavedProject(e, sp.id)}
+                  title="গল্পটা মুছুন"
+                  aria-label={`${sp.title} মুছুন`}
+                  onClick={(e) => handleDeleteSavedProject(e, sp)}
                 >
                   <Trash2 size={13} />
                 </button>
@@ -5086,7 +5254,6 @@ export default function App() {
       {newStoryOpen && (
         <NewStoryModal
           scenes={catalog.scenes}
-          unsaved={history.canUndo && project !== lastSavedRef.current}
           onCreate={handleCreateStory}
           onClose={() => setNewStoryOpen(false)}
         />
@@ -5103,7 +5270,7 @@ export default function App() {
               <div className="modal-title-row">
                 <KeyRound size={20} className="accent-icon" />
                 <div>
-                  <h3>Free Voice API</h3>
+                  <h3>ভয়েস API</h3>
                   <p>নিজের API key বসান। key শুধু এই ব্রাউজারে থাকে, সাইটে জমা হয় না।</p>
                 </div>
               </div>
@@ -5149,7 +5316,8 @@ export default function App() {
                 <button
                   type="button"
                   className="icon-btn"
-                  title="Show/Hide Key"
+                  title="key দেখান বা লুকান"
+                  aria-label="key দেখান বা লুকান"
                   onClick={() => setShowApiKey((s) => !s)}
                 >
                   {showApiKey ? <EyeOff size={16} /> : <Eye size={16} />}
@@ -5166,8 +5334,8 @@ export default function App() {
                 >
                   <KeyRound size={15} />
                   {orLoadingModels
-                    ? 'Connecting & Loading Models...'
-                    : 'Connect Key & Load Free Models'}
+                    ? 'যাচাই হচ্ছে...'
+                    : 'যাচাই করে সেভ করুন'}
                 </button>
                 {orConnectedInfo && (
                   <button
@@ -5175,7 +5343,7 @@ export default function App() {
                     className="btn-danger"
                     onClick={handleDisconnectOpenRouter}
                   >
-                    Disconnect
+                    সরান
                   </button>
                 )}
               </div>
@@ -5280,7 +5448,7 @@ export default function App() {
           <div className="dropdown-backdrop" onClick={() => setNotifMenuOpen(false)} />
           <div className="projects-dropdown notif-dropdown">
             <div className="dropdown-head">
-              <span>🔔 Notifications ({notifications.length})</span>
+              <span>🔔 নোটিফিকেশন ({notifications.length})</span>
               <button
                 type="button"
                 className="icon-danger-sm"
@@ -5294,20 +5462,20 @@ export default function App() {
               typeof Notification !== 'undefined' &&
               Notification.permission !== 'granted' && (
                 <div className="enable-push-banner">
-                  <span>ফোন বা ব্রাউজারে লাইভ Push Notification পেতে চালু করুন:</span>
+                  <span>নতুন খবর সাথে সাথে পেতে চালু করুন:</span>
                   <button
                     type="button"
                     className="btn-primary btn-xs btn-full"
                     onClick={handleEnablePushNotifications}
                   >
-                    <Bell size={12} /> Enable Firebase Push
+                    <Bell size={12} /> নোটিফিকেশন চালু করুন
                   </button>
                 </div>
               )}
 
             {siteAnnouncement && (
               <div className="notif-announcement-card">
-                <strong>📢 Announcement:</strong> {siteAnnouncement}
+                <strong>📢 ঘোষণা:</strong> {siteAnnouncement}
               </div>
             )}
 
@@ -5322,7 +5490,7 @@ export default function App() {
                     <small>{n.createdAt ? new Date(n.createdAt).toLocaleString() : ''}</small>
                     {n.link && (
                       <a href={n.link} target="_blank" rel="noreferrer" className="notif-link">
-                        Open →
+                        খুলুন →
                       </a>
                     )}
                   </div>

@@ -28,6 +28,7 @@ import {
 import { TimelinePlayhead } from './PlayheadViews';
 import { VoiceWave, useSceneThumb } from './TimelineClips';
 import { playhead } from '../engine/playhead';
+import { ACTION_NAMES } from '../labels';
 import * as edit from '../engine/timelineEdit';
 
 const ACTION_COLORS = {
@@ -62,19 +63,19 @@ const ACTION_COLORS = {
 };
 
 const DURATION_PRESETS = [
-  { sec: 10, label: '10s' },
-  { sec: 15, label: '15s' },
-  { sec: 30, label: '30s' },
-  { sec: 45, label: '45s' },
-  { sec: 60, label: '1 Min (60s)' },
-  { sec: 90, label: '1.5 Min (90s)' },
-  { sec: 120, label: '2 Min (120s)' },
-  { sec: 150, label: '2.5 Min (150s)' },
-  { sec: 180, label: '3 Min (180s)' },
-  { sec: 300, label: '5 Min' },
-  { sec: 600, label: '10 Min' },
-  { sec: 900, label: '15 Min' },
-  { sec: 1200, label: '20 Min' },
+  { sec: 10, label: '১০ সেকেন্ড' },
+  { sec: 15, label: '১৫ সেকেন্ড' },
+  { sec: 30, label: '৩০ সেকেন্ড' },
+  { sec: 45, label: '৪৫ সেকেন্ড' },
+  { sec: 60, label: '১ মিনিট' },
+  { sec: 90, label: 'দেড় মিনিট' },
+  { sec: 120, label: '২ মিনিট' },
+  { sec: 150, label: 'আড়াই মিনিট' },
+  { sec: 180, label: '৩ মিনিট' },
+  { sec: 300, label: '৫ মিনিট' },
+  { sec: 600, label: '১০ মিনিট' },
+  { sec: 900, label: '১৫ মিনিট' },
+  { sec: 1200, label: '২০ মিনিট' },
 ];
 
 const SHORTCUTS = [
@@ -170,7 +171,7 @@ const ActionBlock = memo(function ActionBlock({ block, actorId, left, width, px,
     >
       <div className="block-handle left" onPointerDown={(e) => onStart(e, key, 'start')} />
       <div className="block-content">
-        <span className="block-action-tag">{String(block.action || '').toUpperCase()}</span>
+        <span className="block-action-tag">{ACTION_NAMES[block.action] || block.action}</span>
         {block.voiceClip && (
           <span className="block-badge voice">{isTTS ? <Volume2 size={11} /> : <Mic size={11} />}</span>
         )}
@@ -828,12 +829,12 @@ const TimelinePanel = memo(function TimelinePanel({
               <ZoomIn size={15} />
             </button>
             <button type="button" className="zoom-pill" onClick={() => zoomTo(1)}>
-              Fit
+              পুরোটা
             </button>
           </div>
           <div className="timeline-duration-ctrl">
             <label className="dur-lbl" htmlFor="timeline-length">
-              Length:
+              দৈর্ঘ্য:
             </label>
             <select
               id="timeline-length"
@@ -869,13 +870,13 @@ const TimelinePanel = memo(function TimelinePanel({
           ref={labelsRef}
           onScroll={(e) => (scrollRef.current.scrollTop = e.currentTarget.scrollTop)}
         >
-          <div className="timeline-ruler-corner">Tracks</div>
+          <div className="timeline-ruler-corner">ট্র্যাক</div>
           <div className="timeline-actor-label scene-track-label">
             <ImageIcon size={13} className="accent-icon" />
-            <span className="actor-label-name">Scenes ({scenes.length})</span>
+            <span className="actor-label-name">দৃশ্য ({scenes.length})</span>
             <button type="button" className="add-block-mini-btn" title="নতুন দৃশ্য যোগ করুন" onClick={onAddSceneClipBtn}>
               <Plus size={13} />
-              <span className="add-blk-txt">Scene</span>
+              <span className="add-blk-txt">দৃশ্য</span>
             </button>
           </div>
           {actors.map((actor) => (
@@ -914,13 +915,13 @@ const TimelinePanel = memo(function TimelinePanel({
                 >
                   {actor.locked ? <Lock size={13} /> : <LockOpen size={13} />}
                 </button>
-                <button type="button" title="নতুন অ্যাকশন যোগ করুন" onClick={() => onAddBlock(actor.instanceId)}>
+                <button type="button" title="নতুন কাজ যোগ করুন" onClick={() => onAddBlock(actor.instanceId)}>
                   <Plus size={14} />
                 </button>
               </span>
             </div>
           ))}
-          {actors.length === 0 && <div className="timeline-empty-msg">Add a character from Assets</div>}
+          {actors.length === 0 && <div className="timeline-empty-msg">"তালিকা" থেকে একটা চরিত্র আনুন</div>}
         </div>
 
         <div
