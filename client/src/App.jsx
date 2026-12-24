@@ -18,6 +18,7 @@ import {
   FlipHorizontal,
   Plus,
   FolderOpen,
+  FilePlus2,
   Sun,
   Sunset,
   Moon,
@@ -77,6 +78,7 @@ import {
 import { HAS_LETTERS, ITEMS } from './engine/items';
 import PropsPanel from './components/PropsPanel';
 import StudioAd from './components/StudioAd';
+import NewStoryModal from './components/NewStoryModal';
 import { createSoundscape, frightsOf, prepareSounds } from './engine/soundscape';
 import { createStageScale } from './engine/stageScale';
 import { evaluateActorAtTime, renderCharacter, MOVABLE_ACTIONS } from './engine/characterRenderer';
@@ -285,6 +287,8 @@ export default function App() {
   const [customCharacters, setCustomCharacters] = useState([]);
   const [charImportOpen, setCharImportOpen] = useState(false);
   const [savedProjects, setSavedProjects] = useState([]);
+  const [newStoryOpen, setNewStoryOpen] = useState(false);
+  const lastSavedRef = useRef(null);
   const [project, setProject] = useState(null);
   const [loading, setLoading] = useState(false);
 
@@ -2511,8 +2515,9 @@ export default function App() {
   // -------------------------------------------------------------------------
   // Save / Load Project via REST Web API
   // -------------------------------------------------------------------------
+  /** Returns true when the project is stored. */
   const handleSaveProject = async () => {
-    if (!project) return;
+    if (!project) return false;
     setIsSaving(true);
     try {
       let saved;
@@ -2522,16 +2527,58 @@ export default function App() {
         saved = await createProject(project);
       }
       history.ignoreNext();
+      lastSavedRef.current = saved;
       setProject(saved);
       const [list, storageEst] = await Promise.all([fetchProjects(), getDeviceStorageStats()]);
       setSavedProjects(list);
       setDeviceStorageMB(storageEst.usedMB || 0);
       showToast('Saved locally on your Phone/Browser Storage (Zero Server Load)!');
+      return true;
     } catch (err) {
       showToast('Save failed: ' + err.message, 'error');
+      return false;
     } finally {
       setIsSaving(false);
     }
+  };
+
+  const openNewStory = () => {
+    if (isExporting) return;
+    stopAllAudio();
+    setIsPlaying(false);
+    setProjectsMenuOpen(false);
+    setNewStoryOpen(true);
+  };
+
+  /** Opens an empty story. Returns false when the old one had to be saved first and could not be. */
+  const handleCreateStory = async ({ title, sceneId, duration }, saveFirst) => {
+    if (saveFirst && !(await handleSaveProject())) return false;
+    history.reset();
+    currentTimeRef.current = 0;
+    setCurrentTime(0);
+    setProject({
+      id: null,
+      isTemplate: false,
+      title,
+      description: '',
+      sceneId,
+      timeOfDay: 'day',
+      duration,
+      showSubtitles: true,
+      sceneSettings: { ...DEFAULT_SCENE_SETTINGS },
+      sceneClips: [{ id: 'sc-1', sceneId, startTime: 0, duration }],
+      props: [],
+      actors: [],
+    });
+    setLoadCount((n) => n + 1);
+    setSelectedSceneClipId('sc-1');
+    setSelectedActorId(null);
+    setSelectedBlockId(null);
+    setLeftTab('characters');
+    setMobilePanel('assets');
+    setNewStoryOpen(false);
+    showToast('নতুন গল্প তৈরি। এবার একটা চরিত্র বেছে নিন');
+    return true;
   };
 
   const handleOpenSavedProject = async (projId) => {
@@ -3120,13 +3167,17 @@ export default function App() {
           </button>
 
           <button
-            className={`btn-ghost ${project?.showSubtitles !== false ? 'active-toggle' : ''}`}
+            className={`btn-ghost subtitle-btn ${project?.showSubtitles !== false ? 'active-toggle' : ''}`}
             onClick={() =>
               setProject((p) => ({ ...p, showSubtitles: p.showSubtitles === false }))
             }
             title="Toggle Dialogue Subtitles on Video"
           >
-            <Subtitles size={15} /> Subtitles
+            <Subtitles size={15} /> <span>Subtitles</span>
+          </button>
+
+          <button type="button" className="btn-primary btn-new-story" onClick={openNewStory} disabled={isExporting} title="খালি একটা গল্প শুরু করুন">
+            <FilePlus2 size={15} /> নতুন গল্প
           </button>
 
           <button
@@ -3145,8 +3196,8 @@ export default function App() {
             <Save size={15} /> {isSaving ? 'Saving...' : 'Save'}
           </button>
 
-          <button className="btn-secondary" onClick={() => setApiModalOpen(true)}>
-            <Code2 size={15} /> Web API
+          <button className="btn-secondary web-api-btn" title="Web API" aria-label="Web API" onClick={() => setApiModalOpen(true)}>
+            <Code2 size={15} /> <span>Web API</span>
           </button>
 
           <button
@@ -3165,7 +3216,7 @@ export default function App() {
               onClick={() => setAdminModalOpen(true)}
               title="Open Super Admin Control Panel"
             >
-              <ShieldCheck size={15} /> Admin Panel
+              <ShieldCheck size={15} /> <span>Admin Panel</span>
             </button>
           )}
 
@@ -3252,6 +3303,9 @@ export default function App() {
                   <h4>🎬 রেডি স্টোরি ও টেমপ্লেট</h4>
                   <p>AI ভয়েসসহ ২ মিনিটের ৪টা আর ১ মিনিটের ৩টা গল্প। Timeline চাপলে দেখবেন কীভাবে বানানো, নিজের মতো বদলাতেও পারবেন</p>
                 </div>
+                <button type="button" className="btn-primary new-story-wide" onClick={openNewStory} disabled={isExporting}>
+                  <FilePlus2 size={15} /> নতুন গল্প বানান
+                </button>
                 {catalog.templates.map((tpl) => {
                   const sceneCount = Array.isArray(tpl.sceneClips) ? tpl.sceneClips.length : 1;
                   return (
@@ -4999,6 +5053,9 @@ export default function App() {
                 ✕
               </button>
             </div>
+            <button type="button" className="btn-primary new-story-wide" onClick={openNewStory} disabled={isExporting}>
+              <FilePlus2 size={15} /> নতুন গল্প
+            </button>
             {savedProjects.length === 0 && (
               <div className="dropdown-empty">No saved projects yet</div>
             )}
@@ -5024,6 +5081,15 @@ export default function App() {
             ))}
           </div>
         </>
+      )}
+
+      {newStoryOpen && (
+        <NewStoryModal
+          scenes={catalog.scenes}
+          unsaved={history.canUndo && project !== lastSavedRef.current}
+          onCreate={handleCreateStory}
+          onClose={() => setNewStoryOpen(false)}
+        />
       )}
 
       {/* OpenRouter API Key Connect Popup Modal */}
