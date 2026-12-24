@@ -34,6 +34,36 @@ export function OpenRouterGuide() {
   );
 }
 
+export function AdsenseGuide() {
+  return (
+    <details className="key-guide">
+      <summary>কীভাবে চালু করবেন? (ধাপে ধাপে)</summary>
+      <ol>
+        <li>
+          <Link href="https://adsense.google.com/start/">adsense.google.com</Link> খুলে নিজের Google অ্যাকাউন্ট
+          দিয়ে AdSense অ্যাকাউন্ট খুলুন।
+        </li>
+        <li>
+          Account তথ্যে <code>pub-</code> দিয়ে শুরু ১৬ সংখ্যার Publisher ID পাবেন। এখানে বসিয়ে সেভ করুন।
+        </li>
+        <li>
+          AdSense-এর <b>Sites</b>-এ আপনার সাইট যোগ করুন। যাচাইয়ে <b>Meta tag</b> বা <b>ads.txt</b> বাছুন, দুটোই
+          সাইট নিজে থেকে বসিয়ে দেয়। তারপর অনুমোদনের অনুরোধ পাঠান।
+        </li>
+        <li>
+          অনুমোদন এলে <b>Ads → By ad unit → Display ads</b> থেকে দুটো ad unit বানান: একটা খোলা পাতার, একটা স্টুডিওর।
+          Google যে কোড দেখায়, পুরোটাই নিচের ঘরে পেস্ট করতে পারেন।
+        </li>
+        <li>"বিজ্ঞাপন দেখাও" চালু করে সেভ করুন।</li>
+      </ol>
+      <p>
+        <b>নিজের বিজ্ঞাপনে কখনো ক্লিক করবেন না</b>, কাউকে করতেও বলবেন না। এতে অ্যাকাউন্ট বন্ধ হয়ে যায়। আপনার
+        দর্শকের বড় অংশ শিশু হলে AdSense-এ সেটা জানিয়ে দিন।
+      </p>
+    </details>
+  );
+}
+
 export function AzureGuide() {
   return (
     <details className="key-guide">

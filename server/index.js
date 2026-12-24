@@ -37,6 +37,8 @@ const {
   DEFAULT_TEMPLATES,
 } = require('./seedData');
 const azureTts = require('./azureTts');
+const { readAdsense, adsenseForAdmin, validateAdsense, studioAd } = require('./adsense');
+const { createPublicPages } = require('./publicPages');
 
 const app = express();
 app.set('trust proxy', 1);
@@ -888,6 +890,7 @@ app.get('/api/v1/notifications', requireAuth, (req, res) => {
     siteSettings: {
       announcementBanner: db.settings?.announcementBanner || '',
       maintenanceMode: Boolean(db.settings?.maintenanceMode),
+      ad: studioAd(db.settings, formatPublicUser(req.user)),
     },
   });
 });
@@ -946,6 +949,7 @@ app.get('/api/v1/admin/overview', requireAdmin, (req, res) => {
       maintenanceMessage: db.settings?.maintenanceMessage || '',
       announcementBanner: db.settings?.announcementBanner || '',
     },
+    adsense: adsenseForAdmin(db.settings),
     // Never includes the key itself
     aiVoiceStatus: (() => {
       const cfg = getTtsConfig();
@@ -1036,6 +1040,15 @@ app.put('/api/v1/admin/settings', requireAdmin, (req, res) => {
       announcementBanner: db.settings.announcementBanner,
     },
   });
+});
+
+app.put('/api/v1/admin/adsense', requireAdmin, (req, res) => {
+  const { value, error } = validateAdsense(req.body);
+  if (error) return res.status(400).json({ error });
+  const db = loadDb();
+  db.settings.adsense = value;
+  saveDb(db);
+  return res.json({ ok: true, adsense: adsenseForAdmin(db.settings) });
 });
 
 app.put('/api/v1/admin/ai-voice', requireAdmin, ttsUserRateLimit, async (req, res) => {
@@ -2217,6 +2230,14 @@ if (fs.existsSync(STORY_VOICES_PUBLIC)) {
   );
 }
 
+app.use(
+  createPublicPages({
+    getSettings: () => loadDb().settings,
+    publicUrl: PUBLIC_URL,
+    onProduction: (req) => req.hostname === PUBLIC_DOMAIN,
+  })
+);
+
 // Serve production frontend with aggressive browser caching for hashed assets
 // so repeat visits load 100% from Browser/Phone Cache without taxing Hostinger!
 const CLIENT_DIST = path.join(__dirname, '..', 'client', 'dist');
@@ -2228,6 +2249,19 @@ if (fs.existsSync(CLIENT_DIST)) {
       immutable: true,
     }),
     // Never answer with the page itself: devices would keep it as if it were the script
+    (req, res) => res.sendStatus(404)
+  );
+  // AdSense checks who owns the site from this tag. The sign-in page itself carries no ads.
+  const shell = fs.readFileSync(path.join(CLIENT_DIST, 'index.html'), 'utf8');
+  app.get('/', (req, res) => {
+    const { publisherId } = readAdsense(loadDb().settings);
+    const tag = publisherId ? `<meta name="google-adsense-account" content="ca-pub-${publisherId}" />\n  ` : '';
+    res.setHeader('Cache-Control', 'no-cache');
+    res.type('html').send(shell.replace('</head>', () => `${tag}</head>`));
+  });
+  app.use(
+    '/story-art',
+    express.static(path.join(CLIENT_DIST, 'story-art'), { maxAge: '30d' }),
     (req, res) => res.sendStatus(404)
   );
   app.use(

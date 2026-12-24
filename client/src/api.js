@@ -512,6 +512,17 @@ export async function adminUpdateSiteSettings(payload) {
   return data;
 }
 
+export async function adminSaveAdsense(payload) {
+  const res = await fetch(`${API_BASE}/admin/adsense`, {
+    method: 'PUT',
+    headers: authHeaders({ 'Content-Type': 'application/json' }),
+    body: JSON.stringify(payload),
+  });
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok) throw new Error(data.error || 'সেভ করা যায়নি। আবার চেষ্টা করুন।');
+  return data.adsense;
+}
+
 export async function adminSaveAiVoiceKey(payload) {
   const res = await fetch(`${API_BASE}/admin/ai-voice`, {
     method: 'PUT',

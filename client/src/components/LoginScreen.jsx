@@ -316,6 +316,14 @@ export default function LoginScreen({ onLoginSuccess }) {
           </p>
         </div>
 
+        <nav className="login-links" aria-label="আরও পাতা">
+          <a href="/stories">গল্প পড়ুন ও শুনুন</a>
+          <a href="/guide">কীভাবে বানাবেন</a>
+          <a href="/about">পরিচিতি</a>
+          <a href="/privacy">গোপনীয়তা</a>
+          <a href="/terms">শর্ত</a>
+        </nav>
+
         <footer className="login-counts">
           {catalog?.scenes?.length > 0 && (
             <>
