@@ -104,6 +104,7 @@ import { useProjectHistory } from './engine/projectHistory';
 import { ACTION_NAMES, CATEGORY_NAMES, inBangla } from './labels';
 import StudioGuide from './components/StudioGuide';
 import AiStoryModal from './components/AiStoryModal';
+import { addVoices, linesOf, silentLines, speakLines } from './engine/storyVoices';
 import { MAX_DURATION, getScenes, pasteClips, splitAt } from './engine/timelineEdit';
 import TimelinePanel, { formatTimeMMSS } from './components/TimelinePanel';
 import ApiExplorerModal from './components/ApiExplorerModal';
@@ -2783,6 +2784,42 @@ export default function App() {
     setAiStoryOpen(true);
   };
 
+  // Voices for every line of the open story that has none: { ready, total } while they are made
+  const [voicingAll, setVoicingAll] = useState(null);
+  const voicingRef = useRef(null);
+  const missingVoices = useMemo(() => silentLines(project), [project]);
+
+  const handleVoiceAll = async () => {
+    if (voicingRef.current || isExporting) return;
+    const source = storyVoiceSources[0];
+    if (!source) {
+      openVoiceKeys();
+      return;
+    }
+    ensureUnlockedAudioCtx();
+    const id = project.id;
+    const lines = linesOf(project);
+    const abort = new AbortController();
+    voicingRef.current = abort;
+    setVoicingAll({ ready: 0, total: lines.length });
+    const { clips, error } = await speakLines({
+      lines, source, characters: catalog.characters, signal: abort.signal,
+      onProgress: (ready, total) => setVoicingAll({ ready, total }),
+    });
+    voicingRef.current = null;
+    setVoicingAll(null);
+    // Another story may have been opened in the meantime
+    if (projectRef.current?.id !== id) return;
+    if (clips.size > 0) {
+      stopAllAudio();
+      setIsPlaying(false);
+      history.mark();
+      setProject((prev) => (prev?.id === id ? addVoices(prev, clips) : prev));
+    }
+    if (error) showToast(`${lines.length.toLocaleString('bn-BD')}টির মধ্যে ${clips.size.toLocaleString('bn-BD')}টিতে কণ্ঠ বসেছে। ${error.message}`, 'error');
+    else if (clips.size > 0) showToast(`${clips.size.toLocaleString('bn-BD')}টি সংলাপে কণ্ঠ বসেছে। চালিয়ে শুনুন!`);
+  };
+
   /** Opens what the AI made of a story. Returns false when the user stays with the old one. */
   const handleCreateAiStory = async ({ project: made, scenes, people, cut, voiceError }) => {
     if (!(await leaveProject())) return false;
@@ -4026,6 +4063,26 @@ export default function App() {
               )}
             </div>
           </div>
+
+          {(voicingAll || missingVoices > 0) && currentUser?.permissions?.canAiVoice !== false && (
+            <div className="voice-all-bar">
+              {voicingAll ? (
+                <>
+                  <span className="spinner spinner-sm" />
+                  <span role="status">কণ্ঠ তৈরি হচ্ছে: {voicingAll.ready.toLocaleString('bn-BD')} / {voicingAll.total.toLocaleString('bn-BD')}</span>
+                  <button type="button" className="btn-secondary" onClick={() => voicingRef.current?.abort()}>থামান</button>
+                </>
+              ) : (
+                <>
+                  <Mic size={16} />
+                  <span>{missingVoices.toLocaleString('bn-BD')}টি সংলাপে কণ্ঠ নেই</span>
+                  <button type="button" className="btn-primary" onClick={handleVoiceAll} disabled={isExporting}>
+                    {storyVoiceSources.length > 0 ? 'সব কণ্ঠ বানান' : 'কণ্ঠের key বসান'}
+                  </button>
+                </>
+              )}
+            </div>
+          )}
 
           {/* 1-Click Ready Stories Quick Bar (Visible on Mobile & Desktop!) */}
           {(catalog.templates || []).some((t) => t.isReadyStory) && (

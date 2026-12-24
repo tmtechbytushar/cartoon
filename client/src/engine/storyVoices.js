@@ -1,15 +1,22 @@
 // A voice for every line of a story that was just built. The lines are spoken before the story
 // opens, so the timeline can be laid out by how long each one really takes.
 
+import { stretchAt } from './timelineEdit.js';
+
 const NARRATOR = 'কথক';
+
+const silent = (b) => Boolean((b.dialogue || '').trim()) && !b.voiceClip;
+
+/** How many lines of a project have no voice yet. */
+export const silentLines = (project) => (project?.actors || []).reduce((n, a) => n + (a.blocks || []).filter(silent).length, 0);
 
 export const lineKey = (name, say) => `${name}\n${say}`;
 
-/** Every different line of a project in the order it is heard. */
+/** Every different line without a voice, in the order it is heard. */
 export function linesOf(project) {
   const lines = new Map();
   project.actors
-    .flatMap((a) => a.blocks.filter((b) => b.dialogue).map((b) => ({ name: a.name, characterId: a.characterId, text: b.dialogue, at: b.startTime })))
+    .flatMap((a) => (a.blocks || []).filter(silent).map((b) => ({ name: a.name, characterId: a.characterId, text: b.dialogue, at: b.startTime })))
     .sort((a, b) => a.at - b.at)
     .forEach((l) => { if (!lines.has(lineKey(l.name, l.text))) lines.set(lineKey(l.name, l.text), l); });
   return [...lines.values()];
@@ -75,4 +82,29 @@ export async function speakLines({ lines, source, characters, signal, onProgress
   };
   await Promise.all(Array.from({ length: Math.min(source.atOnce || 1, lines.length) }, worker));
   return { clips, error };
+}
+
+/** Puts finished voices on the silent lines of a project and makes room where one takes longer. */
+export function addVoices(project, clips) {
+  const spots = project.actors
+    .flatMap((a) => (a.blocks || []).filter(silent).map((b) => ({ actor: a.instanceId, id: b.id, at: b.startTime, clip: clips.get(lineKey(a.name, b.dialogue)) })))
+    .filter((s) => s.clip)
+    .sort((x, y) => x.at - y.at);
+  const spoken = new Map(spots.map((s) => [`${s.actor}:${s.id}`, s.clip]));
+  let next = {
+    ...project,
+    actors: project.actors.map((a) => ({
+      ...a,
+      blocks: (a.blocks || []).map((b) => {
+        const voiceClip = spoken.get(`${a.instanceId}:${b.id}`);
+        return voiceClip ? { ...b, voiceClip, action: b.action === 'idle' ? 'talk' : b.action } : b;
+      }),
+    })),
+  };
+  for (const { actor, id, clip } of spots) {
+    const block = next.actors.find((a) => a.instanceId === actor).blocks.find((b) => b.id === id);
+    const needed = clip.duration / (clip.mode === 'browser-tts' ? 1 : Number(clip.pitchRate) || 1) + 0.3;
+    if (needed > block.duration) next = stretchAt(next, block.startTime + block.duration - 0.05, needed - block.duration);
+  }
+  return next;
 }
