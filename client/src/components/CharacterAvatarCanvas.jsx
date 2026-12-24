@@ -9,6 +9,15 @@ const CharacterAvatarCanvas = memo(function CharacterAvatarCanvas({
 }) {
   const canvasRef = useRef(null);
   const [imgTick, setImgTick] = useState(0);
+  const [seen, setSeen] = useState(typeof IntersectionObserver === 'undefined');
+
+  // The list is long: paint a face only when it is about to be scrolled into view
+  useEffect(() => {
+    if (seen || !canvasRef.current) return undefined;
+    const io = new IntersectionObserver(([e]) => e.isIntersecting && setSeen(true), { rootMargin: '250px' });
+    io.observe(canvasRef.current);
+    return () => io.disconnect();
+  }, [seen]);
 
   useEffect(() => {
     if (!character?.isCustom) return undefined;
@@ -19,7 +28,7 @@ const CharacterAvatarCanvas = memo(function CharacterAvatarCanvas({
 
   useEffect(() => {
     const canvas = canvasRef.current;
-    if (!canvas || !character) return;
+    if (!canvas || !character || !seen) return;
     const ctx = canvas.getContext('2d');
     ctx.clearRect(0, 0, width, height);
 
@@ -34,14 +43,14 @@ const CharacterAvatarCanvas = memo(function CharacterAvatarCanvas({
     const dummyActor = {
       name: character.name,
       // Drawn characters are framed from the head to the chest
-      scale: height / (isFullSprite ? 165 : 112),
+      scale: height / (isFullSprite ? 165 : character.headwear ? 128 : 112),
       flipX: false,
       colors: customColors || character.defaultColors,
     };
 
     const evalState = {
       x: width / 2 - (isFullSprite ? 0 : 2),
-      y: isFullSprite ? height - 4 : height * 1.5,
+      y: isFullSprite ? height - 4 : height * (character.headwear ? 1.43 : 1.5),
       action: 'idle',
       expression: 'happy',
       activeBlock: null,
@@ -50,7 +59,7 @@ const CharacterAvatarCanvas = memo(function CharacterAvatarCanvas({
     };
 
     renderCharacter(ctx, dummyActor, character, evalState, 1.2, { isSelected: false });
-  }, [character, customColors, width, height, imgTick]);
+  }, [seen, character, customColors, width, height, imgTick]);
 
   return <canvas ref={canvasRef} width={width} height={height} className="avatar-canvas" />;
 });

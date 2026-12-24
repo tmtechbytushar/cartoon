@@ -2,6 +2,8 @@
 // Light comes from the upper front (the +x side the character faces).
 // Outlines are a darker tone of the part itself, never black.
 
+import { BACK_HAIR, BEARDS, EXTRAS, FACE, FRONT_HAIR, HATS, OUTFITS } from './wardrobe.js';
+
 const TAU = Math.PI * 2;
 const { sin, cos, min, max, PI } = Math;
 const mixN = (a, b, t) => a + (b - a) * t;
@@ -27,7 +29,7 @@ export function blend(a, b, t) {
   return `#${((1 << 24) + (n[0] << 16) + (n[1] << 8) + n[2]).toString(16).slice(1)}`;
 }
 
-const luma = (hex) => {
+export const luma = (hex) => {
   const [r, g, b] = rgb(hex);
   return (r * 0.3 + g * 0.59 + b * 0.11) / 255;
 };
@@ -40,7 +42,7 @@ export function dark(hex, t) {
 }
 export const light = (hex, t) => blend(hex, '#fff3dc', t);
 /** Outline tone. Very dark cloth gets a lighter line so its shape still reads. */
-const lineOf = (hex) => (luma(hex) < 0.16 ? blend(hex, '#05040a', 0.55) : dark(hex, 0.78));
+export const lineOf = (hex) => (luma(hex) < 0.16 ? blend(hex, '#05040a', 0.55) : dark(hex, 0.78));
 
 /** Kept for callers that still use the old helper. */
 export function shadeColor(hex, percent) {
@@ -426,6 +428,13 @@ export function drawLeg(ctx, leg, o) {
   const P = isFemale
     ? limb(leg.hx, leg.hy, leg.kx, leg.ky, leg.ax, leg.ay - 2.4, 7, 5.2, 3.5, 0.5)
     : limb(leg.hx, leg.hy, leg.kx, leg.ky, leg.ax, leg.ay - 2.4, 7.6, 5.7, 4, 0.6);
+  if (o.shorts) {
+    paintLimb(ctx, P, skin);
+    const S = cut(P, 0.52).map((p) => ({ ...p, r: p.r + 1.6 }));
+    paintLimb(ctx, S, cloth, { cap1: false });
+    across(ctx, S, lineOf(cloth), 0.9, 0, 0.3);
+    return;
+  }
   if (o.bare) {
     paintLimb(ctx, cut([...P].reverse(), o.bare).reverse(), skin);
     return;
@@ -695,7 +704,7 @@ function traceTorso(c, f) {
   c.closePath();
 }
 
-function gamcha(ctx, color) {
+export function gamcha(ctx, color) {
   const strip = (c) => {
     c.moveTo(-10.4, -52);
     c.bezierCurveTo(-7, -54.4, -2, -54, 0.6, -51.6);
@@ -741,7 +750,7 @@ function gamcha(ctx, color) {
   });
 }
 
-function buttons(ctx, color, list, r = 0.95) {
+export function buttons(ctx, color, list, r = 0.95) {
   fillPath(ctx, color, (c) =>
     list.forEach(([x, y]) => {
       c.moveTo(x + r, y);
@@ -751,11 +760,12 @@ function buttons(ctx, color, list, r = 0.95) {
 }
 
 /** The finished upper body for one outfit, hip at 0,0. */
-export function drawTorso(ctx, outfit, colors, skin, f, accessory) {
+export function drawTorso(ctx, outfit, colors, skin, f, accessory, extras = [], mirrored = false) {
+  const more = OUTFITS[outfit];
   const top = colors.top || '#4f46e5';
   const accent = colors.accent || '#facc15';
   const line = lineOf(top);
-  const cloth = outfit === 'lungi-vest' ? skin : top;
+  const cloth = outfit === 'lungi-vest' || more?.skinTop ? skin : top;
   ctx.lineJoin = 'round';
   ctx.lineCap = 'round';
   const body = (c) => traceTorso(c, f);
@@ -767,7 +777,9 @@ export function drawTorso(ctx, outfit, colors, skin, f, accessory) {
   // The front centre sits right of the middle in three-quarter view
   const mid = 3.8;
 
-  if (outfit === 'lungi-vest') {
+  if (more) {
+    more.torso(ctx, { top, accent, bottom: colors.bottom || '#1e293b', skin, line, f, mirrored });
+  } else if (outfit === 'lungi-vest') {
     fillPath(ctx, top, (c) => {
       c.moveTo(-11.6, -54);
       c.bezierCurveTo(-11, -44, -12.4, -38, -18, -33);
@@ -1179,6 +1191,7 @@ export function drawTorso(ctx, outfit, colors, skin, f, accessory) {
     c.quadraticCurveTo(w - 0.6, -39, w - 1.7, -31);
   });
   if (outfit === 'lungi-fatua' && accessory === 'gamcha') gamcha(ctx, accent);
+  extras.forEach((id) => EXTRAS[id]?.(ctx, { top, accent, bottom: colors.bottom || '#1e293b', skin }));
   if (accessory === 'stethoscope') {
     strokePath(ctx, '#2f3646', 1.9, (c) => {
       c.moveTo(-5.4, -54);
@@ -1195,14 +1208,14 @@ export function drawTorso(ctx, outfit, colors, skin, f, accessory) {
   // The hem line belongs to the garment below
   ctx.save();
   ctx.beginPath();
-  const open = outfit === 'casual' || outfit === 'lungi-vest' || outfit === 'formal' || outfit === 'uniform-boy' || outfit === 'police';
+  const open = outfit === 'casual' || outfit === 'lungi-vest' || outfit === 'formal' || outfit === 'uniform-boy' || outfit === 'police' || (more && !more.tunic && !more.wrap);
   ctx.rect(-40, -70, 80, open ? 90 : 69);
   ctx.clip();
   strokePath(ctx, lineOf(outfit === 'saree' ? blend(top, colors.bottom || top, 0.5) : cloth), 1, body);
   ctx.restore();
 }
 
-function star(ctx, x, y, r, color) {
+export function star(ctx, x, y, r, color) {
   fillPath(ctx, color, (c) => {
     for (let i = 0; i < 10; i++) {
       const a = -PI / 2 + (i / 10) * TAU;
@@ -1252,9 +1265,27 @@ export function drawNeck(ctx, outfit, colors, skin, f) {
       strokePath(ctx, lineOf(col), 0.9, path);
     });
   };
-  if (outfit === 'formal' || outfit === 'uniform-boy' || outfit === 'uniform-girl') wings('#ffffff');
-  else if (outfit === 'police' || outfit === 'casual') wings(light(top, 0.08));
-  else if (outfit === 'panjabi-pajama' || outfit === 'lungi-fatua') {
+  const collar = OUTFITS[outfit]?.collar;
+  if (collar === 'crew') {
+    strokePath(ctx, dark(top, 0.5), 3, (c) => { c.moveTo(-w - 3, -53.4); c.quadraticCurveTo(2.6, -45.6, w + 5, -53.4); });
+    strokePath(ctx, light(top, 0.16), 1.8, (c) => { c.moveTo(-w - 3, -53.4); c.quadraticCurveTo(2.6, -45.6, w + 5, -53.4); });
+  } else if (collar === 'hood') {
+    const hood = (c) => { c.moveTo(-w - 7, -54); c.quadraticCurveTo(-w - 8, -61, -w - 1, -60); c.quadraticCurveTo(-1, -51, 3, -48.6); c.quadraticCurveTo(8, -52, w + 4, -59); c.quadraticCurveTo(w + 9, -58, w + 7.6, -53); c.quadraticCurveTo(4, -40, -w - 7, -54); };
+    fillPath(ctx, light(top, 0.08), hood);
+    strokePath(ctx, lineOf(top), 0.9, hood);
+  } else if (collar === 'fur' || collar === 'ruff') {
+    const n = collar === 'fur' ? 8 : 7;
+    for (let i = 0; i <= n; i++) {
+      const u = i / n;
+      const [x, y, r] = [-w - 5 + u * (w * 2 + 13), -54 + sin(u * PI) * 7, collar === 'fur' ? 3.6 : 4.4];
+      const col = collar === 'fur' ? '#fbf7ee' : i % 2 ? '#ffffff' : colors.accent || '#facc15';
+      fillPath(ctx, dark(col, 0.4), (c) => c4(c, x, y, r + 0.7));
+      fillPath(ctx, col, (c) => c4(c, x, y, r));
+      if (collar === 'fur' && i % 2) fillPath(ctx, '#2a2230', (c) => c.ellipse(x, y + 0.6, 0.8, 1.6, 0, 0, TAU));
+    }
+  } else if (collar === 'white' || outfit === 'formal' || outfit === 'uniform-boy' || outfit === 'uniform-girl') wings('#ffffff');
+  else if (collar === 'own' || outfit === 'police' || outfit === 'casual') wings(light(top, 0.08));
+  else if (collar === 'band' || outfit === 'panjabi-pajama' || outfit === 'lungi-fatua') {
     const band = (c) => {
       c.moveTo(-w - 1.2, -56.4);
       c.quadraticCurveTo(2.6, -47.4, w + 4, -56.4);
@@ -1266,7 +1297,7 @@ export function drawNeck(ctx, outfit, colors, skin, f) {
       band(c);
       c.closePath();
     });
-  } else if (outfit === 'saree' || outfit === 'kameez') {
+  } else if (collar === 'jewel' || outfit === 'saree' || outfit === 'kameez') {
     const drop = deep * 0.85;
     strokePath(ctx, '#b97a14', 1.7, (c) => {
       c.moveTo(-w - 1.6, -54);
@@ -1606,7 +1637,7 @@ const hairTones = (hair) => {
   };
 };
 
-function locks(ctx, color, width, lines) {
+export function locks(ctx, color, width, lines) {
   ctx.lineCap = 'round';
   strokePath(ctx, color, width, (c) =>
     lines.forEach(([x0, y0, cx, cy, x1, y1]) => {
@@ -1616,7 +1647,7 @@ function locks(ctx, color, width, lines) {
   );
 }
 
-function flower(ctx, x, y, r, col, eye) {
+export function flower(ctx, x, y, r, col, eye) {
   fillPath(ctx, dark(col, 0.4), (c) => {
     for (let k = 0; k < 5; k++) {
       const a = (k / 5) * TAU + x;
@@ -1666,7 +1697,10 @@ export function drawBackHair(ctx, style, colors, isFemale, sway) {
     ctx.globalAlpha /= 0.75;
     return;
   }
+  const extra = BACK_HAIR[style];
+  if (extra === BACK_HAIR.none || extra?.length === 0 && extra()) return;
   fillPath(ctx, h.deep, skull);
+  if (extra) return void extra(ctx, h, colors, sway);
   if (style === 'bun-flower' || style === 'neat-bun' || style === 'elder-bun') {
     const bun = (c) => c.ellipse(-22.6, -1.5, 9.4, 10.4, 0.15, 0, TAU);
     fillPath(ctx, h.base, bun);
@@ -1712,6 +1746,11 @@ export function drawBackHair(ctx, style, colors, isFemale, sway) {
       });
     });
   }
+}
+
+export function drawMoreBeard(ctx, kind, colors, jaw) {
+  ctx.lineCap = 'round';
+  BEARDS[kind]?.(ctx, hairTones(colors.hair || '#1c1917'), jaw);
 }
 
 /** Beard sits under the mouth, so it is drawn before it and drops with the jaw. */
@@ -1775,7 +1814,9 @@ export function drawFrontHair(ctx, meta, colors) {
     if (stroke) strokePath(ctx, h.line, 1, path);
   };
 
-  if (style === 'beard-cap') {
+  if (FRONT_HAIR[style]) {
+    FRONT_HAIR[style](ctx, { h, mass, sideburn, meta });
+  } else if (style === 'beard-cap') {
     moustache(light(h.base, 0.2));
     const cap = (c) => {
       c.moveTo(-18.4, -8.6);
@@ -1974,7 +2015,8 @@ export function drawFrontHair(ctx, meta, colors) {
     fillPath(ctx, meta.bindi, (c) => c.arc(7, -9.6, 1.5, 0, TAU));
     fillPath(ctx, 'rgba(255,255,255,0.5)', (c) => c.arc(7.4, -10, 0.45, 0, TAU));
   }
-  if (meta.isFemale && style !== 'ghost-long') {
+  const covered = ['hijab', 'niqab', 'ghomta'].includes(meta.hat);
+  if (meta.isFemale && style !== 'ghost-long' && !covered && !meta.plain) {
     // Jhumka
     const x = -13.6;
     strokePath(ctx, '#a96f10', 0.8, (c) => {
@@ -2006,12 +2048,15 @@ export function drawFrontHair(ctx, meta, colors) {
     });
     locks(ctx, 'rgba(255,255,255,0.75)', 1, [[-4.4, 0, -3, -3.4, -0.6, -5], [9.4, -1, 10.2, -3.8, 11.8, -5]]);
   }
+  const paint = { c: meta.hatColor || colors.top || '#475569', c2: colors.accent || '#facc15', h };
+  meta.extras?.forEach((id) => FACE[id]?.(ctx, paint));
+  if (meta.hat) HATS[meta.hat]?.(ctx, paint);
 }
 
 /* -------------------------------- Part cache ------------------------------- */
 
 const partCache = new Map();
-const MAX_PARTS = 170;
+const MAX_PARTS = 260;
 
 /**
  * Paints a part that only changes with `key` once, then reuses the bitmap.

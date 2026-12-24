@@ -203,9 +203,15 @@ function getVoiceBlocks(proj) {
   return list.sort((a, b) => a.blk.startTime - b.blk.startTime);
 }
 
+/** True when the search words are in one of the texts (or nothing is typed). */
+function matches(search, ...texts) {
+  const q = search.trim().toLowerCase().normalize('NFC');
+  return !q || texts.some((t) => t && t.toLowerCase().normalize('NFC').includes(q));
+}
+
 function connectVoiceNodeWithFx(audioCtx, srcNode, destNode, clip, characterId) {
   srcNode.connect(destNode);
-  if (clip?.voiceFx === 'ghost-echo' || characterId === 'nishir-bhoot') {
+  if (clip?.voiceFx === 'ghost-echo' || ['nishir-bhoot', 'petni', 'jinn'].includes(characterId)) {
     try {
       const delay = audioCtx.createDelay(0.5);
       delay.delayTime.value = 0.14;
@@ -330,6 +336,8 @@ export default function App() {
   const [voiceTab, setVoiceTab] = useState('ai'); // 'ai' | 'mic'
   const [sceneCategory, setSceneCategory] = useState('All');
   const [genderFilter, setGenderFilter] = useState('all');
+  const [charSearch, setCharSearch] = useState('');
+  const [sceneSearch, setSceneSearch] = useState('');
   const [selectedActorId, setSelectedActorId] = useState(null);
   const [selectedBlockId, setSelectedBlockId] = useState(null);
   const [selectedPropId, setSelectedPropId] = useState(null);
@@ -2902,9 +2910,10 @@ export default function App() {
   }, [catalog.scenes]);
 
   const filteredScenes = useMemo(() => {
-    if (sceneCategory === 'All') return catalog.scenes;
-    return catalog.scenes.filter((s) => s.category === sceneCategory);
-  }, [catalog.scenes, sceneCategory]);
+    return catalog.scenes.filter(
+      (s) => (sceneCategory === 'All' || s.category === sceneCategory) && matches(sceneSearch, s.name, s.nameEn, s.description, s.id)
+    );
+  }, [catalog.scenes, sceneCategory, sceneSearch]);
 
   const handleCharacterImported = (createdChar) => {
     setCustomCharacters((prev) => [createdChar, ...prev]);
@@ -2976,10 +2985,13 @@ export default function App() {
   };
 
   const filteredCharacters = useMemo(() => {
-    if (genderFilter === 'all') return allCharacters;
-    if (genderFilter === 'custom') return customCharacters;
-    return allCharacters.filter((c) => c.gender === genderFilter);
-  }, [allCharacters, customCharacters, genderFilter]);
+    const list = genderFilter === 'custom' ? customCharacters : allCharacters;
+    return list.filter(
+      (c) =>
+        (['all', 'custom', c.gender, c.group].includes(genderFilter)) &&
+        matches(charSearch, c.name, c.role, c.nameEn, c.roleEn)
+    );
+  }, [allCharacters, customCharacters, genderFilter, charSearch]);
 
   const activeSceneMeta =
     sceneMap[activeSceneClip?.sceneId] || sceneMap[project?.sceneId] || catalog.scenes[0];
@@ -3527,6 +3539,14 @@ export default function App() {
                       <Sliders size={11} /> দৃশ্য সাজান
                     </button>
                   </div>
+                  <input
+                    type="search"
+                    className="list-search"
+                    placeholder="দৃশ্যের নাম লিখে খুঁজুন"
+                    aria-label="দৃশ্য খুঁজুন"
+                    value={sceneSearch}
+                    onChange={(e) => setSceneSearch(e.target.value)}
+                  />
                   <div className="filter-pills wrap-pills">
                     {sceneCategories.map((cat) => (
                       <button
@@ -3591,12 +3611,27 @@ export default function App() {
                       <UserPlus size={12} /> নিজের চরিত্র
                     </button>
                   </div>
+                  <input
+                    type="search"
+                    className="list-search"
+                    placeholder="নাম বা পেশা লিখে খুঁজুন"
+                    aria-label="চরিত্র খুঁজুন"
+                    value={charSearch}
+                    onChange={(e) => setCharSearch(e.target.value)}
+                  />
                   <div className="filter-pills wrap-pills">
                     {[
                       { id: 'all', label: `সব (${allCharacters.length})` },
                       { id: 'custom', label: `নিজের (${customCharacters.length})` },
                       { id: 'male', label: 'পুরুষ' },
                       { id: 'female', label: 'নারী' },
+                      { id: 'kids', label: 'শিশু' },
+                      { id: 'elder', label: 'প্রবীণ' },
+                      { id: 'village', label: 'গ্রাম' },
+                      { id: 'city', label: 'শহর' },
+                      { id: 'work', label: 'পেশা' },
+                      { id: 'festive', label: 'বিয়ে ও উৎসব' },
+                      { id: 'fantasy', label: 'রূপকথা ও ভূত' },
                     ].map((g) => (
                       <button
                         key={g.id}
@@ -3621,6 +3656,8 @@ export default function App() {
                     </button>
                   </div>
                 )}
+
+                {charSearch && filteredCharacters.length === 0 && <p className="list-empty">এই নামে কোনো চরিত্র নেই।</p>}
 
                 <div className="char-grid">
                   {filteredCharacters.map((ch) => (

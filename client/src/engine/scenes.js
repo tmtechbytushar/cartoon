@@ -6,9 +6,11 @@ import { OUTDOOR } from './scenesOutdoor.js';
 import { OUTDOOR2 } from './scenesOutdoor2.js';
 import { INDOOR as INDOOR1 } from './scenesIndoor.js';
 import { INDOOR2 } from './scenesIndoor2.js';
+import { OUTDOOR3 } from './scenesOutdoor3.js';
+import { INDOOR3 } from './scenesIndoor3.js';
 
-const INDOOR = { ...INDOOR1, ...INDOOR2 };
-const SCENES = { ...OUTDOOR, ...OUTDOOR2, ...INDOOR };
+const INDOOR = { ...INDOOR1, ...INDOOR2, ...INDOOR3 };
+const SCENES = { ...OUTDOOR, ...OUTDOOR2, ...OUTDOOR3, ...INDOOR };
 export const isIndoor = (id) => id in INDOOR;
 
 const SKY = {
@@ -170,8 +172,9 @@ export function drawScene(ctx, id, tod, t, cfg, vehicle) {
   setShade(k.shade);
 
   if (!flat) {
-    drawSky(ctx, id, s, tod, Math.min(1, res));
-    drawClouds(ctx, id, s, tod, t, cfg.cloudSpeed ?? 1, Math.min(1.5, res));
+    // There is no air on the moon: always a black sky, never a cloud
+    drawSky(ctx, id, s, s.space ? 'night' : tod, Math.min(1, res));
+    if (!s.space) drawClouds(ctx, id, s, tod, t, cfg.cloudSpeed ?? 1, Math.min(1.5, res));
   }
   if (s.far) ctx.drawImage(sceneLayer(`far|${key}`, res, tod, false, (g) => s.far(g, k)), 0, 0, W, H);
   s.mid?.(ctx, k);

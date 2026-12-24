@@ -3,6 +3,8 @@
 
 const { READY_STORIES } = require('./readyStories');
 const { READY_STORIES_60S } = require('./readyStories60s');
+const { MORE_SCENES } = require('./moreScenes');
+const { MORE_CHARACTERS, FIRST_GROUPS } = require('./moreCharacters');
 
 const SCENES = [
   {
@@ -691,9 +693,10 @@ const SCENES = [
     accentColor: '#92400e',
     description: 'Library with tall bookshelves, ladder, reading tables and green lamps.',
   },
+  ...MORE_SCENES,
 ];
 
-const CHARACTERS = [
+const FIRST_CHARACTERS = [
   {
     id: 'rahim',
     name: 'Rahim',
@@ -1072,6 +1075,10 @@ const CHARACTERS = [
     defaultScale: 1.08,
     voicePreset: { pitchRate: 0.88, label: 'Eerie Ghost Echo' },
   },
+];
+const CHARACTERS = [
+  ...FIRST_CHARACTERS.map((c) => ({ ...c, group: FIRST_GROUPS[c.id] || 'village' })),
+  ...MORE_CHARACTERS,
 ];
 
 const ACTIONS = [

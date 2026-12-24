@@ -31,7 +31,7 @@ function resolveVehicle(id, type) {
 }
 
 // Wheels of the traffic, on the far lane so that people have room in front
-const ROAD_Y = { town: 436, village: 432, bazar: 408, 'rickshaw-street': 440, forest: 414, airport: 390, 'paddy-field': 434, highway: 438 };
+const ROAD_Y = { town: 436, village: 432, bazar: 408, 'rickshaw-street': 440, forest: 414, airport: 390, 'paddy-field': 434, highway: 438, abasik: 440 };
 const BEHIND_FURNITURE = new Set(['bazar']);
 
 /** How far down the stage the traffic runs, to draw people behind or in front of it. Null: part of the scene. */
@@ -119,7 +119,7 @@ export function renderSceneBackground(ctx, scene, timeOfDay = 'day', t = 0, scen
 }
 
 const FRONT = { 'sea-beach': 'shells', 'wedding-stage': 'lamps', 'haunted-bari': 'dark', koborsthan: 'dark' };
-const PAVED = ['town', 'railway-station', 'rooftop', 'launch-ghat', 'rickshaw-street', 'haor-bridge', 'bazar', 'eid-mela', 'uthan', 'highway', 'bus-stand', 'bosti'];
+const PAVED = ['town', 'railway-station', 'rooftop', 'launch-ghat', 'rickshaw-street', 'haor-bridge', 'bazar', 'eid-mela', 'uthan', 'highway', 'bus-stand', 'bosti', 'metro-station', 'petrol-pump', 'nirman', 'somudro-bondor', 'itvata', 'shahid-minar', 'smriti-soudho', 'mandir', 'abasik', 'rajprasad', 'morubhumi', 'borofer-desh', 'chander-desh', 'circus', 'padma-char', 'nirjon-dwip', 'bonya-gram', 'cha-dokan'];
 
 function drawForeground(ctx, id, tod, t) {
   const kind = FRONT[id];
