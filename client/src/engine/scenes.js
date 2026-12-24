@@ -3,9 +3,12 @@
 import { sceneLayer, sprite, tintLayer, paintBananaTree, paintPalmTree, rng } from './sceneArt.js';
 import { W, H, setShade, lg, glow, rect, oval, leaves, shadow, bigTree } from './sceneKit.js';
 import { OUTDOOR } from './scenesOutdoor.js';
-import { INDOOR } from './scenesIndoor.js';
+import { OUTDOOR2 } from './scenesOutdoor2.js';
+import { INDOOR as INDOOR1 } from './scenesIndoor.js';
+import { INDOOR2 } from './scenesIndoor2.js';
 
-const SCENES = { ...OUTDOOR, ...INDOOR };
+const INDOOR = { ...INDOOR1, ...INDOOR2 };
+const SCENES = { ...OUTDOOR, ...OUTDOOR2, ...INDOOR };
 export const isIndoor = (id) => id in INDOOR;
 
 const SKY = {
