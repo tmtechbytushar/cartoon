@@ -1,6 +1,7 @@
 /** Which sounds belong to a moment of a scene, and the player that follows the picture. */
 import { make, RATE } from './soundKit';
-import { STAGE_WIDTH, vehiclesAt } from './sceneRenderer';
+import { propAt, STAGE_WIDTH, vehiclesAt } from './sceneRenderer';
+import { CRIES } from './animals';
 
 /** Steady sounds of a place. `night` replaces the whole set after dark. */
 const PLACES = {
@@ -12,6 +13,8 @@ const PLACES = {
   children: { day: { children: 0.16, birds: 0.14 }, night: { crickets: 0.2 } },
   street: { day: { city: 0.4, crowd: 0.09 }, night: { city: 0.24, crickets: 0.07 } },
   road: { day: { city: 0.3, birds: 0.08 }, night: { city: 0.2, crickets: 0.14 } },
+  windy: { day: { wind: 0.3 }, night: { wind: 0.34 } },
+  space: { day: { room: 0.16 }, night: { room: 0.16 } },
   room: { day: { room: 0.12 }, night: { room: 0.1, clock: 0.12, crickets: 0.05 } },
   busyRoom: { day: { room: 0.12, crowd: 0.1 }, night: { room: 0.12, crowd: 0.06 } },
   classroom: { day: { room: 0.1, children: 0.08 }, night: { room: 0.1, clock: 0.12 } },
@@ -25,6 +28,11 @@ const PLACE_OF = {
   town: 'street', 'rickshaw-street': 'street', airport: 'street', highway: 'road', rooftop: 'road',
   'living-room': 'room', bedroom: 'room', kitchen: 'room', library: 'room', 'gramer-ghor': 'room', 'jail-cell': 'room', 'tv-studio': 'room', 'mudi-dokan': 'room', 'train-kamra': 'room',
   hospital: 'busyRoom', office: 'busyRoom', restaurant: 'busyRoom', courtroom: 'busyRoom', thana: 'busyRoom', bank: 'busyRoom',
+  'padma-char': 'water', 'bonya-gram': 'water', 'shapla-bil': 'water', kashbon: 'water', 'nirjon-dwip': 'sea', 'somudro-bondor': 'sea',
+  stadium: 'people', 'shahid-minar': 'people', 'metro-station': 'people', circus: 'people', chiriakhana: 'children', bishwobidyaloy: 'children', 'cha-dokan': 'people',
+  'petrol-pump': 'road', nirman: 'road', abasik: 'road', 'chander-desh': 'space', morubhumi: 'windy', 'borofer-desh': 'windy',
+  'masjid-vitor': 'room', rajdorbar: 'room', 'operation-theatre': 'room', 'cinema-hall': 'room', 'science-lab': 'room', bathroom: 'room', 'kids-room': 'room', 'khabar-ghor': 'room', 'podcast-studio': 'room', jadughor: 'room', guha: 'room', mohakashjan: 'room', gudam: 'room', 'biman-vitor': 'room',
+  pharmacy: 'busyRoom', gym: 'busyRoom', salon: 'busyRoom', garments: 'busyRoom', 'computer-lab': 'busyRoom', 'bus-vitor': 'busyRoom', 'hotel-lobby': 'busyRoom', 'shopping-mall': 'busyRoom', 'saree-dokan': 'busyRoom', 'gohona-dokan': 'busyRoom', garage: 'busyRoom',
   'haunted-bari': 'haunted', koborsthan: 'haunted', 'bhuter-ghor': 'hauntedRoom',
 };
 const INDOOR = new Set(['room', 'busyRoom', 'classroom', 'hauntedRoom']);
@@ -56,7 +64,10 @@ export function bedOf(sceneId, timeOfDay = 'day', settings = {}) {
   const bed = { ...PLACES[place][timeOfDay === 'night' ? 'night' : 'day'] };
   const put = (name, v) => { bed[name] = Math.max(bed[name] || 0, v); };
   if (sceneId === 'train-kamra') put('train', 0.5);
-  if (sceneId === 'bus-stand') put('bus', 0.22);
+  if (sceneId === 'bus-stand' || sceneId === 'bus-vitor') put('bus', 0.22);
+  if (sceneId === 'biman-vitor') put('jet', 0.16);
+  if (sceneId === 'bathroom') put('water', 0.2);
+  if (sceneId === 'metro-station') put('train', 0.16);
   if (sceneId === 'airport') put('jet', 0.16);
   if (settings.weather === 'rain') {
     put('rain', indoor ? 0.16 : 0.4);
@@ -103,6 +114,19 @@ export function frightsOf(project, clipAt) {
   return out.sort((a, b) => a - b).filter((t, i, l) => i === 0 || t - l[i - 1] > 6);
 }
 
+/** The animals that can be heard now: [{ name, first, every, pan, loud }]. One of each kind is enough. */
+export function animalsHeard(props = [], time = 0) {
+  const heard = new Map();
+  props.forEach((p) => {
+    const cry = CRIES[p.propId];
+    if (!cry || p.quiet || heard.has(cry[0]) || time < (p.startTime ?? 0) || time >= (p.endTime ?? Infinity)) return;
+    const from = Math.max(p.startTime ?? 0, p.moveX === undefined ? 0 : (p.moveStart ?? 0) - 1);
+    const pan = ((propAt(p, time).x - STAGE_WIDTH / 2) / STAGE_WIDTH) * 1.2;
+    heard.set(cry[0], { name: cry[0], first: from + 0.8 + heard.size * 1.7, every: cry[1], pan: Math.max(-0.8, Math.min(0.8, pan)), loud: Math.min(0.42, 0.26 * Math.sqrt(p.scale || 1)) });
+  });
+  return [...heard.values()].slice(0, 5);
+}
+
 const buffers = new Map(); // name -> AudioBuffer, or null while it is being made
 let worker;
 
@@ -135,8 +159,9 @@ function bufferOf(name) {
 }
 
 /** Every sound a list of scenes may need: [{ sceneId, timeOfDay, sceneSettings }] */
-export function soundsNeeded(clips) {
+export function soundsNeeded(clips, props = []) {
   const names = new Set(['sting']);
+  props.forEach((p) => !p.quiet && CRIES[p.propId] && names.add(CRIES[p.propId][0]));
   clips.forEach(({ sceneId, timeOfDay, sceneSettings = {} }) => {
     Object.keys(bedOf(sceneId, timeOfDay, sceneSettings)).forEach((n) => names.add(n));
     eventsOf(sceneId, sceneSettings).forEach(([, , n]) => names.add(n));
@@ -146,8 +171,8 @@ export function soundsNeeded(clips) {
 }
 
 /** Has the sounds made ahead of time. Resolves when all are there, or after `patience` ms. */
-export function prepareSounds(clips, patience = 8000) {
-  const names = soundsNeeded(clips);
+export function prepareSounds(clips, props = [], patience = 8000) {
+  const names = soundsNeeded(clips, props);
   const since = performance.now();
   return new Promise((done) => {
     const look = () => {
@@ -235,7 +260,7 @@ export function createSoundscape(audioCtx, destination, volume = 1.5) {
   };
 
   return {
-    update({ scene, timeOfDay, settings = {}, local, length = 0, time = local, speaking = false, frights = [] }) {
+    update({ scene, timeOfDay, settings = {}, local, length = 0, time = local, speaking = false, frights = [], props = [] }) {
       const now = audioCtx.currentTime;
       if (now - lastAt < 0.06 && lastAt >= 0) return;
       const id = scene?.id || 'village';
@@ -269,6 +294,10 @@ export function createSoundscape(audioCtx, destination, volume = 1.5) {
         const at = first + Math.max(0, Math.floor((local - first) / every)) * every;
         // Nothing starts that the end of the scene would cut off
         if (crossed(from, local, at) && (!length || at < length - 1)) playOnce(name, loud, pan);
+      });
+      animalsHeard(props, time).forEach(({ name, first, every, pan, loud }) => {
+        const at = first + Math.max(0, Math.floor((time - first) / every)) * every;
+        if (crossed(timeFrom, time, at)) playOnce(name, loud, pan);
       });
       if (frights.some((at) => crossed(timeFrom, time, at))) playOnce('sting', 0.42);
       lastLocal = local;

@@ -48,6 +48,7 @@ export const CATEGORY_NAMES = {
   Indoor: 'ঘরের ভেতর',
   Social: 'সামাজিক',
   Horror: 'ভূতুড়ে',
+  Fantasy: 'রূপকথা ও মহাকাশ',
 };
 
 const CHARACTERS = {
@@ -80,8 +81,8 @@ export function inBangla(catalog) {
     ...catalog,
     scenes: catalog.scenes.map((s) => ({ ...s, name: s.nameBn || s.name, nameEn: s.name })),
     characters: catalog.characters.map((c) => {
-      const [name, role] = CHARACTERS[c.id] || [c.name, c.role];
-      return { ...c, name, role, roleEn: c.role };
+      const [name, role] = CHARACTERS[c.id] || [c.nameBn || c.name, c.roleBn || c.role];
+      return { ...c, name, role, nameEn: c.name, roleEn: c.role };
     }),
     actions: catalog.actions.map((a) => ({ ...a, label: ACTION_NAMES[a.id] || a.label })),
     expressions: catalog.expressions.map((e) => ({ ...e, label: EXPRESSION_NAMES[e.id] || e.label })),

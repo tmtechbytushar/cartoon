@@ -234,16 +234,17 @@ export const ITEMS = {
 export const HAS_LETTERS = new Set(['money-bag', 'cash', 'newspaper', 'rice-sack', 'shopping-bag']);
 
 const boxes = {};
+const FLOOR = 340;
 /** What an item covers around its origin (left, top, right, bottom), measured once from the drawing itself. */
 export function itemBox(id) {
   if (boxes[id]) return boxes[id];
-  const w = 360;
-  const h = 300;
+  const w = 420;
+  const h = 440;
   const c = document.createElement('canvas');
   c.width = w;
   c.height = h;
   const g = c.getContext('2d', { willReadFrequently: true });
-  g.translate(w / 2, 200);
+  g.translate(w / 2, FLOOR);
   drawItem(g, id, 0);
   const { data } = g.getImageData(0, 0, w, h);
   let [l, t, r, b] = [w, h, 0, 0];
@@ -255,17 +256,18 @@ export function itemBox(id) {
         t = Math.min(t, y);
         b = Math.max(b, y);
       }
-  boxes[id] = r ? { l: l - w / 2, t: t - 200, r: r - w / 2 + 2, b: b - 200 + 2 } : { l: -18, t: -18, r: 18, b: 18 };
+  boxes[id] = r ? { l: l - w / 2, t: t - FLOOR, r: r - w / 2 + 2, b: b - FLOOR + 2 } : { l: -18, t: -18, r: 18, b: 18 };
   return boxes[id];
 }
 
-export function drawItem(ctx, id, t = 0) {
+/** motion: { speed, dist, air } for animals on the move. */
+export function drawItem(ctx, id, t = 0, motion) {
   const it = ITEMS[id];
   if (!it) return false;
   ctx.save();
   ctx.lineCap = 'round';
   ctx.lineJoin = 'round';
-  it.draw(ctx, t);
+  it.draw(ctx, t, motion);
   ctx.restore();
   return true;
 }

@@ -14,12 +14,14 @@ import {
   drawFrontHair,
   drawLapDrape,
   drawLeg,
+  drawMoreBeard,
   drawMouth,
   drawNeck,
   drawTorso,
   MOUTHS,
 } from './characterArt.js';
 import { computePose, solveKnee } from './characterPose.js';
+import { drawCape, OUTFITS, SWAYING } from './wardrobe.js';
 
 const CUSTOM_IMAGE_CACHE = new Map();
 const IMAGE_LOAD_SUBSCRIBERS = new Set();
@@ -475,8 +477,10 @@ function renderCustomSpriteCharacter(ctx, actor, meta, evalState, globalTime, op
 
 /* ------------------------------ Character rig ------------------------------ */
 
-const KIDS = new Set(['rafi', 'tania', 'mimi']);
-const ELDERS = new Set(['karim-chacha', 'dadi', 'abdul-dada']);
+const isKid = (meta) => meta.age === 'kid' || ['rafi', 'tania', 'mimi'].includes(meta.id);
+const isElder = (meta) => meta.age === 'elder' || ['karim-chacha', 'dadi', 'abdul-dada'].includes(meta.id);
+// How broad the body is
+const BUILD = { slim: 0.92, strong: 1.1, fat: 1.34 };
 const TUNIC = { kameez: 27, 'panjabi-pajama': 28, 'doctor-coat': 27, 'uniform-girl': 24, 'lungi-fatua': 9, casual: 6, formal: 7 };
 const LONG_WRAP = new Set(['saree', 'lungi-fatua', 'lungi-vest']);
 
@@ -639,7 +643,9 @@ export function renderCharacter(ctx, actor, charMeta, evalState, globalTime, opt
   const outfit = charMeta.outfitStyle || 'casual';
   const isFemale = charMeta.gender === 'female';
   const isGhost = outfit === 'ghost';
-  const wear = WARDROBE[outfit] || WARDROBE.casual;
+  const wear = WARDROBE[outfit] || OUTFITS[outfit]?.wear || WARDROBE.casual;
+  const wide = BUILD[charMeta.build] || 1;
+  const jewels = outfit === 'saree' || outfit === 'kameez' || Boolean(OUTFITS[outfit]?.jewels);
   const seed = ((actor?.x || 0) * 0.017) % 6.28;
   const viseme = liveViseme || computeVisemeForBlock(activeBlock, localTime, globalTime, syncOpts);
 
@@ -721,9 +727,9 @@ export function renderCharacter(ctx, actor, charMeta, evalState, globalTime, opt
     isFemale,
     sleeve: wear.sleeve,
     cuff: wear.cuff,
-    trim: outfit === 'saree' || outfit === 'kameez' ? colors.accent : null,
-    bangles: (outfit === 'saree' || outfit === 'kameez') && !KIDS.has(charMeta.id),
-    polish: outfit === 'saree' && !ELDERS.has(charMeta.id) ? '#c2305a' : null,
+    trim: jewels ? colors.accent : null,
+    bangles: jewels && !isKid(charMeta),
+    polish: (outfit === 'saree' || outfit === 'lehenga') && !isElder(charMeta) ? '#c2305a' : null,
   };
   const shapes = `${pose.nearArm.shape}|${pose.farArm.shape}`;
   const inTorso = (fn) => {
@@ -744,12 +750,16 @@ export function renderCharacter(ctx, actor, charMeta, evalState, globalTime, opt
         : null,
     });
 
-  const kid = KIDS.has(charMeta.id);
+  const kid = isKid(charMeta);
   const headMeta = {
     isFemale,
     kid,
-    elder: ELDERS.has(charMeta.id),
-    style: isGhost ? 'ghost-long' : charMeta.hairStyle || 'short-wave',
+    elder: isElder(charMeta),
+    style: isGhost && !charMeta.age ? 'ghost-long' : charMeta.hairStyle || 'short-wave',
+    hat: charMeta.headwear,
+    hatColor: charMeta.hatColor || (charMeta.hatOf && colors[charMeta.hatOf]),
+    extras: charMeta.extras,
+    plain: Boolean(charMeta.plain),
     glasses: charMeta.accessory === 'glasses',
     bindi:
       charMeta.accessory === 'bindi' || charMeta.id === 'rima'
@@ -760,24 +770,26 @@ export function renderCharacter(ctx, actor, charMeta, evalState, globalTime, opt
   };
   const customHead = charMeta.isCustom && charMeta.importType === 'head-rig' && charMeta.imageUrl;
   const headScale = kid ? 1.1 : 0.98;
+  const faceWidth = charMeta.faceWidth || (charMeta.build === 'fat' ? 1.08 : 1);
   const toHead = () => {
     ctx.translate(1, -54);
     ctx.rotate(pose.head);
     ctx.translate(-0.4, -20.5 * headScale);
-    ctx.scale(headScale, headScale);
+    ctx.scale(headScale * faceWidth, headScale);
   };
 
   // 1. Behind the body: far arm, hair, loose cloth
   inTorso(() => {
+    if (charMeta.cape) drawCape(ctx, charMeta.cape, pose.drag, globalTime, seated);
     if (!pose.farOver) farArm();
     if (!customHead) {
       ctx.save();
       toHead();
       const sway = Math.sin(globalTime * 1.8 + seed) * 1.2 + pose.drag;
-      if (headMeta.style === 'long-side' || headMeta.style === 'pigtails' || isGhost) {
+      if (headMeta.style === 'long-side' || headMeta.style === 'pigtails' || SWAYING.has(headMeta.style) || isGhost) {
         drawBackHair(ctx, headMeta.style, colors, isFemale, sway);
       } else {
-        drawCachedPart(ctx, `back|${headMeta.style}|${colors.hair}|${colors.accent}`, [-37, -26, 48, 42], (g) =>
+        drawCachedPart(ctx, `back|${headMeta.style}|${colors.hair}|${colors.accent}`, [-37, -26, 48, 62], (g) =>
           drawBackHair(g, headMeta.style, colors, isFemale, 0)
         );
       }
@@ -806,13 +818,14 @@ export function renderCharacter(ctx, actor, charMeta, evalState, globalTime, opt
       skin,
       cloth: outfit === 'uniform-girl' ? colors.bottom || '#f8fafc' : colors.bottom || '#1e293b',
       pants: wear.pants,
-      bare: LONG_WRAP.has(outfit) ? 0.3 : 0,
+      bare: wear.bare || (LONG_WRAP.has(outfit) || OUTFITS[outfit]?.wrap ? (wear.rolled ? 0.6 : 0.3) : 0),
+      shorts: wear.shorts,
       shoe: wear.shoe,
       shoeColor: '#2b3350',
       accent: colors.accent || '#38bdf8',
     };
     drawLeg(ctx, far, { ...legStyle, back: true });
-    if (!LONG_WRAP.has(outfit)) {
+    if (!LONG_WRAP.has(outfit) && !OUTFITS[outfit]?.wrap && !wear.bare) {
       // Seat and hips join the two legs
       ctx.fillStyle = legStyle.cloth;
       ctx.beginPath();
@@ -820,15 +833,21 @@ export function renderCharacter(ctx, actor, charMeta, evalState, globalTime, opt
       ctx.fill();
     }
     drawLeg(ctx, near, legStyle);
-    drawLowerCloth(ctx, { pose, near, far, outfit, colors, seated, hy });
+    drawLowerCloth(ctx, { pose, near, far, outfit, colors, seated, hy, wide });
   }
 
   // 3. Upper body
   inTorso(() => {
     const paint = [colors.top, colors.bottom, colors.accent, skin].join();
-    drawCachedPart(ctx, `torso|${outfit}|${charMeta.accessory}|${paint}|${isFemale}`, [-20, -56, 40, 66], (g) =>
-      drawTorso(g, outfit, colors, skin, isFemale, charMeta.accessory)
+    ctx.save();
+    ctx.scale(wide, 1);
+    const m = ctx.getTransform();
+    const mirrored = Boolean(OUTFITS[outfit]?.letters) && m.a * m.d - m.b * m.c < 0;
+    drawCachedPart(ctx, `torso|${mirrored}|${outfit}|${charMeta.accessory}|${charMeta.extras || ''}|${paint}|${isFemale}`, [-20, -58, 40, 68], (g) =>
+      drawTorso(g, outfit, colors, skin, isFemale, charMeta.accessory, charMeta.extras, mirrored)
     );
+    if (charMeta.build === 'fat') drawBelly(ctx, OUTFITS[outfit]?.skinTop ? skin : colors.top || '#4f46e5');
+    ctx.restore();
     if (customHead) {
       drawCustomHead(ctx, { actor, charMeta, pose, viseme, expression, isFemale, skin });
     } else {
@@ -839,9 +858,10 @@ export function renderCharacter(ctx, actor, charMeta, evalState, globalTime, opt
       const jaw = Math.round(Math.max(0, Math.min(1, mouth.o)) * 4) * 0.8;
       const hairKey = `${charMeta.id}|${headMeta.style}|${charMeta.accessory}|${colors.hair}|${colors.top}|${colors.accent}`;
       const bearded = headMeta.style === 'beard-cap';
-      drawCachedPart(ctx, `face|${hairKey}|${skin}|${jaw}`, [-22, -28, 44, 66], (g) => {
+      drawCachedPart(ctx, `face|${hairKey}|${skin}|${jaw}`, [-22, -28, 44, 78], (g) => {
         drawFace(g, headMeta, skin, jaw);
         if (bearded) drawBeard(g, colors, jaw);
+        if (charMeta.beard) drawMoreBeard(g, charMeta.beard, colors, jaw);
       });
       if (isGhost) {
         drawGhostEyes(ctx, colors, globalTime);
@@ -850,7 +870,7 @@ export function renderCharacter(ctx, actor, charMeta, evalState, globalTime, opt
         drawEyes(ctx, headMeta, colors.hair || '#1c1917', expression, lids, pose.lookX, pose.lookY);
       }
       drawMouth(ctx, mouth, isFemale && !kid, skin);
-      drawCachedPart(ctx, `front|${hairKey}`, [-28, -40, 54, 60], (g) => drawFrontHair(g, headMeta, colors));
+      drawCachedPart(ctx, `front|${hairKey}`, headMeta.hat ? [-36, -64, 72, 108] : [-28, -42, 54, 62], (g) => drawFrontHair(g, headMeta, colors));
       drawFaceEffects(ctx, action, globalTime);
       ctx.restore();
     }
@@ -896,6 +916,24 @@ export function renderCharacter(ctx, actor, charMeta, evalState, globalTime, opt
   }
 }
 
+/** Round belly under the shirt. */
+function drawBelly(ctx, color) {
+  const g = ctx.createRadialGradient(7, -13, 1, 4, -11, 15);
+  g.addColorStop(0, 'rgba(255,255,255,0.2)');
+  g.addColorStop(0.7, 'rgba(255,255,255,0.03)');
+  g.addColorStop(1, 'rgba(38,14,52,0)');
+  ctx.fillStyle = g;
+  ctx.beginPath();
+  ctx.ellipse(3, -11, 13, 13, 0, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.strokeStyle = dark(color, 0.45);
+  ctx.lineWidth = 1;
+  ctx.beginPath();
+  ctx.moveTo(-8, -1);
+  ctx.quadraticCurveTo(4, 4.4, 14, -3);
+  ctx.stroke();
+}
+
 /** Pallu or dupatta that falls behind the near shoulder. */
 function drawLooseEnd(ctx, color, trim, drag, t, seated, border) {
   const b = Math.sin(t * 1.9) * 1.6 + drag * 1.6;
@@ -933,10 +971,14 @@ function drawLooseEnd(ctx, color, trim, drag, t, seated, border) {
   ctx.stroke();
 }
 
-function drawLowerCloth(ctx, { pose, near, far, outfit, colors, seated, hy }) {
+function drawLowerCloth(ctx, { pose, near, far, outfit, colors, seated, hy, wide = 1 }) {
   const hx = pose.hipX;
-  const wrap = LONG_WRAP.has(outfit);
-  const len = TUNIC[outfit];
+  const more = OUTFITS[outfit];
+  const wrap = LONG_WRAP.has(outfit) || Boolean(more?.wrap);
+  const len = TUNIC[outfit] || more?.tunic;
+  const flare = more?.flare || 0;
+  const girth = (wide - 1) * 14;
+  const wrapStyle = more?.wrap && { color: colors[more.wrapColor || 'bottom'], trim: colors.accent, pattern: more.pattern || null, band: more.band ?? 2 };
   const minX = (a, b) => Math.min(a, b);
   const maxX = (a, b) => Math.max(a, b);
   if (seated) {
@@ -952,6 +994,7 @@ function drawLowerCloth(ctx, { pose, near, far, outfit, colors, seated, hy }) {
         long: true,
         pattern: saree ? 'motif' : 'check',
         band: saree ? 4.6 : 2.2,
+        ...wrapStyle,
       });
     }
     if (len > 20) {
@@ -970,21 +1013,21 @@ function drawLowerCloth(ctx, { pose, near, far, outfit, colors, seated, hy }) {
   const drag = pose.drag;
   if (wrap) {
     const saree = outfit === 'saree';
-    const y1 = maxX(near.ay, far.ay) - 7.4;
+    const y1 = more?.wrapEnd ? hy + (maxX(near.ay, far.ay) - hy) * more.wrapEnd : maxX(near.ay, far.ay) - (more ? 5 : 7.4);
     drawDrape(
       ctx,
       {
-        hl: hx - 13.4,
-        hr: hx + 13.4,
+        hl: hx - 13.4 - girth,
+        hr: hx + 13.4 + girth,
         y0: hy - 3,
-        kl: minX(near.kx, far.kx) - (saree ? 8 : 9.4) + drag * 0.3,
-        kr: maxX(near.kx, far.kx) + (saree ? 7.6 : 9),
-        l: minX(near.ax, far.ax) - (saree ? 8.4 : 9.6) + drag,
-        r: maxX(near.ax, far.ax) + (saree ? 9.4 : 9.8) + drag * 0.4,
+        kl: minX(near.kx, far.kx) - (saree ? 8 : 9.4) - flare * 0.4 - girth * 0.6 + drag * 0.3,
+        kr: maxX(near.kx, far.kx) + (saree ? 7.6 : 9) + flare * 0.4 + girth * 0.6,
+        l: minX(near.ax, far.ax) - (saree ? 8.4 : 9.6) - flare + drag,
+        r: maxX(near.ax, far.ax) + (saree ? 9.4 : 9.8) + flare + drag * 0.4,
         y1,
         dip: 2.2,
       },
-      { color: colors.bottom, trim: colors.accent || '#facc15', pattern: saree ? 'motif' : 'check', band: saree ? 5.4 : 2.2 }
+      { color: colors.bottom, trim: colors.accent || '#facc15', pattern: saree ? 'motif' : 'check', band: saree ? 5.4 : 2.2, ...wrapStyle }
     );
   }
   if (len) {
@@ -994,23 +1037,23 @@ function drawLowerCloth(ctx, { pose, near, far, outfit, colors, seated, hy }) {
     drawDrape(
       ctx,
       {
-        hl: hx - 13.6,
-        hr: hx + 13.9,
+        hl: hx - 13.6 - girth,
+        hr: hx + 13.9 + girth,
         y0: hy - 1,
-        kl: minX(at(near, t / 2), at(far, t / 2)) - (long ? 9.8 : 9.4) + drag * 0.2,
-        kr: maxX(at(near, t / 2), at(far, t / 2)) + (long ? 9.6 : 9.2),
-        l: minX(at(near, t), at(far, t)) - (long ? 12.4 : 9.9) + drag * 0.7,
-        r: maxX(at(near, t), at(far, t)) + (long ? 11.8 : 9.8) + drag * 0.2,
+        kl: minX(at(near, t / 2), at(far, t / 2)) - (long ? 9.8 : 9.4) - flare * 0.5 - girth + drag * 0.2,
+        kr: maxX(at(near, t / 2), at(far, t / 2)) + (long ? 9.6 : 9.2) + flare * 0.5 + girth,
+        l: minX(at(near, t), at(far, t)) - (long ? 12.4 : 9.9) - flare - girth * 0.7 + drag * 0.7,
+        r: maxX(at(near, t), at(far, t)) + (long ? 11.8 : 9.8) + flare + girth * 0.7 + drag * 0.2,
         y1: hy + len,
         dip: long ? 2 : 1.2,
       },
       {
         color: colors.top,
-        trim: outfit === 'kameez' || outfit === 'panjabi-pajama' ? colors.accent : null,
-        band: outfit === 'kameez' ? 3.4 : 1.5,
-        pattern: outfit === 'kameez' ? 'print' : null,
+        trim: outfit === 'kameez' || outfit === 'panjabi-pajama' || more?.band ? colors.accent : null,
+        band: more?.band || (outfit === 'kameez' ? 3.4 : 1.5),
+        pattern: more ? more.pattern || null : outfit === 'kameez' ? 'print' : null,
         folds: outfit === 'uniform-girl' ? [0.24, 0.4, 0.56, 0.72] : long ? [0.36, 0.72] : [0.5],
-        split: outfit === 'doctor-coat' || outfit === 'formal' ? 0.64 : 0,
+        split: outfit === 'doctor-coat' || outfit === 'formal' || outfit === 'lawyer' || outfit === 'sherwani' ? 0.64 : 0,
       }
     );
   }

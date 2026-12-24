@@ -4591,3 +4591,52 @@ body.timeline-dragging * {
     display: none;
   }
 }
+
+/* Animals: moving and calling */
+.animal-moves {
+  display: grid;
+  gap: 8px;
+  margin-top: 10px;
+}
+.animal-moves p {
+  margin: 0;
+  font-size: 0.8rem;
+}
+.animal-moves .active {
+  border-color: #38bdf8;
+  color: #7dd3fc;
+}
+.animal-check {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 32px;
+  font-size: 0.85rem;
+  cursor: pointer;
+}
+.animal-check input {
+  width: 18px;
+  height: 18px;
+}
+
+/* Search box above the scene and character lists */
+.list-search {
+  width: 100%;
+  margin: 4px 0 8px;
+  padding: 8px 12px;
+  border: 1px solid rgba(148, 163, 184, 0.35);
+  border-radius: 10px;
+  background: rgba(148, 163, 184, 0.1);
+  color: inherit;
+  font: inherit;
+  font-size: 13px;
+}
+.list-search:focus-visible {
+  outline: 2px solid #38bdf8;
+  outline-offset: 1px;
+}
+.list-empty {
+  padding: 14px;
+  text-align: center;
+  opacity: 0.75;
+}

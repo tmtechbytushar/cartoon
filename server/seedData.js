@@ -3,6 +3,8 @@
 
 const { READY_STORIES } = require('./readyStories');
 const { READY_STORIES_60S } = require('./readyStories60s');
+const { MORE_SCENES } = require('./moreScenes');
+const { MORE_CHARACTERS, FIRST_GROUPS } = require('./moreCharacters');
 
 const SCENES = [
   {
@@ -691,9 +693,10 @@ const SCENES = [
     accentColor: '#92400e',
     description: 'Library with tall bookshelves, ladder, reading tables and green lamps.',
   },
+  ...MORE_SCENES,
 ];
 
-const CHARACTERS = [
+const FIRST_CHARACTERS = [
   {
     id: 'rahim',
     name: 'Rahim',
@@ -1073,6 +1076,10 @@ const CHARACTERS = [
     voicePreset: { pitchRate: 0.88, label: 'Eerie Ghost Echo' },
   },
 ];
+const CHARACTERS = [
+  ...FIRST_CHARACTERS.map((c) => ({ ...c, group: FIRST_GROUPS[c.id] || 'village' })),
+  ...MORE_CHARACTERS,
+];
 
 const ACTIONS = [
   { id: 'idle', label: 'Stand / Idle', icon: 'User', color: '#64748b', movable: false },
@@ -1143,11 +1150,60 @@ const PROPS_CATALOG = [
   { id: 'stick', name: 'লাঠি (Stick)', emoji: '🦯', group: 'গ্রামের জিনিস', defaultScale: 1.0 },
   { id: 'ladder', name: 'মই (Ladder)', emoji: '🪜', group: 'গ্রামের জিনিস', defaultScale: 1.0 },
   { id: 'tin-sheet', name: 'ঘরের টিন (Tin Sheets)', emoji: '🏗️', group: 'গ্রামের জিনিস', defaultScale: 1.0 },
-  { id: 'cow', name: 'গরু (Cow)', emoji: '🐄', group: 'পশুপাখি', defaultScale: 1.0 },
-  { id: 'goat', name: 'ছাগল (Goat)', emoji: '🐐', group: 'পশুপাখি', defaultScale: 1.0 },
-  { id: 'dog', name: 'কুকুর (Dog)', emoji: '🐕', group: 'পশুপাখি', defaultScale: 1.0 },
-  { id: 'cat', name: 'বিড়াল (Cat)', emoji: '🐈', group: 'পশুপাখি', defaultScale: 1.0 },
-  { id: 'hen', name: 'মুরগি (Hen)', emoji: '🐔', group: 'পশুপাখি', defaultScale: 1.0 },
+  { id: 'cow', name: 'গরু (Cow)', emoji: '🐄', group: 'পোষা প্রাণী', defaultScale: 1.0 },
+  { id: 'ox', name: 'ষাঁড় (Bull)', emoji: '🐂', group: 'পোষা প্রাণী', defaultScale: 1.0 },
+  { id: 'calf', name: 'বাছুর (Calf)', emoji: '🐮', group: 'পোষা প্রাণী', defaultScale: 1.0 },
+  { id: 'buffalo', name: 'মহিষ (Buffalo)', emoji: '🐃', group: 'পোষা প্রাণী', defaultScale: 1.0 },
+  { id: 'goat', name: 'ছাগল (Goat)', emoji: '🐐', group: 'পোষা প্রাণী', defaultScale: 1.0 },
+  { id: 'sheep', name: 'ভেড়া (Sheep)', emoji: '🐑', group: 'পোষা প্রাণী', defaultScale: 1.0 },
+  { id: 'horse', name: 'ঘোড়া (Horse)', emoji: '🐎', group: 'পোষা প্রাণী', defaultScale: 1.0 },
+  { id: 'donkey', name: 'গাধা (Donkey)', emoji: '🫏', group: 'পোষা প্রাণী', defaultScale: 1.0 },
+  { id: 'camel', name: 'উট (Camel)', emoji: '🐪', group: 'পোষা প্রাণী', defaultScale: 1.0 },
+  { id: 'dog', name: 'কুকুর (Dog)', emoji: '🐕', group: 'পোষা প্রাণী', defaultScale: 1.0 },
+  { id: 'puppy', name: 'কুকুরছানা (Puppy)', emoji: '🐶', group: 'পোষা প্রাণী', defaultScale: 1.0 },
+  { id: 'cat', name: 'বিড়াল (Cat)', emoji: '🐈', group: 'পোষা প্রাণী', defaultScale: 1.0 },
+  { id: 'kitten', name: 'বিড়ালছানা (Kitten)', emoji: '🐱', group: 'পোষা প্রাণী', defaultScale: 1.0 },
+  { id: 'black-cat', name: 'কালো বিড়াল (Black Cat)', emoji: '🐈‍⬛', group: 'পোষা প্রাণী', defaultScale: 1.0 },
+  { id: 'rabbit', name: 'খরগোশ (Rabbit)', emoji: '🐇', group: 'পোষা প্রাণী', defaultScale: 1.0 },
+  { id: 'hen', name: 'মুরগি (Hen)', emoji: '🐔', group: 'পোষা প্রাণী', defaultScale: 1.0 },
+  { id: 'rooster', name: 'মোরগ (Rooster)', emoji: '🐓', group: 'পোষা প্রাণী', defaultScale: 1.0 },
+  { id: 'chicks', name: 'মুরগির ছানা (Chicks)', emoji: '🐥', group: 'পোষা প্রাণী', defaultScale: 1.0 },
+  { id: 'duck', name: 'হাঁস (Duck)', emoji: '🦆', group: 'পোষা প্রাণী', defaultScale: 1.0 },
+  { id: 'goose', name: 'রাজহাঁস (Goose)', emoji: '🪿', group: 'পোষা প্রাণী', defaultScale: 1.0 },
+  { id: 'goldfish', name: 'রঙিন মাছের বয়াম (Goldfish Bowl)', emoji: '🐠', group: 'পোষা প্রাণী', defaultScale: 1.0 },
+  { id: 'elephant', name: 'হাতি (Elephant)', emoji: '🐘', group: 'বনের পশু', defaultScale: 1.0 },
+  { id: 'tiger', name: 'বাঘ (Tiger)', emoji: '🐅', group: 'বনের পশু', defaultScale: 1.0 },
+  { id: 'lion', name: 'সিংহ (Lion)', emoji: '🦁', group: 'বনের পশু', defaultScale: 1.0 },
+  { id: 'leopard', name: 'চিতাবাঘ (Leopard)', emoji: '🐆', group: 'বনের পশু', defaultScale: 1.0 },
+  { id: 'deer', name: 'হরিণ (Deer)', emoji: '🦌', group: 'বনের পশু', defaultScale: 1.0 },
+  { id: 'monkey', name: 'বানর (Monkey)', emoji: '🐒', group: 'বনের পশু', defaultScale: 1.0 },
+  { id: 'bear', name: 'ভালুক (Bear)', emoji: '🐻', group: 'বনের পশু', defaultScale: 1.0 },
+  { id: 'fox', name: 'শিয়াল (Fox)', emoji: '🦊', group: 'বনের পশু', defaultScale: 1.0 },
+  { id: 'wolf', name: 'নেকড়ে (Wolf)', emoji: '🐺', group: 'বনের পশু', defaultScale: 1.0 },
+  { id: 'giraffe', name: 'জিরাফ (Giraffe)', emoji: '🦒', group: 'বনের পশু', defaultScale: 1.0 },
+  { id: 'zebra', name: 'জেব্রা (Zebra)', emoji: '🦓', group: 'বনের পশু', defaultScale: 1.0 },
+  { id: 'rhino', name: 'গন্ডার (Rhino)', emoji: '🦏', group: 'বনের পশু', defaultScale: 1.0 },
+  { id: 'squirrel', name: 'কাঠবিড়ালি (Squirrel)', emoji: '🐿️', group: 'বনের পশু', defaultScale: 1.0 },
+  { id: 'mongoose', name: 'বেজি (Mongoose)', emoji: '🦦', group: 'বনের পশু', defaultScale: 1.0 },
+  { id: 'mouse', name: 'ইঁদুর (Mouse)', emoji: '🐭', group: 'বনের পশু', defaultScale: 1.0 },
+  { id: 'pigeon', name: 'কবুতর (Pigeon)', emoji: '🕊️', group: 'পাখি ও পতঙ্গ', defaultScale: 1.0 },
+  { id: 'parrot', name: 'টিয়া পাখি (Parrot)', emoji: '🦜', group: 'পাখি ও পতঙ্গ', defaultScale: 1.0 },
+  { id: 'crow', name: 'কাক (Crow)', emoji: '🐦‍⬛', group: 'পাখি ও পতঙ্গ', defaultScale: 1.0 },
+  { id: 'sparrow', name: 'চড়ুই (Sparrow)', emoji: '🐦', group: 'পাখি ও পতঙ্গ', defaultScale: 1.0 },
+  { id: 'kingfisher', name: 'মাছরাঙা (Kingfisher)', emoji: '🐦', group: 'পাখি ও পতঙ্গ', defaultScale: 1.0 },
+  { id: 'heron', name: 'বক (Heron)', emoji: '🦩', group: 'পাখি ও পতঙ্গ', defaultScale: 1.0 },
+  { id: 'eagle', name: 'ঈগল (Eagle)', emoji: '🦅', group: 'পাখি ও পতঙ্গ', defaultScale: 1.0 },
+  { id: 'owl', name: 'পেঁচা (Owl)', emoji: '🦉', group: 'পাখি ও পতঙ্গ', defaultScale: 1.0 },
+  { id: 'peacock', name: 'ময়ূর (Peacock)', emoji: '🦚', group: 'পাখি ও পতঙ্গ', defaultScale: 1.0 },
+  { id: 'bat', name: 'বাদুড় (Bat)', emoji: '🦇', group: 'পাখি ও পতঙ্গ', defaultScale: 1.0 },
+  { id: 'butterfly', name: 'প্রজাপতি (Butterfly)', emoji: '🦋', group: 'পাখি ও পতঙ্গ', defaultScale: 1.0 },
+  { id: 'crocodile', name: 'কুমির (Crocodile)', emoji: '🐊', group: 'পানি ও সরীসৃপ', defaultScale: 1.0 },
+  { id: 'snake', name: 'সাপ (Snake)', emoji: '🐍', group: 'পানি ও সরীসৃপ', defaultScale: 1.0 },
+  { id: 'lizard', name: 'গুইসাপ (Monitor Lizard)', emoji: '🦎', group: 'পানি ও সরীসৃপ', defaultScale: 1.0 },
+  { id: 'turtle', name: 'কচ্ছপ (Turtle)', emoji: '🐢', group: 'পানি ও সরীসৃপ', defaultScale: 1.0 },
+  { id: 'frog', name: 'ব্যাঙ (Frog)', emoji: '🐸', group: 'পানি ও সরীসৃপ', defaultScale: 1.0 },
+  { id: 'crab', name: 'কাঁকড়া (Crab)', emoji: '🦀', group: 'পানি ও সরীসৃপ', defaultScale: 1.0 },
+  { id: 'dolphin', name: 'শুশুক (Dolphin)', emoji: '🐬', group: 'পানি ও সরীসৃপ', defaultScale: 1.0 },
   { id: 'money-bag', name: 'টাকার ব্যাগ (Money Bag)', emoji: '💰', group: 'টাকা, কাগজ ও ব্যাগ', defaultScale: 1.0 },
   { id: 'cash', name: 'টাকার নোট (Cash)', emoji: '💵', group: 'টাকা, কাগজ ও ব্যাগ', defaultScale: 1.0 },
   { id: 'letter', name: 'চিঠি (Letter)', emoji: '✉️', group: 'টাকা, কাগজ ও ব্যাগ', defaultScale: 1.0 },
