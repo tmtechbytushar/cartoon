@@ -7,8 +7,6 @@ import { LOGIN_VOICES } from './loginVoices';
 const SHOT = 7; // seconds per scene
 const FADE = 0.45;
 
-const SOUND_KEY = 'toongram_login_sound';
-
 /** A spoken line, as long as its voice. */
 const say = (shotId, startTime, x, y, extra = {}) => ({
   id: 'say', action: 'talk', startTime, duration: LOGIN_VOICES[shotId].duration + 0.15, fromX: x, toX: x, fromY: y, toY: y,
@@ -64,8 +62,8 @@ export default function LoginStage({ characters }) {
   const spokenRef = useRef(-1);
   const charsRef = useRef({});
   const [current, setCurrent] = useState(0);
-  // Browsers keep a page silent until the visitor touches it, so this follows what really plays
-  const [sounding, setSounding] = useState(false);
+  // On by default. Turns false when the browser refuses sound before the visitor's first tap
+  const [sounding, setSounding] = useState(() => !window.matchMedia?.('(prefers-reduced-motion: reduce)').matches);
   const audioRef = useRef(null);
   const wantRef = useRef(true);
   const tokenRef = useRef(0);
@@ -74,9 +72,6 @@ export default function LoginStage({ characters }) {
   useEffect(() => {
     const audio = new Audio();
     audioRef.current = audio;
-    try {
-      wantRef.current = localStorage.getItem(SOUND_KEY) !== 'off';
-    } catch {}
     // One file at a time and only when it is needed; the device keeps them afterwards
     speakRef.current = (index, offset = 0) => {
       const token = ++tokenRef.current;
@@ -114,11 +109,23 @@ export default function LoginStage({ characters }) {
     }
   };
 
+  // Refused so far: the first tap or key press anywhere on the page starts the sound
+  useEffect(() => {
+    if (sounding) return undefined;
+    const start = (e) => {
+      // These have a job of their own: the Google window, another page, the stage's own buttons
+      if (wantRef.current && !e.target.closest?.('button, a, .login-stage-canvas')) goTo(current);
+    };
+    document.addEventListener('click', start);
+    document.addEventListener('keydown', start);
+    return () => {
+      document.removeEventListener('click', start);
+      document.removeEventListener('keydown', start);
+    };
+  }, [sounding, current]);
+
   const toggleSound = () => {
     wantRef.current = !sounding;
-    try {
-      localStorage.setItem(SOUND_KEY, wantRef.current ? 'on' : 'off');
-    } catch {}
     if (wantRef.current) {
       goTo(current);
     } else {
