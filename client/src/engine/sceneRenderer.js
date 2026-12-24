@@ -27,11 +27,11 @@ export const DEFAULT_SCENE_SETTINGS = {
 
 function resolveVehicle(id, type) {
   if (type && type !== 'auto') return type;
-  return { 'railway-station': 'train', town: 'road-mix', 'rickshaw-street': 'cng' }[id] || 'none';
+  return { 'railway-station': 'train', town: 'road-mix', 'rickshaw-street': 'cng', highway: 'road-mix' }[id] || 'none';
 }
 
 // Wheels of the traffic, on the far lane so that people have room in front
-const ROAD_Y = { town: 436, village: 432, bazar: 408, 'rickshaw-street': 440, forest: 414, airport: 390, 'paddy-field': 434 };
+const ROAD_Y = { town: 436, village: 432, bazar: 408, 'rickshaw-street': 440, forest: 414, airport: 390, 'paddy-field': 434, highway: 438 };
 const BEHIND_FURNITURE = new Set(['bazar']);
 
 /** How far down the stage the traffic runs, to draw people behind or in front of it. Null: part of the scene. */
@@ -106,8 +106,8 @@ export function renderSceneBackground(ctx, scene, timeOfDay = 'day', t = 0, scen
   if (traffic && !cfg.traffic) renderTraffic(ctx, scene, tod, t, cfg, cfg.clock);
 }
 
-const FRONT = { 'sea-beach': 'shells', 'wedding-stage': 'lamps', 'haunted-bari': 'dark' };
-const PAVED = ['town', 'railway-station', 'rooftop', 'launch-ghat', 'rickshaw-street', 'haor-bridge', 'bazar', 'eid-mela'];
+const FRONT = { 'sea-beach': 'shells', 'wedding-stage': 'lamps', 'haunted-bari': 'dark', koborsthan: 'dark' };
+const PAVED = ['town', 'railway-station', 'rooftop', 'launch-ghat', 'rickshaw-street', 'haor-bridge', 'bazar', 'eid-mela', 'uthan', 'highway', 'bus-stand', 'bosti'];
 
 function drawForeground(ctx, id, tod, t) {
   const kind = FRONT[id];

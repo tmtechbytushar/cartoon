@@ -18,11 +18,11 @@ const TAU = Math.PI * 2;
 
 /* ------------------------------ Shared ground ----------------------------- */
 
-function grass(g, y, bottom = H, tone = ['#9fd36a', '#6bb653', '#3c8a45']) {
+export function grass(g, y, bottom = H, tone = ['#9fd36a', '#6bb653', '#3c8a45']) {
   rect(g, lg(g, 0, y, 0, bottom, ...tone), 0, y, W, bottom - y);
   paintGround(g, y, 'grass', 'day', bottom);
 }
-function dirtRoad(g, top, bottom, bend = 12, col = ['#e2bd8b', '#c99a66']) {
+export function dirtRoad(g, top, bottom, bend = 12, col = ['#e2bd8b', '#c99a66']) {
   const d = `M0 ${top + bend} Q${W / 2} ${top - bend} ${W} ${top + bend * 1.2} L${W} ${bottom} Q${W / 2} ${bottom - bend * 1.6} 0 ${bottom} Z`;
   path(g, 'rgba(70,90,30,0.35)', `M0 ${top + bend - 5} Q${W / 2} ${top - bend - 5} ${W} ${top + bend * 1.2 - 5} L${W} ${bottom + 5} Q${W / 2} ${bottom - bend * 1.6 + 5} 0 ${bottom + 5} Z`);
   path(g, lg(g, 0, top, 0, bottom, ...col), d);
@@ -45,7 +45,7 @@ function dirtRoad(g, top, bottom, bend = 12, col = ['#e2bd8b', '#c99a66']) {
     tuft(g, x + 12, bottom - bend * 0.8 * (1 - u * u) + 9, 0.72, 'green', x + 3);
   }
 }
-function water(g, y, bottom, cols = ['#a7dbe2', '#4fa6c0', '#2a7a9d']) {
+export function water(g, y, bottom, cols = ['#a7dbe2', '#4fa6c0', '#2a7a9d']) {
   rect(g, lg(g, 0, y, 0, bottom, ...cols), 0, y, W, bottom - y);
   const r = rng(Math.round(y));
   for (let i = 0; i < 46; i++) {
@@ -53,14 +53,14 @@ function water(g, y, bottom, cols = ['#a7dbe2', '#4fa6c0', '#2a7a9d']) {
     oval(g, i % 2 ? 'rgba(255,255,255,0.12)' : 'rgba(12,64,100,0.1)', r() * W, y + v * v * (bottom - y), 24 + v * 90, 1 + v * 3.4);
   }
 }
-function sunGlitter(ctx, k, y, h) {
+export function sunGlitter(ctx, k, y, h) {
   if (k.tod === 'night') {
     for (let i = 0; i < 16; i++) oval(ctx, `rgba(226,236,255,${0.12 + 0.2 * Math.abs(Math.sin(k.t * 2 + i))})`, k.sun[0] + Math.sin(i * 9) * (6 + i * 2.4), y + 3 + (i / 16) * h, 7 + i, 1);
     return;
   }
   for (let i = 0; i < 22; i++) oval(ctx, `rgba(255,${k.tod === 'sunset' ? '206,140' : '252,224'},${0.16 + 0.36 * Math.abs(Math.sin(k.t * 1.7 + i * 1.9))})`, k.sun[0] + Math.sin(i * 9.1) * (8 + i * 2.6), y + 3 + (i / 22) * h, 6 + i * 0.9, 1.1);
 }
-function fence(g, x0, x1, y, h = 34) {
+export function fence(g, x0, x1, y, h = 34) {
   for (let x = x0, i = 0; x < x1; x += 9, i++) {
     const a = h * (0.9 + 0.12 * Math.sin(i * 2.7));
     rect(g, lg(g, x, 0, x + 7, 0, '#9a7434', '#d6b064', '#b18a42'), x, y - a, 7, a, 1.5);
@@ -68,7 +68,7 @@ function fence(g, x0, x1, y, h = 34) {
   rect(g, '#80602a', x0 - 3, y - h * 0.72, x1 - x0 + 4, 3.6, 1);
   rect(g, '#80602a', x0 - 3, y - h * 0.3, x1 - x0 + 4, 3.6, 1);
 }
-function signpost(g, x, y, str) {
+export function signpost(g, x, y, str) {
   if (!str) return;
   g.font = '700 15px "Hind Siliguri", Inter, sans-serif';
   const w = Math.max(120, Math.min(250, g.measureText(str).width + 40));
@@ -76,7 +76,7 @@ function signpost(g, x, y, str) {
   rect(g, lg(g, x - 5, 0, x + 5, 0, '#6a4526', '#a87546'), x - 5, y - 112, 10, 114, 2);
   board(g, str, x, y - 98, w, 36, '#f4e2b8', '#4a2a14', '#8a5c34', 15);
 }
-function flowers(g, y0, y1, n, seed) {
+export function flowers(g, y0, y1, n, seed) {
   const r = rng(seed);
   for (let i = 0; i < n; i++) {
     const x = r() * W;
@@ -86,7 +86,7 @@ function flowers(g, y0, y1, n, seed) {
     oval(g, '#e89a2b', x, y, 1.1);
   }
 }
-function crate(g, x, y, w, items) {
+export function crate(g, x, y, w, items) {
   rect(g, lg(g, 0, y - 20, 0, y, '#c08a50', '#8a5a2e'), x, y - 20, w, 20, 2);
   rect(g, 'rgba(50,24,10,0.35)', x, y - 11, w, 1.6);
   const r = rng(Math.round(x + w));
@@ -98,7 +98,7 @@ function crate(g, x, y, w, items) {
       oval(g, 'rgba(255,255,255,0.32)', px + 1.6, y - 24 - row * 6, 1.6, 1.2);
     }
 }
-function tent(g, x, y, w, h, a, b, label, goods) {
+export function tent(g, x, y, w, h, a, b, label, goods) {
   shadow(g, x + w / 2, y + 2, w * 0.6, 7);
   [x + 3, x + w - 7].forEach((px) => rect(g, '#8a6238', px, y - h, 5, h));
   rect(g, lg(g, 0, y - h, 0, y, '#5b3341', '#7e4a45'), x + 8, y - h + 4, w - 16, h - 6);
@@ -115,7 +115,7 @@ function tent(g, x, y, w, h, a, b, label, goods) {
   rect(g, '#e8b173', x - 2, y - 46, w + 4, 6, 2);
   if (label) board(g, label, x + w / 2, y - 21, w - 18, 26, '#fff3d6', '#8d2436', '#b84c3c', 13);
 }
-function heron(ctx, x, y, s) {
+export function heron(ctx, x, y, s) {
   ctx.save();
   ctx.translate(x, y);
   ctx.scale(s, s);
@@ -125,7 +125,7 @@ function heron(ctx, x, y, s) {
   oval(ctx, '#222', 10, -45, 0.8);
   ctx.restore();
 }
-function gulls(ctx, k, n, y, sp = 24, col = null) {
+export function gulls(ctx, k, n, y, sp = 24, col = null) {
   if (k.tod === 'night') return;
   ctx.strokeStyle = col || (k.tod === 'sunset' ? '#5a3444' : '#4c6076');
   ctx.lineWidth = 1.9;
@@ -140,7 +140,7 @@ function gulls(ctx, k, n, y, sp = 24, col = null) {
   }
   ctx.stroke();
 }
-function butterflies(ctx, k, y = 380) {
+export function butterflies(ctx, k, y = 380) {
   if (k.tod === 'night' || !k.wild) return;
   [['#f59e42', 220], ['#f2c94c', 640], ['#7fb3f0', 820]].forEach(([c, bx], i) => {
     const x = bx + Math.sin(k.t * 0.7 + i * 2) * 60;
@@ -151,7 +151,7 @@ function butterflies(ctx, k, y = 380) {
     line(ctx, '#3a2630', 1.4, [[x, by - 4], [x, by + 4]]);
   });
 }
-function fireflies(ctx, k, n = 16) {
+export function fireflies(ctx, k, n = 16) {
   if (k.tod !== 'night' || !k.wild) return;
   for (let i = 0; i < n; i++) {
     const a = Math.max(0, Math.sin(k.t * 1.8 + i * 2.1));
@@ -159,7 +159,7 @@ function fireflies(ctx, k, n = 16) {
   }
 }
 /** Distant town outline. */
-function skyline(g, y, seed, col, hMin, hMax, windows) {
+export function skyline(g, y, seed, col, hMin, hMax, windows) {
   const r = rng(seed);
   for (let x = -12; x < W; ) {
     const w = 34 + r() * 52;
@@ -174,11 +174,11 @@ function skyline(g, y, seed, col, hMin, hMax, windows) {
     x += w + r() * 5;
   }
 }
-function skylineLamps(g, y, seed, hMin, hMax) {
+export function skylineLamps(g, y, seed, hMin, hMax) {
   const r = rng(seed + 9);
   for (let i = 0; i < 110; i++) rect(g, `rgba(255,216,130,${0.35 + r() * 0.5})`, r() * W, y - 8 - r() * hMin * 1.05, 3.4, 4.6);
 }
-function wires(g, y) {
+export function wires(g, y) {
   g.strokeStyle = 'rgba(38,28,44,0.6)';
   g.lineWidth = 1.3;
   g.beginPath();
@@ -189,7 +189,7 @@ function wires(g, y) {
   }
   g.stroke();
 }
-function pole(g, x, y, h) {
+export function pole(g, x, y, h) {
   rect(g, lg(g, x - 5, 0, x + 5, 0, '#8a8791', '#c8c3c4', '#9b969c'), x - 5, y - h, 10, h);
   rect(g, '#6d5a48', x - 30, y - h + 14, 60, 5);
   rect(g, '#6d5a48', x - 24, y - h + 30, 48, 5);
@@ -238,7 +238,7 @@ function launch(g, name) {
 /* --------------------------------- Scenes --------------------------------- */
 
 /** Pavement along the bottom of a street scene. */
-function nearPavement(g) {
+export function nearPavement(g) {
   rect(g, 'rgba(20,18,34,0.28)', 0, 452, W, 5);
   for (let x = 0; x < W; x += 48) rect(g, x % 96 ? '#efe9e0' : '#3b3f4c', x, 456, 48, 7);
   rect(g, '#d8cfc6', 0, 462, W, H - 462);

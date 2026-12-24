@@ -481,14 +481,14 @@ async function fetchOpenRouterModelsDirectBrowser(cleanKey) {
 export async function fetchCatalog() {
   const ownerId = getActiveLocalOwnerId();
   const localCustomChars = await listLocalCustomCharacters(ownerId).catch(() => []);
-  const CATALOG_URL = `${API_BASE}/catalog?v=8`;
+  const CATALOG_URL = `${API_BASE}/catalog?v=9`;
 
   // 1. Instant Zero-Latency Load from Browser/Phone IndexedDB Cache if up-to-date!
   const cached = await getCachedCatalogLocal();
   const isFreshSchema =
     cached &&
     Array.isArray(cached.scenes) &&
-    cached.scenes.length >= 29 &&
+    cached.scenes.some((s) => s.id === 'library') &&
     Array.isArray(cached.templates) &&
     cached.templates.some((t) => t.storyVersion === 3) &&
     (cached.props || []).some((p) => p.group);

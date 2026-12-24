@@ -18,16 +18,16 @@ const FLOOR = {
   cool: ['#e3eaec', '#b3c2c8'],
   dark: ['#3a3f5c', '#1e2136'],
 };
-function room(g, k, y, wall, panel, floor, kind, panelH = 96) {
+export function room(g, k, y, wall, panel, floor, kind, panelH = 96) {
   rect(g, lg(g, 0, 0, 0, y, ...wall), 0, 0, W, y);
   paintWall(g, y, 'day', panel, panelH);
   rect(g, lg(g, 0, y, 0, H, ...FLOOR[floor]), 0, y, W, H - y);
   paintGround(g, y, kind, 'day');
 }
 /** The view through a window has its own evening colours, so undo the room tint by lighting it afterwards. */
-const windowAt = (g, k, x, y, w, h, o = {}) => paintWindow(g, x, y, w, h, k.tod, { floorY: 0, ...o });
+export const windowAt = (g, k, x, y, w, h, o = {}) => paintWindow(g, x, y, w, h, k.tod, { floorY: 0, ...o });
 
-function sunPatch(g, k, x, y, w) {
+export function sunPatch(g, k, x, y, w) {
   if (k.night) return;
   g.fillStyle = lg(g, 0, y, 0, y + 100, 'rgba(255,246,206,0.36)', 'rgba(255,246,206,0.02)');
   [0, 1].forEach((i) => {
@@ -40,7 +40,7 @@ function sunPatch(g, k, x, y, w) {
     g.fill();
   });
 }
-function wallpaper(g, y, col, step = 48) {
+export function wallpaper(g, y, col, step = 48) {
   g.fillStyle = col;
   for (let j = 0, py = 38; py < y; py += step * 0.62, j++)
     for (let x = (j % 2) * (step / 2) + 12; x < W; x += step) {
@@ -51,13 +51,13 @@ function wallpaper(g, y, col, step = 48) {
       }
     }
 }
-function lightSwitch(g, x, y) {
+export function lightSwitch(g, x, y) {
   rect(g, 'rgba(40,20,40,0.2)', x + 1, y + 2, 15, 21, 2);
   rect(g, '#fbf8f1', x, y, 15, 21, 2);
   rect(g, '#dcd6ca', x + 4, y + 5, 3, 10, 1);
   rect(g, '#dcd6ca', x + 9, y + 5, 3, 10, 1);
 }
-function ac(g, x, y) {
+export function ac(g, x, y) {
   rect(g, 'rgba(40,20,50,0.18)', x + 2, y + 6, 116, 36, 6);
   rect(g, lg(g, 0, y, 0, y + 36, '#ffffff', '#dfe4e8'), x, y, 116, 36, 6);
   rect(g, '#b9c2c9', x + 6, y + 26, 104, 5, 2);
@@ -77,7 +77,7 @@ export function ceilingFan(ctx, x, y, t, col = ['#6b4a34', '#9a7050']) {
   oval(ctx, '#8b93a2', x, y - 4, 12, 5);
   oval(ctx, '#f6efdf', x, y + 6, 8, 4);
 }
-function monitor(g, x, y, w, h, draw) {
+export function monitor(g, x, y, w, h, draw) {
   rect(g, '#20242f', x, y - h - 14, w, h, 4);
   g.save();
   g.beginPath();
@@ -89,7 +89,7 @@ function monitor(g, x, y, w, h, draw) {
   rect(g, '#333846', x + w / 2 - 5, y - 15, 10, 12);
   rect(g, '#333846', x + w / 2 - 18, y - 4, 36, 4, 2);
 }
-function vase(g, x, y, s, col, petals) {
+export function vase(g, x, y, s, col, petals) {
   leaves(g, [[x, y - 34 * s, 12 * s]], 'green', Math.round(x), 60);
   [[-10, -42], [0, -50], [10, -43], [-4, -36], [7, -34]].forEach(([dx, dy], i) => {
     const c = petals[i % petals.length];
@@ -100,7 +100,7 @@ function vase(g, x, y, s, col, petals) {
   path(g, col, `M${x - 6 * s} ${y - 26 * s} L${x + 6 * s} ${y - 26 * s} Q${x + 13 * s} ${y - 12 * s} ${x + 6 * s} ${y} L${x - 6 * s} ${y} Q${x - 13 * s} ${y - 12 * s} ${x - 6 * s} ${y - 26 * s} Z`);
   oval(g, 'rgba(255,255,255,0.4)', x + 4 * s, y - 14 * s, 1.8 * s, 6 * s);
 }
-function drape(g, x, y, w, h, c, side = 0) {
+export function drape(g, x, y, w, h, c, side = 0) {
   const d = side ? `M${x} ${y} L${x + w} ${y} Q${x + (side > 0 ? w * 0.95 : w)} ${y + h * 0.5} ${x + (side > 0 ? w * 0.45 : w)} ${y + h * 0.66} L${x + (side > 0 ? w * 0.62 : w)} ${y + h} L${x + (side > 0 ? 0 : w * 0.38)} ${y + h} L${x + (side > 0 ? 0 : w * 0.55)} ${y + h * 0.66} Q${x + (side > 0 ? 0 : w * 0.05)} ${y + h * 0.5} ${x} ${y} Z` : `M${x} ${y} L${x + w} ${y} L${x + w} ${y + h} L${x} ${y + h} Z`;
   path(g, c, d);
   g.save();
