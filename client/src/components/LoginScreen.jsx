@@ -1,6 +1,7 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { Sparkles, Users, Volume2, Download, ShieldCheck, KeyRound, AlertCircle } from 'lucide-react';
-import { fetchAuthConfig, loginWithGoogle, setupGoogleClientId } from '../api';
+import { KeyRound, AlertCircle } from 'lucide-react';
+import { fetchAuthConfig, fetchCatalog, loginWithGoogle, setupGoogleClientId } from '../api';
+import LoginStage from './LoginStage';
 
 const GIS_SCRIPT_SRC = 'https://accounts.google.com/gsi/client';
 
@@ -26,12 +27,16 @@ function loadGoogleIdentityScript() {
   });
 }
 
+const bn = (n) => Number(n).toLocaleString('bn-BD');
+
 export default function LoginScreen({ onLoginSuccess }) {
   const [authConfig, setAuthConfig] = useState(null);
   const [loadingConfig, setLoadingConfig] = useState(true);
   const [signingIn, setSigningIn] = useState(false);
   const [gsiReady, setGsiReady] = useState(false);
   const [errorMsg, setErrorMsg] = useState('');
+  const [showOtherButton, setShowOtherButton] = useState(false);
+  const [catalog, setCatalog] = useState(null);
 
   // Local first-time Client ID setup helper (only active on localhost when unconfigured)
   const [clientIdInput, setClientIdInput] = useState('');
@@ -53,6 +58,17 @@ export default function LoginScreen({ onLoginSuccess }) {
       }
     }
     loadConfig();
+    return () => {
+      active = false;
+    };
+  }, []);
+
+  // Characters for the moving picture; signing in works without it
+  useEffect(() => {
+    let active = true;
+    fetchCatalog()
+      .then((c) => active && setCatalog(c))
+      .catch(() => {});
     return () => {
       active = false;
     };
@@ -88,13 +104,13 @@ export default function LoginScreen({ onLoginSuccess }) {
 
         if (googleBtnContainerRef.current) {
           googleBtnContainerRef.current.innerHTML = '';
-          const btnWidth = Math.min(340, Math.max(250, googleBtnContainerRef.current.clientWidth || 320));
+          const btnWidth = Math.min(360, Math.max(250, window.innerWidth - 48));
           googleObj.accounts.id.renderButton(googleBtnContainerRef.current, {
             type: 'standard',
-            theme: 'filled_black',
+            theme: 'outline',
             size: 'large',
             text: 'continue_with',
-            shape: 'pill',
+            shape: 'rectangular',
             width: btnWidth,
           });
         }
@@ -104,6 +120,14 @@ export default function LoginScreen({ onLoginSuccess }) {
           tokenClientRef.current = googleObj.accounts.oauth2.initTokenClient({
             client_id: clientId,
             scope: 'openid email profile',
+            // The window was closed or blocked before Google could answer
+            error_callback: (err) => {
+              setSigningIn(false);
+              if (err?.type === 'popup_failed_to_open') {
+                setErrorMsg('Google-এর উইন্ডো খোলা যায়নি। ব্রাউজারে পপআপ চালু করুন, অথবা ওপরের দ্বিতীয় বোতামটি ব্যবহার করুন।');
+                setShowOtherButton(true);
+              }
+            },
             callback: async (tokenResp) => {
               if (tokenResp?.error) {
                 setSigningIn(false);
@@ -188,42 +212,34 @@ export default function LoginScreen({ onLoginSuccess }) {
   const currentOrigin = typeof window !== 'undefined' ? window.location.origin : 'https://cartoon.mehmedit.com';
 
   return (
-    <div className="auth-gate-screen">
-      <div className="auth-glow auth-glow-1" />
-      <div className="auth-glow auth-glow-2" />
+    <main className="login-screen">
+      <LoginStage characters={catalog?.characters} />
 
-      <div className="auth-card">
-        <div className="auth-brand-badge">
-          <div className="brand-logo auth-logo-lg">2D</div>
-          <span className="auth-domain-pill">cartoon.mehmedit.com</span>
-        </div>
+      <section className="login-panel">
+        <header className="login-brand">
+          <div className="brand-logo">2D</div>
+          <strong>ToonGram Studio</strong>
+        </header>
 
-        <h1 className="auth-title">ToonGram 2D Animation Studio</h1>
-        <p className="auth-subtitle">
-          সহজেই তৈরি করুন ২ডি কার্টুন অ্যানিমেশন, নিজের কাস্টম ক্যারেক্টার ইমপোর্ট ও অটো লিপ-সিঙ্ক ভিডিও
-        </p>
+        <div className="login-body">
+          <h1>নিজের কার্টুন গল্প বানান</h1>
+          <p className="login-lead">
+            দৃশ্য বাছুন, চরিত্র বসান, সংলাপ লিখুন। কথার সাথে মুখ নিজে থেকেই মিলবে, আর ভিডিও তৈরি হবে এই ব্রাউজারেই।
+          </p>
 
-        <div className="auth-feature-chips">
-          <span><Sparkles size={13} /> ২৮টি ২ডি সিন</span>
-          <span><Users size={13} /> ২০+ ও কাস্টম ক্যারেক্টার</span>
-          <span><Volume2 size={13} /> ২২টি মুভমেন্ট ও নিখুঁত লিপ-সিঙ্ক</span>
-          <span><Download size={13} /> HD ভিডিও এক্সপোর্ট</span>
-        </div>
-
-        <div className="auth-action-zone">
           {loadingConfig ? (
             <div className="auth-loading-row">
               <div className="spinner spinner-sm" />
-              <span>Checking Google Sign-In...</span>
+              <span>লগইন প্রস্তুত হচ্ছে…</span>
             </div>
           ) : authConfig?.googleClientId ? (
             <>
-              {/* Custom Full-Width Continue with Google Button (Mobile + Desktop Popup Safe) */}
               <button
                 type="button"
                 className="google-continue-btn"
                 onClick={handlePopupContinueWithGoogle}
                 disabled={signingIn || !gsiReady}
+                aria-busy={signingIn}
               >
                 <svg className="google-g-icon" viewBox="0 0 24 24" width="20" height="20">
                   <path
@@ -243,13 +259,16 @@ export default function LoginScreen({ onLoginSuccess }) {
                     d="M12 4.75c1.77 0 3.35.61 4.6 1.8l3.42-3.42C17.95 1.19 15.24 0 12 0 7.31 0 3.26 2.7 1.29 6.62l3.99 3.14c.95-2.85 3.6-4.96 6.72-4.96z"
                   />
                 </svg>
-                <span>{signingIn ? 'Signing in with Google...' : 'Continue with Google'}</span>
+                <span>{signingIn ? 'Google-এর উত্তরের অপেক্ষায়…' : 'Google দিয়ে চালিয়ে যান'}</span>
               </button>
-
-              {/* Official Google Identity Button Fallback */}
-              <div className="gis-official-wrap" ref={googleBtnContainerRef} />
+              {!showOtherButton && (
+                <button type="button" className="login-text-btn" onClick={() => setShowOtherButton(true)}>
+                  বোতাম কাজ করছে না?
+                </button>
+              )}
+              <div className="gis-official-wrap" ref={googleBtnContainerRef} hidden={!showOtherButton} />
             </>
-          ) : (
+          ) : authConfig ? (
             <div className="auth-setup-box">
               <div className="auth-setup-head">
                 <KeyRound size={16} className="accent-icon" />
@@ -283,21 +302,30 @@ export default function LoginScreen({ onLoginSuccess }) {
                 </p>
               )}
             </div>
-          )}
+          ) : null}
 
           {errorMsg && (
-            <div className="auth-error-box">
-              <AlertCircle size={15} />
+            <div className="auth-error-box" role="alert">
+              <AlertCircle size={16} />
               <span>{errorMsg}</span>
             </div>
           )}
+
+          <p className="login-privacy">
+            আলাদা পাসওয়ার্ড লাগে না। Google থেকে আমরা শুধু আপনার নাম, ইমেইল ও প্রোফাইল ছবি নিই।
+          </p>
         </div>
 
-        <div className="auth-footer-note">
-          <ShieldCheck size={14} className="accent-icon" />
-          <span>আপনার সব প্রজেক্ট ও ইমপোর্ট করা ক্যারেক্টার আপনার Google অ্যাকাউন্টে সুরক্ষিত থাকবে</span>
-        </div>
-      </div>
-    </div>
+        <footer className="login-counts">
+          {catalog?.scenes?.length > 0 && (
+            <>
+              <span><b>{bn(catalog.scenes.length)}</b> দৃশ্য</span>
+              <span><b>{bn(catalog.characters?.length || 0)}</b> চরিত্র</span>
+              <span><b>{bn(catalog.props?.length || 0)}</b> জিনিসপত্র</span>
+            </>
+          )}
+        </footer>
+      </section>
+    </main>
   );
 }
