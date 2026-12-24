@@ -32,6 +32,12 @@ const tokens = (s) => words(s).map(bare).filter(Boolean);
 /* ----------------------------------- Places ----------------------------------- */
 
 const HOME = 'home';
+// What somebody is busy with tells where a story begins when no place is named
+const BUSY = [
+  ['kitchen', /রান্না কর|রান্না চড়|রাঁধছ/], ['bedroom', /ঘুমাচ্ছ|ঘুমিয়ে ছিল|পড়তে বস|পড়ার টেবিল/], ['living-room', /টিভি দেখ|সোফা/], ['playground', /(ক্রিকেট|ফুটবল|খেলা) (খেল|কর)|খেলছিল|খেলছে/],
+  ['river', /মাছ ধর/], ['paddy-field', /ধান কাট|চাষ কর|হাল চাষ/], ['classroom', /ক্লাস নি|পরীক্ষা (দিচ্ছ|নিচ্ছ)/],
+].map(([id, re]) => [id, new RegExp(re.source.normalize('NFC'))]);
+const STRANGER = 'অচেনা কণ্ঠ';
 // Longer names first, so "চায়ের দোকান" is not taken for a grocery
 const PLACES = Object.entries({
   'bhuter-ghor': 'ভূতুড়ে ঘর', 'haunted-bari': 'ভূতের বাড়ি|ভূতুড়ে বাড়ি|পোড়োবাড়ি|পোড়ো বাড়ি|বটগাছ|বটতলা', 'jomidar-bari': 'জমিদার বাড়ি|জমিদারবাড়ি',
@@ -51,13 +57,16 @@ const PLACES = Object.entries({
 }).flatMap(([id, names]) => names.split('|').map((n) => ({ id, parts: tokens(n), size: n.length }))).sort((a, b) => b.parts.length - a.parts.length || b.size - a.size);
 
 const GOES = /(^|\s)(গেল|গেলেন|গেলো|যায়|যান|গিয়ে|গিয়েছিল|এল|এলো|এলেন|আসল|আসলেন|এসে|আসে|ফিরল|ফিরে|ফিরলেন|পৌঁছা\S*|পৌঁছে|পৌঁছল|ঢুকল|ঢুকে|ঢুকলেন|হাজির|রওনা)(?=\s|$)/;
+// "থমকে গেল" is no walk: these words only borrow the verb
+const STAYS = /(^|\s)(থমকে|হয়ে|ভুলে|রেগে|চমকে|ভেঙে|মরে|পড়ে|কেটে|নিভে|খুলে|হারিয়ে|ঘাবড়ে|দমে|বেঁচে|মিলিয়ে|থেমে|জমে|ঘুমিয়ে|শুকিয়ে|ভিজে|আটকে|বেড়ে|কমে|ফেটে|পেয়ে|দেখে|শুনে|বদলে|হেরে|জিতে|ডুবে|উড়ে|পুড়ে|মারা|দেখা|পাওয়া|বোঝা|শোনা|জানা|কেঁপে|ফ্যাকাশে|হয়েই)\s+(গেল|গেলেন|গেলো|যায়|গিয়েছিল)(?=\s|$)/g;
+const moving = (flat) => flat.replace(STAYS, '$1$2');
 const NOT_YET = /(^|\s)(যাবে|যাবো|যাব|যাবেন|যেতে চা\S*|যাওয়ার কথা|যেত|যাচ্ছিল|যাচ্ছিলেন|যাচ্ছে)(?=\s|$)/;
 
 /** The place a sentence is set in, or null. `loose` also takes a place that is only named. */
 function placeIn(tok, loose) {
   const flat = tok.join(' ');
   if (!loose && (NOT_YET.test(flat) || tok.includes('সেখানে'))) return null;
-  const goes = GOES.test(flat);
+  const goes = GOES.test(moving(flat));
   let found = null;
   for (let i = 0; i < tok.length; i++) {
     const place = PLACES.find((p) => p.parts.every((w, k) => (k < p.parts.length - 1 ? tok[i + k] === w : tok[i + k] && ending(tok[i + k], w) !== null)));
@@ -120,10 +129,10 @@ const PLAIN_SPEECH = new RegExp(nfc(`^(.{0,90}?(?:বলল|বললো|বল�
 
 const DEEDS = [
   ['cry', 'sad', /কাঁদ|কেঁদে|কান্না|অশ্রু/], ['laugh', 'happy', /(^|\s)(হাসল|হাসলেন|হাসলো|হেসে|হাসতে|হাসছে|মুচকি|হাসি)/], ['angry', 'angry', /রেগে|রাগে|রাগ কর|রাগ হ|ক্ষেপে|ধমক|চটে|রাগী গলায়/],
-  ['scared', 'surprised', /(^|\s)(ভয়ে|ভয় পে|ভয় পা|আতঙ্ক|কাঁপতে|কেঁপে)/], ['shocked', 'surprised', /অবাক|চমকে|হতবাক|বিস্ম|তাজ্জব/], ['sad', 'sad', /মন খারাপ|দুঃখ|কষ্ট পে|হতাশ|মন ভেঙে/], ['happy', 'happy', /খুশি|আনন্দ|উল্লাস/],
-  ['dance', 'happy', /(^|\s)(নাচ|নেচে)/], ['clap', 'happy', /তালি/], ['jump', null, /লাফ/], ['drink-tea', null, /(^|\s)চা (খা|পান|খে)/], ['phone', null, /ফোন (কর|দি|ধর)|ফোনে/], ['salute', null, /সালাম/],
+  ['scared', 'surprised', /(^|\s)(ভয়ে|ভয় পে|ভয় পা|আতঙ্ক|কাঁপতে|কাঁপছে|কেঁপে|শিউরে)/], ['shocked', 'surprised', /অবাক|চমকে|চমকা|হতবাক|বিস্ম|তাজ্জব|থমকে|স্তব্ধ|আঁতকে|চোখ বড়|ফেলে দিল/], ['sad', 'sad', /মন খারাপ|দুঃখ|কষ্ট পে|হতাশ|মন ভেঙে/], ['happy', 'happy', /খুশি|আনন্দ|উল্লাস/],
+  ['dance', 'happy', /(^|\s)(নাচ|নেচে)/], ['clap', 'happy', /তালি/], ['jump', null, /লাফ/], ['drink-tea', null, /(^|\s)চা (খা|পান|খে)/], ['phone', null, /(ফোন|কল|মোবাইল)(টা|টি)? (কর|ধর|রিসিভ|দেখ|টিপ|কানে)|ফোনে কথা/], ['salute', null, /সালাম/],
   ['sleep', null, /(^|\s)(ঘুমি|ঘুমা|ঘুমল|শুয়ে পড়)/], ['think', null, /(^|\s)(ভাবল|ভাবতে|ভাবছে|ভাবলেন|চিন্তা|চিন্তায়|মনে মনে)/], ['pickup', null, /(^|\s)(কুড়িয়ে|তুলে নি|তুলল|তুলে নিল|কুড়াল)/],
-  ['give', null, /(হাতে|ফেরত|উপহার|টাকা|খাবার|ব্যাগ)\S*( \S+){0,3} (দিল|দিলেন|দিলো|দিয়ে দিল|তুলে দিল)/], ['sit', null, /(^|\s)(বসল|বসলো|বসলেন|বসে পড়|বসে থাক|বসে আছে|বসে ছিল|বসে রই)/], ['wave', null, /হাত নাড়|হাত নেড়ে|বিদায়|ডাকল|ডেকে|ডাক দিল/], ['teach', null, /বুঝিয়ে|শেখা|উপদেশ/],
+  ['give', null, /(হাতে|ফেরত|উপহার|টাকা|খাবার|ব্যাগ)\S*( \S+){0,3} (দিল|দিলেন|দিলো|দিয়ে দিল|তুলে দিল)/], ['sit', null, /(^|\s)(বসল|বসলো|বসলেন|বসে পড়|বসে (?=(\S+ ){0,3}\S*(ছিল|ছিলেন|ছে|ছেন)(\s|$))|বসে থাক|বসে আছে|বসে ছিল|বসে রই)/], ['wave', null, /হাত নাড়|হাত নেড়ে|বিদায়|ডাকল|ডেকে|ডাক দিল/], ['teach', null, /বুঝিয়ে|শেখা|উপদেশ/],
 ].map(([id, mood, re]) => [id, mood, new RegExp(nfc(re.source), 'g')]);
 const LEAVES = new RegExp(nfc(/(চলে (গেল|গেলেন|যায়|গেলো)|বেরিয়ে (গেল|পড়ল|পড়লেন)|বের হ(ল|লো|য়ে)|রওনা|পালি|বিদায় নি)/.source));
 const COMES = new RegExp(nfc(/(^|\s)(এল|এলো|এলেন|আসল|আসলেন|এসে|আসে|ঢুকল|ঢুকে|হাজির|পৌঁছ\S*|ফিরল|ফিরলেন|ফিরে এ\S*)(?=\s|$)/.source));
@@ -131,6 +140,15 @@ const WALKS = new RegExp(nfc(/(^|\s)(গেল|গেলেন|গেলো|এ�
 const RUNS = new RegExp(nfc(/দৌড়|(^|\s)ছুট(ে|ল|তে)|তাড়াতাড়ি/.source));
 const SNEAKS = new RegExp(nfc(/চুপিচুপি|চুপি চুপি|পা টিপে|নিঃশব্দে/.source));
 const RICKSHAW = new RegExp(nfc(/রিক(শা|সা)(য়|তে|য় করে)?( \S+){0,2} (উঠ|চড়|চেপে|করে|বস|চালি)/.source));
+// Somebody is there already, nobody comes in
+const THERE = new RegExp(nfc(/(^|\s)(দাঁড়িয়ে|বসে|শুয়ে|\S*ছিল|\S*ছিলেন|আছে|আছেন|থাকত|থাকতেন|থাকে)$|(^|\s)(ছিল|ছিলেন|আছে|আছেন)(\s|$)/.source));
+// Heard, not seen: "মায়ের কণ্ঠ ভেসে এল", but not "কাঁপা গলায় বলল"
+const HEARD = new RegExp(nfc(/(^|\s)(কণ্ঠ|কণ্ঠস্বর|গলা|গলার আওয়াজ|আওয়াজ|স্বর)(?=\s|$)/.source));
+const PHONE_ON = new RegExp(nfc(/(ফোন|মোবাইল|কল|রিং)\S*( \S+){0,3} (এল|এলো|আসল|বাজ\S*|বেজে|ধরল|ধরলেন|ধরে|করল|করলেন|রিসিভ|দিল|দিলেন)(?=\s|$)/.source));
+const PHONE_OFF = new RegExp(nfc(/(ফোন|মোবাইল|কল|লাইন)\S*( \S+){0,2} (রেখে|রাখল|রাখলেন|কেটে|কাটল|ফেলে|ছুড়ে|বন্ধ)(?=\s|$)/.source));
+const FROM_PHONE = new RegExp(nfc(/ওপাশ|ওপার|অপর প্রান্ত|ফোনের|ফোনে|মোবাইলে/.source));
+// Something happens that makes everybody start
+const FRIGHT = new RegExp(nfc(/টোকা|ধাক্কা|বিকট|বিস্ফোরণ|গর্জন|ঠক|ধুম|শব্দ (হল|হলো|হয়|এল|শোনা)|আওয়াজ (হল|হলো|এল|শোনা)|আলো নিভে|বিদ্যুৎ চলে|লাইট নিভে/.source));
 const LOOKS = { happy: /ধন্যবাদ|দারুণ|বাহ|সাবাস|মজা|আলহামদুলিল্লাহ|খুশি/, sad: /হায়|দুঃখিত|মাফ|ক্ষমা|কষ্ট/, angry: /খবরদার|চুপ কর|বেয়াদব|সাহস তো/, surprised: /বাঁচাও|সর্বনাশ|আরে|ওমা|কী বলছ|ভূত/ };
 const looks = Object.entries(LOOKS).map(([m, re]) => [m, new RegExp(nfc(re.source))]);
 
@@ -149,7 +167,7 @@ function deedsIn(sentence) {
 
 /* ------------------------------- Taking it apart ------------------------------- */
 
-const STOP = /(?<=[।?!॥]|\.(?=\s|$))\s*/u;
+const STOP = /(?<=[।?!॥]|(?<!\.)\.(?=\s|$))\s*/u;
 
 /** Long speech in pieces a subtitle can hold. */
 function pieces(s) {
@@ -361,8 +379,10 @@ function findPeople(parts, catalog) {
 /* ----------------------------------- The things ----------------------------------- */
 
 const ANIMALS = new Set(['পোষা প্রাণী', 'বনের পশু', 'পাখি ও পতঙ্গ', 'পানি ও সরীসৃপ']);
-const FURNITURE = new Set(['wooden-chair', 'wooden-table', 'plant-pot', 'papers', 'files', 'dustbin']);
+// Held in the hand by the figures themselves, or part of a room
+const FURNITURE = new Set(['smartphone', 'wooden-chair', 'wooden-table', 'plant-pot', 'papers', 'files', 'dustbin']);
 const thingWord = (p) => nfc(p.name.split('(')[0].trim());
+const ELDERS = new RegExp(`(^|\\s)(${nfc('মা|বাবা|আম্মা|আম্মু|আব্বা|আব্বু|দাদা|দাদি|দাদু|নানা|নানি|নানু|চাচা|চাচি|মামা|মামি|খালা|ফুফু|কাকা|স্যার|ম্যাডাম|সাহেব|হুজুর|ইমাম|ডাক্তার|রাজা|রানি|শিক্ষক|শিক্ষিকা|মাস্টার|বৃদ্ধ|বৃদ্ধা|বিচারক|মন্ত্রী')})($|\\s)`);
 const animalWords = (catalog) => (catalog.props || []).filter((p) => ANIMALS.has(p.group)).map(thingWord).filter((w) => /^\S+$/.test(w));
 const ALSO = { fox: 'শেয়াল', cash: 'টাকা', 'money-bag': 'টাকার থলে', fish: 'মাছ', bouquet: 'ফুল', medicine: 'ওষুধ', chest: 'সিন্দুক', giftbox: 'উপহার', sweets: 'মিষ্টি', signboard: 'সাইনবোর্ড', kite: 'ঘুড়ি', 'rice-sack': 'বস্তা', pitcher: 'কলস', campfire: 'আগুন', 'cricket-bat': 'ব্যাট', snake: 'সাপ', smartphone: 'মোবাইল', 'black-cat': 'কালো বিড়াল', guitar: 'একতারা' };
 
@@ -375,9 +395,14 @@ function thingsOf(catalog) {
 
 /** The screenplay of a Bangla story, or null when there is nothing to read. */
 export function readStory(story, catalog) {
-  const clean = nfc(String(story || '')).replace(/\r/g, '').replace(/[*#_`]+/g, '').replace(/[ \t]+/g, ' ');
+  const clean = nfc(String(story || '')).replace(/\r/g, '').replace(/[*#_`]+/g, '').replace(/[\p{Extended_Pictographic}\uFE0F\u200D]/gu, '').replace(/…/g, '...').replace(/[ \t]+/g, ' ');
   if ((clean.match(/[\u0980-\u09FF]/g) || []).length < 12) return null;
-  const lines = clean.split('\n').map((l) => l.trim()).filter(Boolean);
+  const lines = [];
+  clean.split('\n').map((l) => l.trim()).filter(Boolean).forEach((l) => {
+    // "মা বললেন—" and the words on the next line belong together
+    if (lines.length > 0 && /[—–:,-]$/.test(lines.at(-1)) && /^["“‘']/.test(l)) lines[lines.length - 1] += ` ${l}`;
+    else lines.push(l);
+  });
 
   let title = '';
   const first = /^(?:গল্পের নাম|গল্প|শিরোনাম|নাম)\s*[:：-]\s*(.+)$/u.exec(lines[0]);
@@ -394,7 +419,7 @@ export function readStory(story, catalog) {
   const royal = /রাজা|রানি|রানী|রাজপুত্র|রাজকন্যা/.test(clean);
   const sceneIds = new Set(catalog.scenes.map((s) => s.id));
   const indoor = new Set(catalog.scenes.filter((s) => s.category === 'Indoor').map((s) => s.id));
-  const real = (id) => (id === HOME ? (royal && !rural ? 'rajprasad' : rural ? 'gramer-ghor' : 'living-room') : id);
+  const real = (id) => (id === HOME && time === 'night' && !royal && !rural ? 'bedroom' : id === HOME ? (royal && !rural ? 'rajprasad' : rural ? 'gramer-ghor' : 'living-room') : id);
 
   /** People named in a sentence: { doers, others }. */
   const peopleIn = (sentence) => {
@@ -424,12 +449,14 @@ export function readStory(story, catalog) {
   };
 
   const roleWords = new Set(ROLES.map((r) => r.word));
+  const scary = /ভূত|ভয়|অন্ধকার|কবর|পেত্নি|আত্মা|ফিসফিস|রক্ত|লাশ/.test(clean);
   const scenes = [];
   let scene = null;
   let time = 'day';
   let weather = 'clear';
   let stage = new Set(); // who is seen at the moment
   let seen = new Set(); // who had a part in this scene
+  let away = new Set(); // who left this scene, or was only heard in it
   let lastDoer = null;
   let recent = []; // who acted last, latest first
   let speakers = []; // the last two who talked
@@ -439,7 +466,10 @@ export function readStory(story, catalog) {
     scenes.push(scene);
     stage = new Set();
     seen = new Set();
+    away = new Set();
   };
+  /** Must somebody new be seen coming in, or were they there all along? */
+  const arrives = (p, comes) => comes || away.has(p) || (scene.beats.length > 0 && /bhoot|petni|jinn|daini/.test(p.character));
   const move = (id) => {
     if (scene && scene.beats.length === 0) Object.assign(scene, { scene: id, time, weather });
     else open(id);
@@ -453,14 +483,24 @@ export function readStory(story, catalog) {
     has(p);
     scene.beats.push({ who: p.name, ...more });
     recent = [p, ...recent.filter((x) => x !== p)];
-    if (more.do === 'exit') stage.delete(p);
-    else stage.add(p);
+    if (more.do === 'exit') {
+      stage.delete(p);
+      away.add(p);
+    } else stage.add(p);
   };
   const tellIt = (s, others) => pieces(s).forEach((say, i) => scene.beats.push({ who: 'narrator', say, ...(i === 0 && others?.length ? { others } : {}) }));
 
-  // Where it begins: the first place named, a village if there is none
-  const opening = parts.slice(0, 8).map((p) => p.heading || p.tell || p.lead || '').map((s) => placeIn(tokens(s), true)).find(Boolean);
-  open(real(opening || (/শহর|অফিস|ফ্ল্যাট|ঢাকা/.test(clean) ? 'town' : 'village')));
+  // Where it begins: the first place named, or what somebody is doing, a village if there is neither
+  const city = /শহর|অফিস|ফ্ল্যাট|ঢাকা/.test(clean);
+  const opening = parts.slice(0, 4).map((p) => tokens(p.heading || p.tell || p.lead || '')).map((tok) => {
+    const flat = tok.join(' ');
+    const place = placeIn(tok, true);
+    // "স্কুলে যাচ্ছিল" is on the way, not there yet
+    if (place && NOT_YET.test(flat) && !placeIn(tok.filter((w) => !NOT_YET.test(w)), false)?.match(/village|town/)) return city ? 'town' : 'village-road';
+    return place || BUSY.find(([, re]) => re.test(flat))?.[0];
+  }).find(Boolean);
+  time = TIMES.find(([, re]) => re.test(tokens(parts.slice(0, 2).map((p) => p.heading || p.tell || p.lead || '').join(' ')).join(' ')))?.[0] || 'day';
+  open(real(opening || (city ? 'town' : /ফোন|মোবাইল|টিভি/.test(clean) ? HOME : 'village')));
 
   const surroundings = (sentence, tok, loose, doers) => {
     const nextTime = TIMES.find(([, re]) => re.test(sentence))?.[0];
@@ -470,14 +510,16 @@ export function readStory(story, catalog) {
     if (place && !sceneIds.has(place)) place = null;
     const home = new Set(['gramer-ghor', 'living-room', 'bedroom', 'kitchen']);
     // "ঘরে" said inside a house is still that house
-    if (place && place === real(HOME) && home.has(scene.scene)) place = null;
+    if (place && ['gramer-ghor', 'living-room', 'bedroom'].includes(place) && home.has(scene.scene)) place = null;
+    // "রাস্তায়" on a road is that road
+    if (place === 'town' && ['village-road', 'highway', 'rickshaw-street'].includes(scene.scene) && !/শহর|ঢাকা/.test(sentence)) place = null;
     const moved = place && place !== scene.scene;
     const later = nextTime && nextTime !== scene.time;
     if (nextTime) time = nextTime;
     if (nextWeather) weather = nextWeather;
     else if (moved || later) weather = moved && indoor.has(place) ? 'clear' : later ? 'clear' : weather;
     if (moved || (later && scene.beats.length > 0)) {
-      if (moved && GOES.test(sentence)) doers.filter((p) => stage.has(p) && scene.beats.length > 0).forEach((p) => beat(p, { do: 'exit', style: styleOf(sentence) }));
+      if (moved && GOES.test(moving(sentence))) doers.filter((p) => stage.has(p) && scene.beats.length > 0).forEach((p) => beat(p, { do: 'exit', style: styleOf(sentence) }));
       move(place || scene.scene);
       return true;
     }
@@ -493,6 +535,26 @@ export function readStory(story, catalog) {
     }
   };
   const PRONOUN = /^(সে|তিনি|সেও|তিনিও)$/;
+  /** "তিনি" is an elder or somebody of rank, "সে" is not. */
+  const meantBy = (tok) => {
+    const honoured = tok.some((w) => /^তিনি/.test(w));
+    return recent.find((p) => ELDERS.test(p.name) === honoured) || lastDoer;
+  };
+  let phone = null; // while somebody is on the phone: { holder, other }
+  const onStage = (p) => p && stage.has(p);
+  /** Told while people act. */
+  const tellActs = (s, acts, focus) => {
+    acts.forEach((a) => {
+      const p = cast.find((c) => c.name === a.who);
+      has(p);
+      if (a.move === 'exit') {
+        stage.delete(p);
+        away.add(p);
+      } else stage.add(p);
+      recent = [p, ...recent.filter((x) => x !== p)];
+    });
+    pieces(s).forEach((say, i) => scene.beats.push({ who: 'narrator', say, ...(focus ? { focus: focus.name } : {}), ...(i === 0 && acts.length > 0 ? { acts } : {}) }));
+  };
   const GROUP = /^(সবাই|সকলে|দুজন|দুজনে|দুজনেই|তারা|তাঁরা|উভয়ে)$/;
 
   for (const part of parts) {
@@ -510,31 +572,69 @@ export function readStory(story, catalog) {
       const found = peopleIn(around);
       if (!part.label) surroundings(around, found.tok, false, found.doers);
       collect(found.tok);
+      if (PHONE_ON.test(around) && !phone) phone = { holder: recent.find(onStage) || found.doers[0], other: null };
       let who = part.label ? cast.find((p) => p.name === part.label) : found.doers[0];
+      // "রান্নাঘর থেকে মায়ের কণ্ঠ ভেসে এল", "একটা কণ্ঠ বলল"
+      const unseen = !part.label && !who && HEARD.test(around);
+      if (unseen) {
+        // "আমি সাকিব" says who it is, unless he is standing right here
+        const says = tokens(part.speech);
+        const self = cast.find((p) => !stage.has(p) && says.some((w, i) => /^আমি$/.test(w) && p.words.includes(says[i + 1])));
+        who = found.others.at(-1) || self;
+        if (!who) {
+          who = cast.find((p) => p.name === STRANGER);
+          if (!who) {
+            who = { name: STRANGER, words: [], character: scary ? 'nishir-bhoot' : 'fokir-baba' };
+            cast.push(who);
+          }
+        }
+      }
       if (!who && !part.label) {
-        const animal = animalWords(catalog).find((a) => found.tok.some((w) => isDoer.has(ending(w, a) ?? '-')));
+        const animal = animalWords(catalog).find((x) => found.tok.some((w) => isDoer.has(ending(w, x) ?? '-')));
         if (animal) {
           // Animals have no speaking part, their words are told
           tellIt(`${part.lead || ''} ${part.speech} ${part.tail || ''}`.trim());
           continue;
         }
-        if (found.tok.some((w) => PRONOUN.test(w))) who = lastDoer;
+        if (found.tok.some((w) => PRONOUN.test(w))) who = meantBy(found.tok);
         // Lines without a name go back and forth between two people
         else if (speakers.length === 2 && !around) who = speakers[0];
-        else if (around) who = lastDoer;
+        // "ফিসফিস করে বললেন" is said by an elder, "বলল" is not
+        else if (around) who = (/(লেন|ছেন|রেন)(\s|$)/.test(around) && recent.find((p) => ELDERS.test(p.name))) || lastDoer;
         else who = recent.find((p) => p !== speakers.at(-1)) || lastDoer;
       }
       if (!who) {
         tellIt(`${around} ${part.speech}`.trim());
         continue;
       }
-      const listener = found.others[0] || (found.doers[1] !== who && found.doers[1]) || speakers.filter((p) => p !== who).at(-1);
+      // The one at the other end of the line is heard, not seen
+      if (phone && !phone.other && !stage.has(who) && who !== phone.holder) phone.other = who;
+      const byPhone = phone && (unseen ? FROM_PHONE.test(around) : phone.other === who && !stage.has(who));
+      if (unseen || byPhone) {
+        if (part.lead && !part.label && unseen) tellIt(part.lead.replace(/[,:—–-]\s*$/, '।'));
+        const holder = byPhone && onStage(phone.holder) ? phone.holder : null;
+        const listening = [...stage].filter((p) => p !== who && p !== holder).map((p) => ({ who: p.name, do: 'shocked' }));
+        pieces(part.speech).forEach((say, i) => scene.beats.push({
+          who: who.name, do: 'voice', say, ...(byPhone ? { via: 'phone' } : {}),
+          others: holder ? [{ who: holder.name, do: 'phone' }] : i === 0 && (scary || who.name === STRANGER) ? listening : [],
+        }));
+        if (!stage.has(who)) away.add(who);
+        speakers = [...speakers.filter((p) => p !== who), who].slice(-2);
+        continue;
+      }
+      const called = cast.find((p) => p !== who && stage.has(p) && p.words.includes(tokens(part.speech)[0]));
+      const listener = called || found.others.find(onStage) || (found.doers[1] !== who && found.doers[1]) || recent.find((p) => p !== who && stage.has(p)) || [...stage].find((p) => p !== who);
+      const toThem = listener && stage.has(listener) ? { to: listener.name } : {};
+      const comes = WALKS.test(moving(around)) || COMES.test(around);
       // More than "রহিম হেসে বলল" is worth telling
-      if (!part.label && part.lead.length > 48) tellIt(part.lead.replace(/[,:—–-]\s*$/, '।'));
+      if (!part.label && (part.lead.length > 48 || (comes && stage.has(who)))) {
+        tellActs(part.lead.replace(/[,:—–-]\s*$/, '।'), [{ who: who.name, ...(!stage.has(who) ? (arrives(who, comes) ? { move: 'enter' } : {}) : comes ? { move: 'go' } : {}), style: styleOf(around), ...toThem }], who);
+      }
       const deed = deedsIn(around).find((d) => !['give', 'pickup', 'sit', 'sleep', 'dance', 'jump', 'drink-tea', 'clap'].includes(d.id));
       const mood = deed?.mood || looks.find(([, re]) => re.test(part.speech))?.[0];
-      if (!stage.has(who)) beat(who, { do: 'enter', style: styleOf(around), ...(listener && stage.has(listener) ? { to: listener.name } : {}) });
-      pieces(part.speech).forEach((say, i) => beat(who, { do: i === 0 && deed ? deed.id : /!$/.test(say) && mood === 'happy' ? 'happy' : 'talk', say, ...(mood ? { mood } : { mood: 'neutral' }), ...(listener && stage.has(listener) ? { to: listener.name } : {}) }));
+      if (!stage.has(who) && arrives(who, comes)) beat(who, { do: 'enter', style: styleOf(around), ...toThem });
+      const calls = phone && phone.holder === who && phone.other && !stage.has(phone.other);
+      pieces(part.speech).forEach((say, i) => beat(who, { do: i === 0 && deed ? deed.id : calls ? 'phone' : /!$/.test(say) && mood === 'happy' ? 'happy' : 'talk', say, mood: mood || 'neutral', ...(calls ? {} : toThem) }));
       lastDoer = who;
       speakers = [...speakers.filter((p) => p !== who), who].slice(-2);
       continue;
@@ -542,7 +642,15 @@ export function readStory(story, catalog) {
 
     const { tok, doers, others } = peopleIn(part.tell);
     const s = tok.join(' '); // punctuation must not hide a word
-    if (doers.length === 0 && lastDoer && tok.some((w) => PRONOUN.test(w))) doers.push(lastDoer);
+    // "স্ক্রিনে লেখা— মা": a name that is only written, and tells who is calling
+    if (/(^|\s)(লেখা|লিখা)(\s|$)/.test(s) && !/(^|\s)(লেখা )(শুরু|শেষ|কর)/.test(s)) {
+      if (phone) phone.other = [...doers, ...others][0] || phone.other;
+      tellActs(part.tell, phone && onStage(phone.holder) ? [{ who: phone.holder.name, do: 'shocked' }] : [], phone?.holder);
+      continue;
+    }
+    if (doers.length === 0 && lastDoer && tok.some((w) => PRONOUN.test(w))) doers.push(meantBy(tok));
+    // "তার মুখে হাসি ফুটল" is about whoever was spoken of last
+    if (doers.length === 0 && others.length === 0 && lastDoer && /(^|\s)(তার|তাঁর) (মুখ|চোখ|গলা|হাত|পা|শরীর|বুক|মন|সারা)/.test(s)) doers.push(lastDoer);
     const everyone = tok.some((w) => GROUP.test(w));
     if (doers.length === 0 && everyone) {
       // "দুজনে" are the two with names, not the ghost they run from
@@ -550,10 +658,15 @@ export function readStory(story, catalog) {
       const named = all.filter((p) => !roleWords.has(p.name));
       doers.push(...(tok.some((w) => /^দুজন/.test(w)) && all.length > 2 && named.length === 2 ? named : all));
     }
+    const hero = recent.find(onStage);
+    const party = recent.filter(onStage).slice(0, 2);
+    const timeBefore = time;
     const moved = surroundings(s, tok, false, doers);
     collect(tok);
     const deeds = deedsIn(s);
     const style = styleOf(s);
+    if (PHONE_OFF.test(s)) phone = null;
+    else if (PHONE_ON.test(s) && !phone) phone = { holder: doers.find((p) => !ELDERS.test(p.name)) || doers[0] || hero, other: others.find((p) => !stage.has(p)) || null };
 
     if (RICKSHAW.test(s) && doers.length > 0) {
       const rider = doers.find((p) => p.character !== 'babul-mia') || doers[0];
@@ -574,30 +687,35 @@ export function readStory(story, catalog) {
       }
     }
 
-    const leaving = !moved && LEAVES.test(s);
+    const leaving = !moved && LEAVES.test(s) && !COMES.test(s);
+    const onWay = /(^|\s)(যাচ্ছিল|যাচ্ছিলেন|হাঁটছিল|হাঁটছিলেন|ফিরছিল|ফিরছিলেন|আসছিল|আসছিলেন)(\s|$)/.test(s);
+    const walks = onWay || WALKS.test(moving(s));
+    const comes = COMES.test(s);
+    const there = !onWay && THERE.test(s);
     const active = doers.slice(0, 3);
-    const meanwhile = [];
-    const after = [];
-    active.forEach((p) => {
+    const fresh = scene.beats.length === 0;
+    const acts = active.flatMap((p) => {
       const isNew = !stage.has(p);
       const deed = deeds.find((d) => d.id !== 'wave' || !leaving);
-      const to = active.find((o) => o !== p && stage.has(o)) || others.find((o) => stage.has(o));
-      if (isNew && !leaving) {
-        // Coming in is shown while there is something to see, waiting people are simply there
-        if (moved || COMES.test(s) || WALKS.test(s) || scene.beats.length > 0) after.push(() => beat(p, { do: 'enter', style, ...(to ? { to: to.name } : {}) }));
-        else after.push(() => beat(p, { do: 'idle' }));
-      } else if (!isNew && !leaving && WALKS.test(s) && !moved) after.push(() => beat(p, { do: 'go', style, ...(to ? { to: to.name } : {}) }));
-      if (deed) {
-        const still = ['sit', 'jump'].includes(deed.id);
-        if (!isNew && !still) meanwhile.push({ who: p.name, do: deed.id });
-        else after.push(() => beat(p, { do: deed.id, ...(deed.mood ? { mood: deed.mood } : {}), ...(to && deed.id === 'give' ? { to: to.name } : {}) }));
-      }
-      if (leaving && !isNew) after.push(() => beat(p, { do: 'exit', style }));
+      const to = active.find((o) => o !== p && stage.has(o)) || others.find(onStage);
+      const act = { who: p.name, style, ...(to ? { to: to.name } : {}), ...(deed ? { do: deed.id } : {}), ...(deed?.mood ? { mood: deed.mood } : {}) };
+      if (leaving) return isNew && !fresh ? [] : [{ ...act, move: 'exit' }];
+      // Whoever sits or stands there was there all along, others are seen coming in
+      if (isNew) return [there && !(moved && GOES.test(moving(s))) ? act : arrives(p, comes || walks || /(^|\s)(হঠাৎ|দেখা দিল|হাজির)(\s|$)/.test(s)) ? { ...act, move: 'enter' } : act];
+      return [walks && !(there && deed?.id === 'sit') ? { ...act, move: 'go' } : act];
     });
-    active.forEach(has);
-    tellIt(part.tell, meanwhile);
-    after.forEach((f) => f());
-    if (doers.length > 0) lastDoer = doers[0];
+    // Into the next room comes also the one the story follows
+    if (moved && time === timeBefore && !GOES.test(moving(s)) && !/(^|\s)(এদিকে|ওদিকে|অন্যদিকে)(\s|$)/.test(s)) {
+      party.filter((p) => !active.includes(p)).forEach((p) => acts.push({ who: p.name, move: 'enter', style: 'walk' }));
+    }
+    // "মাকে জড়িয়ে ধরল": she is there too
+    if (!phone && !leaving && !/মনে পড়|মনে কর|খুঁজ|স্বপ্ন|চিঠি/.test(s)) {
+      others.filter((p) => !stage.has(p) && !away.has(p) && tok.some((w) => p.words.some((x) => ending(w, x) === 'কে'))).slice(0, 2).forEach((p) => acts.push({ who: p.name }));
+    }
+    if (active.length === 0 && FRIGHT.test(s)) [...stage].slice(0, 4).forEach((p) => acts.push({ who: p.name, do: 'shocked', mood: 'surprised' }));
+    tellActs(part.tell, acts, others.find(onStage) || active[0]);
+    if (doers.length > 0 && !(there && deeds.length === 0 && lastDoer && stage.has(lastDoer))) lastDoer = doers[0];
+    else if (doers.length > 0) lastDoer = doers.at(-1);
   }
 
   const used = scenes.filter((x) => x.beats.length > 0);

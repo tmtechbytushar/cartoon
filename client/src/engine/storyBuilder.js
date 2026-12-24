@@ -68,8 +68,9 @@ Rules
 - "time": day, sunset or night. "weather": clear, rain, fog, fireflies or petals.
 - "things": 0 to 4 ids from THINGS that the scene needs (animals too). Usually 0 to 2. "sign": words on a signboard, or "".
 - "beats" happen one after another. "who" is a cast name, or "${NARRATOR}" for a voice that is only heard. At most ${MAX_ON_STAGE} people in one scene.
-- "do" is one of: enter, exit, go, ${actions.join(', ')}.
+- "do" is one of: enter, exit, go, voice, ${actions.join(', ')}.
   enter = comes in from the side, exit = leaves, go = walks to "to". "to" is a cast name. "style" for these three: walk, run or sneak.
+  voice = is heard but not seen, such as on the phone (add "via":"phone") or from behind a door.
   drive = rides a rickshaw across the stage and is gone; put passengers in "with": [names].
 - People move and react: let them enter, go to each other, and use fitting actions, not only talk.
 - "say": one or two short spoken sentences, at most 140 characters. Split long speech over several beats. Leave it out when nobody speaks.
@@ -187,6 +188,7 @@ export function buildStory(play, catalog, { newId = (() => { let n = 0; return (
   };
   const actionIds = new Set(catalog.actions.map((a) => a.id));
   const narration = [];
+  const heard = new Map(); // voices of people who are not seen: name -> { meta, lines }
   const sceneClips = [];
   const props = [];
   let clock = 0;
@@ -203,7 +205,8 @@ export function buildStory(play, catalog, { newId = (() => { let n = 0; return (
       if (person && !here.some((h) => h.person === person) && here.length < MAX_ON_STAGE) here.push({ person, arrives });
     };
     beats.forEach((b) => {
-      note(byName(b.who), b.do === 'enter' || b.do === 'drive');
+      list(b.acts).forEach((a) => note(byName(a.who), a.move === 'enter'));
+      if (b.do !== 'voice') note(byName(b.who), b.do === 'enter' || b.do === 'drive');
       (Array.isArray(b.with) ? b.with : []).forEach((w) => note(byName(w), b.do === 'drive'));
       note(byName(b.to), false);
       list(b.others).forEach((o) => note(byName(o.who), o.do === 'enter'));
@@ -257,12 +260,19 @@ export function buildStory(play, catalog, { newId = (() => { let n = 0; return (
       h.seated = false;
       stretch(seconds, new Map([[h, (long) => { put(h, clock, long, act, { toX: x }); h.x = x; }]]), focusBack || h);
     };
+    /** Where the others stand, or will stand when they are on their way. */
+    const placesOfOthers = (h) => here.filter((o) => o !== h && (!o.gone || o.goal !== undefined)).map((o) => o.goal ?? o.x);
+    /** The own place of someone, or the nearest free one. */
+    const ownPlace = (h) => {
+      const others = placesOfOthers(h);
+      return [0, 95, -95, 190, -190, 285, -285].map((d) => h.spot + d).find((x) => x > 70 && x < 890 && others.every((o) => Math.abs(o - x) > 70)) ?? h.spot;
+    };
     /** Free room next to someone. */
     const beside = (h, target) => {
-      const others = here.filter((o) => o !== h && !o.gone).map((o) => o.x);
+      const others = placesOfOthers(h);
       const sides = h.x <= target.x ? [-105, 105, -190, 190] : [105, -105, 190, -190];
       const free = sides.map((d) => target.x + d).filter((x) => x > 70 && x < 890);
-      return free.find((x) => others.every((o) => Math.abs(o - x) > 70)) ?? free[0] ?? h.spot;
+      return free.find((x) => others.every((o) => Math.abs(o - x) > 70)) ?? free[0] ?? ownPlace(h);
     };
 
     for (const beat of beats) {
@@ -275,6 +285,17 @@ export function buildStory(play, catalog, { newId = (() => { let n = 0; return (
         const voiceClip = voiceOf('কথক', say) || null;
         const long = round(speakTime(say, voiceClip) + 0.2);
         narration.push({ startTime: clock, duration: long, dialogue: say, voiceClip });
+        narrated(beat, long);
+        continue;
+      }
+      if (text(beat.do, 20).toLowerCase() === 'voice') {
+        const person = byName(beat.who);
+        if (!person || !say) continue;
+        const name = `${person.name} (${beat.via === 'phone' ? 'ফোনে' : 'আড়াল থেকে'})`;
+        const voiceClip = voiceOf(name, say) || null;
+        const long = round(speakTime(say, voiceClip));
+        if (!heard.has(name)) heard.set(name, { meta: person.meta, lines: [] });
+        heard.get(name).lines.push({ startTime: clock, duration: long, dialogue: say, voiceClip });
         stretch(long, reactions(beat, null), null);
         continue;
       }
@@ -304,7 +325,7 @@ export function buildStory(play, catalog, { newId = (() => { let n = 0; return (
         continue;
       }
       // Anyone who does something without having come in walks in first
-      if (h.gone) travel(h, target && !target.gone ? beside(h, target) : h.spot, beat.style, null);
+      if (h.gone) travel(h, target && !target.gone ? beside(h, target) : ownPlace(h), beat.style, null);
       else if (target && target !== h && !target.gone && (action === 'go' || MOVABLE_ACTIONS.has(action))) travel(h, beside(h, target), action === 'go' ? beat.style : action, null);
       else if (action === 'go' || (MOVABLE_ACTIONS.has(action) && action !== 'jump')) travel(h, h.x < 480 ? Math.min(860, h.x + 210) : Math.max(100, h.x - 210), action === 'go' ? beat.style : action, null);
       if (['enter', 'go', 'walk', 'run', 'sneak', 'ride', 'hide'].includes(action)) action = say ? 'talk' : '';
@@ -321,6 +342,59 @@ export function buildStory(play, catalog, { newId = (() => { let n = 0; return (
         }
         if (say) speak(h, 'talk', say, target, beat);
       }
+    }
+
+    /** People act while the narrator tells it: they come, go or leave, and then do something. */
+    function narrated(beat, spoken) {
+      const acts = reactions(beat, null);
+      let long = spoken;
+      const steps = [];
+      for (const a of list(beat.acts)) {
+        const h = who(a.who);
+        if (!h || steps.some((s) => s.h === h)) continue;
+        if (MOODS.has(a.mood)) h.mood = a.mood;
+        const target = who(a.to);
+        const near = target && target !== h && (!target.gone || target.goal !== undefined);
+        const leaves = a.move === 'exit';
+        if (leaves && h.gone) continue;
+        let x = h.x;
+        if (leaves) x = h.x < 480 ? LEFT_OUT : RIGHT_OUT;
+        else if (h.gone) x = near ? beside(h, target) : ownPlace(h);
+        else if (a.move === 'go') x = near ? beside(h, target) : h.x < 480 ? Math.min(860, h.x + 210) : Math.max(100, h.x - 210);
+        const style = ['run', 'sneak'].includes(a.style) ? a.style : 'walk';
+        const way = Math.abs(x - h.x);
+        const walk = way < 12 ? 0 : round(Math.min(9, Math.max(0.8, way / SPEED[style])));
+        const does = text(a.do, 20).toLowerCase();
+        const deed = !leaves && actionIds.has(does) && !['walk', 'run', 'sneak', 'hide', 'ride', 'drive', 'talk', 'idle'].includes(does) ? does.replace('sit-talk', 'sit') : '';
+        if (!leaves) h.goal = x;
+        steps.push({ h, x, walk, style, deed, leaves, target });
+        long = Math.max(long, walk + (deed ? Math.min(1.6, HOLD[deed] || 1.6) : 0.2));
+      }
+      steps.forEach(({ h, x, walk, style, deed, leaves, target }) => {
+        acts.set(h, (whole) => {
+          let at = clock;
+          const until = clock + whole;
+          if (walk > 0) {
+            h.gone = false;
+            h.seated = false;
+            put(h, at, walk, style, { toX: x });
+            h.x = x;
+            at = round(at + walk);
+          }
+          if (leaves) h.gone = true;
+          if (deed && !h.gone) {
+            // A jump is over soon, tears are not
+            const lasts = ['jump', 'pickup', 'give', 'salute'].includes(deed) ? Math.min(until - at, HOLD[deed] || 2) : until - at;
+            if (deed === 'sit') seat(h);
+            else h.seated = false;
+            put(h, at, round(lasts), deed, deed === 'jump' ? {} : towards(h, target || mostly(h)));
+            at = round(at + lasts);
+          }
+          if (until - at > 0.05) wait(h, at, round(until - at), target || null);
+          delete h.goal;
+        });
+      });
+      stretch(long, acts, who(beat.focus) || null);
     }
 
     /** What the others do meanwhile, next to the main person's own part. */
@@ -420,10 +494,12 @@ export function buildStory(play, catalog, { newId = (() => { let n = 0; return (
     const voice = catalog.characters.find((c) => c.id === 'karim-chacha') || catalog.characters[0];
     actors.push(actor('কথক', voice, filled(narration.map((n) => hidden(n.startTime, n.duration, n.dialogue, n.voiceClip)))));
   }
+  const people = actors.length - (narration.length > 0 ? 1 : 0);
+  heard.forEach(({ meta, lines }, name) => actors.push(actor(name, meta, filled(lines.map((n) => hidden(n.startTime, n.duration, n.dialogue, n.voiceClip))))));
   if (actors.length === 0) return null;
 
   return {
-    people: actors.length - (narration.length > 0 ? 1 : 0),
+    people,
     scenes: sceneClips.length,
     project: {
       title: text(play.title, 80) || 'আমার AI গল্প', description: '', isTemplate: false, showSubtitles: true,
