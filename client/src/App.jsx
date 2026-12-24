@@ -69,11 +69,13 @@ import {
   trafficDepth,
   renderSceneForegroundAndAtmosphere,
   renderProp,
+  propBox,
   DEFAULT_SCENE_SETTINGS,
   STAGE_WIDTH,
   STAGE_HEIGHT,
 } from './engine/sceneRenderer';
-import { ITEMS } from './engine/items';
+import { HAS_LETTERS, ITEMS } from './engine/items';
+import PropsPanel from './components/PropsPanel';
 import { createStageScale } from './engine/stageScale';
 import { evaluateActorAtTime, renderCharacter, MOVABLE_ACTIONS } from './engine/characterRenderer';
 import {
@@ -162,6 +164,9 @@ const VEHICLE_MOTIONS = [
   { id: 'depart', label: '🛫 ছেড়ে যাবে' },
   { id: 'stopped', label: '🟠 থেমে থাকবে' },
 ];
+
+/** Things higher up lie on tables and counters and are drawn last. */
+const standsOnGround = (p) => p.y >= 426 || Boolean(ITEMS[p.propId]?.stage);
 
 const MAX_VIDEO_DURATION = 180; // 3 Minutes
 
@@ -1080,7 +1085,7 @@ export default function App() {
       renderProp(ctx, prop, propsMap, !isPlaying && selectedPropId === prop.instanceId);
     // Everything standing on the ground is drawn from far to near: traffic, things, people
     const waiting = allProps
-      .filter((p) => !p.propId?.startsWith('wooden-') && p.y >= 426)
+      .filter((p) => !p.propId?.startsWith('wooden-') && standsOnGround(p))
       .map((p) => ({ y: p.y + 12, draw: () => drawProp(p) }));
     const lane = trafficDepth(scene, frameSceneSettings);
     if (lane !== null) {
@@ -1174,7 +1179,7 @@ export default function App() {
 
     // Things on tables and counters
     allProps
-      .filter((p) => !p.propId?.startsWith('wooden-') && p.y < 426)
+      .filter((p) => !p.propId?.startsWith('wooden-') && !standsOnGround(p))
       .forEach((prop) => {
         renderProp(ctx, prop, propsMap, !isPlaying && selectedPropId === prop.instanceId);
       });
@@ -1418,22 +1423,31 @@ export default function App() {
       }
     }
 
-    const propHit = isTouch ? 38 : 26;
-    for (let i = (project.props || []).length - 1; i >= 0; i--) {
-      const pr = project.props[i];
-      if (Math.abs(pt.x - pr.x) < propHit && Math.abs(pt.y - pr.y) < propHit) {
+    // Small things win over people, big ones (cow, bed, bicycle) only where nobody stands
+    const grabProp = (big) => {
+      const pad = isTouch ? 14 : 5;
+      const now = currentTimeRef.current;
+      for (let i = (project.props || []).length - 1; i >= 0; i--) {
+        const pr = project.props[i];
+        if (Boolean(ITEMS[pr.propId]?.stage) !== big) continue;
+        if (now < (pr.startTime ?? 0) || now >= (pr.endTime ?? Infinity)) continue;
+        const b = propBox(pr);
+        const [dx, dy] = [pt.x - pr.x, pt.y - pr.y];
+        if (dx < b.l - pad || dx > b.r + pad || dy < b.t - pad || dy > b.b + pad) continue;
         capture();
         setSelectedPropId(pr.instanceId);
         dragStateRef.current = {
           pointerId: e.pointerId,
           type: 'prop',
           propInstanceId: pr.instanceId,
-          offsetX: pt.x - pr.x,
-          offsetY: pt.y - pr.y,
+          offsetX: dx,
+          offsetY: dy,
         };
-        return;
+        return true;
       }
-    }
+      return false;
+    };
+    if (grabProp(false)) return;
 
     for (let i = (project.actors || []).length - 1; i >= 0; i--) {
       const actor = project.actors[i];
@@ -1468,6 +1482,7 @@ export default function App() {
       }
     }
 
+    if (grabProp(true)) return;
     setSelectedPropId(null);
   };
 
@@ -1622,7 +1637,7 @@ export default function App() {
           instanceId,
           propId: propMeta.id,
           x: 480,
-          y: 425,
+          y: ITEMS[propMeta.id]?.stage ? 440 : 425,
           scale: propMeta.defaultScale || 1,
         },
       ],
@@ -3279,23 +3294,31 @@ export default function App() {
                   <h4>Draggable Stage Props</h4>
                   <p>Add props and drag them anywhere on canvas</p>
                 </div>
-                <div className="props-grid">
-                  {catalog.props.map((pr) => (
-                    <button
-                      key={pr.id}
-                      className="prop-tile"
-                      onPointerDown={startAssetDrag('prop', pr.id, `${pr.emoji} ${pr.name}`)}
-                      onClick={() => {
-                        if (!justDraggedRef.current) handleAddPropToScene(pr);
-                      }}
-                    >
-                      <span className="prop-emoji">{pr.emoji}</span>
-                      <span>{pr.name}</span>
-                    </button>
-                  ))}
-                </div>
                 {selectedProp && (
-                  <div className="prop-timing">
+                  <div className="prop-timing prop-selected">
+                    <strong>{propsMap[selectedProp.propId]?.name}</strong>
+                    <label className="field-label" htmlFor="prop-size">
+                      সাইজ: {(selectedProp.scale || 1).toFixed(2)}x
+                    </label>
+                    <div className="prop-timing-row">
+                      <input
+                        id="prop-size"
+                        type="range"
+                        min={0.4}
+                        max={2.5}
+                        step={0.05}
+                        value={selectedProp.scale || 1}
+                        onChange={(e) => updateSelectedProp({ scale: Number(e.target.value) })}
+                      />
+                      <button
+                        type="button"
+                        className="btn-secondary btn-xs"
+                        disabled={HAS_LETTERS.has(selectedProp.propId)}
+                        onClick={() => updateSelectedProp({ flipX: !selectedProp.flipX })}
+                      >
+                        উল্টে দিন
+                      </button>
+                    </div>
                     <label className="field-label">কখন দেখা যাবে (সেকেন্ড)</label>
                     <div className="prop-timing-row">
                       <input
@@ -3361,6 +3384,13 @@ export default function App() {
                     <Trash2 size={14} /> Remove Selected Prop
                   </button>
                 )}
+                <PropsPanel
+                  props={catalog.props}
+                  onDragStart={startAssetDrag}
+                  onAdd={(pr) => {
+                    if (!justDraggedRef.current) handleAddPropToScene(pr);
+                  }}
+                />
               </div>
             )}
           </div>
@@ -4180,7 +4210,7 @@ export default function App() {
                       >
                         <option value="">কিছু না</option>
                         {(catalog.props || [])
-                          .filter((p) => ITEMS[p.id] && p.id !== 'papers')
+                          .filter((p) => ITEMS[p.id] && !ITEMS[p.id].stage && p.id !== 'papers')
                           .map((p) => (
                             <option key={p.id} value={p.id}>
                               {p.emoji} {p.name}
