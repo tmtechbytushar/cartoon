@@ -2,6 +2,8 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createRequire } from 'node:module';
 import { buildStory, readScreenplay, storyMessages } from './storyBuilder.js';
+import { readStory } from './storyReader.js';
+import { inBangla } from '../labels.js';
 
 const S = createRequire(import.meta.url)('../../../server/seedData.js');
 const catalog = { scenes: S.SCENES.map((s) => ({ ...s, name: s.nameBn || s.name })), characters: S.CHARACTERS, actions: S.ACTIONS, props: S.PROPS_CATALOG };
@@ -108,4 +110,64 @@ test('the model is told every place, person and thing', () => {
   const [system, user] = storyMessages(catalog, 'গল্প', 2);
   for (const x of [...S.SCENES, ...S.CHARACTERS, ...S.PROPS_CATALOG]) assert.ok(system.content.includes(x.id));
   assert.equal(user.content, 'গল্প');
+});
+
+/* ------------------------------ Without any AI service ------------------------------ */
+
+const bangla = inBangla({ ...catalog, scenes: S.SCENES, expressions: [] });
+const film = (story) => {
+  const play = readStory(story, bangla);
+  const built = buildStory(play, bangla);
+  sound(built.project);
+  for (const c of play.cast) assert.ok(catalog.characters.some((x) => x.id === c.character), c.character);
+  return { play, beats: play.scenes.flatMap((s) => s.beats), who: Object.fromEntries(play.cast.map((c) => [c.name, c.character])), ...built };
+};
+const said = (beats, words) => beats.find((b) => b.say?.includes(words))?.who;
+
+test('a told story becomes scenes, people, deeds and lines', () => {
+  const { play, beats, who } = film(`সৎ কৃষক
+এক গ্রামে রহিম নামে এক গরিব কৃষক বাস করত। হঠাৎ পথের ধারে সে একটা টাকার ব্যাগ পেল। সে ভাবল, "এত টাকা কার?"
+এমন সময় তার বন্ধু জব্বার দৌড়ে এল। জব্বার বলল, "চল, অর্ধেক করে নিই!" রহিম রেগে বলল, "না, এটা অন্যের টাকা।"
+বিকেলে রহিম বাজারে গেল। সেখানে করিম চাচা কাঁদছিলেন। "আমার সব টাকা হারিয়ে গেছে!" বললেন করিম চাচা। রাতে রহিম বাড়ি ফিরে ঘুমিয়ে পড়ল।`);
+  assert.equal(play.title, 'সৎ কৃষক');
+  assert.deepEqual(play.scenes.map((s) => [s.scene, s.time]), [['village', 'day'], ['village-road', 'day'], ['bazar', 'sunset'], ['gramer-ghor', 'night']]);
+  assert.deepEqual(Object.keys(who).sort(), ['রহিম', 'করিম চাচা', 'জব্বার'].sort());
+  assert.equal(who['করিম চাচা'], 'karim-chacha');
+  assert.equal(said(beats, 'এত টাকা'), 'রহিম');
+  assert.equal(said(beats, 'অর্ধেক'), 'জব্বার');
+  assert.equal(said(beats, 'হারিয়ে'), 'করিম চাচা');
+  assert.ok(beats.some((b) => b.who === 'রহিম' && b.do === 'angry') && beats.some((b) => b.who === 'রহিম' && b.do === 'sleep'));
+  assert.ok(play.scenes[1].things.includes('money-bag'));
+});
+
+test('a script with names and scene headings', () => {
+  const { play, beats } = film('দৃশ্য ১: ক্লাসরুম\nমিতালি: স্যার, পরীক্ষা কি আজ?\nআনোয়ার স্যার: হ্যাঁ।\nসোহান (ভয়ে): আমি তো পড়িনি!\nদৃশ্য ২: স্কুলের মাঠ, বিকেল\nসোহান: কাল থেকে পড়ব।');
+  assert.deepEqual(play.scenes.map((s) => [s.scene, s.time]), [['classroom', 'day'], ['school-yard', 'sunset']]);
+  assert.equal(play.cast.length, 3);
+  assert.equal(beats.find((b) => b.say?.includes('পড়িনি')).do, 'scared');
+});
+
+test('speakers without a name take turns, a rickshaw is ridden, animals are told', () => {
+  const a = film('শায়লা অফিস থেকে বের হয়ে রিকশায় উঠল। রাতে শায়লা বাসায় ফিরল। তার মা দরজা খুললেন। মা জিজ্ঞেস করলেন, "এত দেরি কেন?"\n"রাস্তায় অনেক জ্যাম ছিল।"\n"আচ্ছা, খেতে আয়।"');
+  assert.deepEqual(a.beats.find((b) => b.do === 'drive').with, ['শায়লা']);
+  assert.equal(said(a.beats, 'জ্যাম'), 'শায়লা');
+  assert.equal(said(a.beats, 'খেতে আয়'), 'মা');
+  assert.equal(catalog.characters.find((c) => c.id === a.who['শায়লা']).gender, 'female');
+  const b = film('এক বনে এক বাঘ থাকত। এক কাঠুরে বনে গেল। বাঘ বলল, "আমি তোমাকে খাব!" সে বলল, আমাকে ছেড়ে দাও।');
+  assert.ok(b.play.scenes[0].things.includes('tiger'));
+  assert.equal(said(b.beats, 'খাব'), 'narrator');
+  assert.equal(said(b.beats, 'ছেড়ে দাও'), 'কাঠুরে');
+});
+
+test('nothing breaks it: other languages, noise, long and crowded stories', () => {
+  for (const s of ['', '   ', 'Once upon a time there was a king.', '।।।???', null]) assert.equal(readStory(s, bangla), null);
+  film('"এই যে শুনছেন, কেউ কি আছেন এখানে');
+  film('(রহিম) :: "" ‘’ — — রহিম রহিম রহিম [[ ]] ১২৩ ।। "না" বলল');
+  film(`${'শব্দ '.repeat(300)}।`);
+  const crowd = ['রহিম', 'রাজু', 'মিনা', 'সুমন', 'শায়লা', 'তারেক', 'সুমি', 'হাসান', 'রুমা', 'জামাল'];
+  const long = Array.from({ length: 400 }, (_, i) => `${crowd[i % 10]} ${['বাজারে', 'নদীর ধারে', 'স্কুলে', 'বাড়িতে'][i % 4]} গিয়ে বলল, "এটা ${i} নম্বর কথা।"`).join(' ').slice(0, 12000);
+  const from = Date.now();
+  const { play } = film(long);
+  assert.ok(Date.now() - from < 4000, 'fast enough for a phone');
+  assert.ok(play.cast.length <= 8);
 });

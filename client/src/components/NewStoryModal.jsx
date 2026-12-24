@@ -64,7 +64,7 @@ export default function NewStoryModal({ scenes, onCreate, onAi, onClose }) {
         <div className="modal-body">
           <button type="button" className="btn-ai-story" onClick={onAi}>
             <Wand2 size={17} />
-            <span><strong>লেখা গল্প আছে?</strong><small>পেস্ট করুন, AI চরিত্র আর দৃশ্য বসিয়ে দেবে</small></span>
+            <span><strong>লেখা গল্প আছে?</strong><small>পেস্ট করুন, চরিত্র আর দৃশ্য নিজে থেকে বসবে</small></span>
           </button>
           <label className="field-label" htmlFor="ns-title">গল্পের নাম</label>
           <input id="ns-title" className="studio-input" value={title} maxLength={80} autoFocus placeholder="যেমন: রহিমের একদিন" onChange={(e) => setTitle(e.target.value)} />
