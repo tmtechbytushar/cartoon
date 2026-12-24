@@ -3488,7 +3488,7 @@ export default function App() {
                 </button>
                 <button type="button" className="btn-ai-story" onClick={openAiStory} disabled={isExporting}>
                   <Wand2 size={17} />
-                  <span><strong>গল্প থেকে কার্টুন</strong><small>গল্প পেস্ট করুন, AI সাজিয়ে দেবে</small></span>
+                  <span><strong>গল্প থেকে কার্টুন</strong><small>গল্প পেস্ট করলেই সাজানো হয়ে যাবে</small></span>
                 </button>
                 {catalog.templates.map((tpl) => {
                   const sceneCount = Array.isArray(tpl.sceneClips) ? tpl.sceneClips.length : 1;

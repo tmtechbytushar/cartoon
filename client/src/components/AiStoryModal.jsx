@@ -1,7 +1,8 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { KeyRound, Wand2 } from 'lucide-react';
+import { Cpu, KeyRound, Sparkles, Wand2 } from 'lucide-react';
 import { askPollinations, checkPollinationsKey, fetchPollinationsModels } from '../pollinations';
 import { MAX_STORY_LENGTH, buildStory, readScreenplay, storyMessages } from '../engine/storyBuilder';
+import { readStory } from '../engine/storyReader';
 import { PollinationsGuide } from './VoiceKeyGuide';
 
 const LENGTHS = [
@@ -11,14 +12,21 @@ const LENGTHS = [
   [3, 'প্রায় ৩ মিনিট'],
   [5, 'প্রায় ৫ মিনিট'],
 ];
+const WAY_STORAGE = 'toongram_story_way';
 const MODEL_STORAGE = 'toongram_story_model';
 const DRAFT_STORAGE = 'toongram_story_draft';
+const WAYS = [
+  { id: 'browser', Icon: Cpu, name: 'এই ব্রাউজারে', about: 'ফ্রি, API key লাগে না। সহজ গল্পের জন্য।' },
+  { id: 'ai', Icon: Sparkles, name: 'AI মডেল', about: 'নিজের API key দিয়ে। বড় বা জটিল গল্পের জন্য।' },
+];
 const bn = (n) => Number(n).toLocaleString('bn-BD', { useGrouping: false });
 
 /** Paste a story, get it on the timeline: scenes, characters, movement and lines. */
 export default function AiStoryModal({ catalog, userId, onCreate, onClose }) {
   const keyStorage = `toongram_pollinations:${userId || 'guest'}`;
   const [key, setKey] = useState(() => localStorage.getItem(keyStorage) || '');
+  // 'browser' works without any key, 'ai' uses a model with the user's own key
+  const [way, setWay] = useState(() => localStorage.getItem(WAY_STORAGE) || (key ? 'ai' : 'browser'));
   const [keyInput, setKeyInput] = useState('');
   const [keyOpen, setKeyOpen] = useState(!key);
   const [checking, setChecking] = useState(false);
@@ -38,7 +46,7 @@ export default function AiStoryModal({ catalog, userId, onCreate, onClose }) {
     let active = true;
     setModelError('');
     setGroups([]);
-    if (!key) return undefined;
+    if (!key || way !== 'ai') return undefined;
     fetchPollinationsModels(key)
       .then((found) => {
         if (!active) return;
@@ -49,7 +57,13 @@ export default function AiStoryModal({ catalog, userId, onCreate, onClose }) {
       .catch((err) => active && setModelError(err.message));
     return () => { active = false; };
   };
-  useEffect(loadModels, [key]);
+  useEffect(loadModels, [key, way]);
+
+  const chooseWay = (next) => {
+    setWay(next);
+    setError('');
+    localStorage.setItem(WAY_STORAGE, next);
+  };
 
   const saveKey = async () => {
     const given = keyInput.trim();
@@ -75,8 +89,19 @@ export default function AiStoryModal({ catalog, userId, onCreate, onClose }) {
     setKeyOpen(true);
   };
 
+  const done = async (built, cut) => {
+    if (await onCreate({ ...built, cut })) sessionStorage.removeItem(DRAFT_STORAGE);
+  };
+
   const create = async () => {
     setError('');
+    if (way === 'browser') {
+      const play = readStory(story, catalog);
+      const built = play && buildStory(play, catalog);
+      if (built) await done(built, false);
+      else setError('এভাবে শুধু বাংলা গল্প পড়া যায়। গল্পটা বাংলায় লিখুন, বা "AI মডেল" বেছে নিন।');
+      return;
+    }
     if (!key) {
       setKeyOpen(true);
       setError('আগে Pollinations API key বসান।');
@@ -93,8 +118,8 @@ export default function AiStoryModal({ catalog, userId, onCreate, onClose }) {
       const read = readScreenplay(answer);
       const built = read && buildStory(read.play, catalog);
       if (!built) throw new Error('মডেলটা গল্পটা ঠিকমতো সাজাতে পারেনি। আবার চাপুন, বা অন্য মডেল বাছুন।');
-      if (await onCreate({ ...built, cut: read.cut })) sessionStorage.removeItem(DRAFT_STORAGE);
-      else setProgress(null);
+      await done(built, read.cut);
+      setProgress(null);
     } catch (err) {
       if (!abort.signal.aborted) setError(err.message);
       setProgress(null);
@@ -139,72 +164,91 @@ export default function AiStoryModal({ catalog, userId, onCreate, onClose }) {
             placeholder="পুরো গল্পটা এখানে পেস্ট করুন…" value={story}
             onChange={(e) => {
               setStory(e.target.value);
+              setError('');
               sessionStorage.setItem(DRAFT_STORAGE, e.target.value);
             }}
           />
           <small className="ai-story-count">{bn(story.length)} / {bn(MAX_STORY_LENGTH)} অক্ষর</small>
 
-          <div className="new-story-row">
-            <div>
-              <label className="field-label" htmlFor="ai-story-model">AI মডেল</label>
-              <select id="ai-story-model" className="studio-input" value={model} disabled={busy || groups.length === 0} onChange={(e) => { setModel(e.target.value); localStorage.setItem(MODEL_STORAGE, e.target.value); }}>
-                {groups.length === 0 && <option value={model}>{!key ? 'আগে API key বসান' : modelError ? 'মডেল পাওয়া যায়নি' : 'মডেল আসছে…'}</option>}
-                {groups.map((g) => (
-                  <optgroup key={g.label} label={g.label}>
-                    {g.options.map((o) => <option key={o.id} value={o.id}>{o.name}</option>)}
-                  </optgroup>
-                ))}
-              </select>
-            </div>
-            <div>
-              <label className="field-label" htmlFor="ai-story-length">ভিডিওর দৈর্ঘ্য</label>
-              <select id="ai-story-length" className="studio-input" value={minutes} disabled={busy} onChange={(e) => setMinutes(Number(e.target.value))}>
-                {LENGTHS.map(([n, label]) => <option key={n} value={n}>{label}</option>)}
-              </select>
-            </div>
+          <div className="ai-story-ways" role="radiogroup" aria-label="কীভাবে বানাবেন">
+            {WAYS.map(({ id, Icon, name, about }) => (
+              <label key={id} className={way === id ? 'active' : ''}>
+                <input type="radio" name="ai-story-way" value={id} checked={way === id} disabled={busy} onChange={() => chooseWay(id)} />
+                <Icon size={18} />
+                <span><strong>{name}</strong><small>{about}</small></span>
+              </label>
+            ))}
           </div>
-          {modelError ? (
-            <p className="helper-note">{modelError} <button type="button" className="link-btn" onClick={loadModels}>আবার আনুন</button></p>
-          ) : (
-            <p className="helper-note">
-              {!key && 'নিচে key বসালেই মডেলগুলো নিজে থেকে চলে আসবে।'}
-              {key && groups.length > 0 && `${bn(groups.reduce((n, g) => n + g.options.length, 0))}টি মডেল এসেছে। 🟢 মডেল Quests-এর ফ্রি Pollen দিয়েই চলে, "০ Pollen" লেখাগুলোয় কিছুই কাটে না।`}
-            </p>
-          )}
 
-          <div className="ai-story-key">
-            <div className="row-between">
-              <h4><KeyRound size={15} className="accent-icon" /> Pollinations API key</h4>
-              {key && (
-                <span>
-                  <span className="admin-tag push">✓ বসানো আছে</span>{' '}
-                  <button type="button" className="link-btn" disabled={busy} onClick={() => setKeyOpen((o) => !o)}>{keyOpen ? 'বন্ধ করুন' : 'বদলান'}</button>
-                </span>
-              )}
-            </div>
-            {keyOpen && (
-              <>
-                <PollinationsGuide />
-                <div className="ai-story-key-row">
-                  <input
-                    type="password" className="studio-input" autoComplete="new-password" aria-label="Pollinations API key"
-                    placeholder="sk_..." value={keyInput} onChange={(e) => setKeyInput(e.target.value)}
-                    onKeyDown={(e) => {
-                      if (e.key !== 'Enter') return;
-                      e.preventDefault();
-                      saveKey();
-                    }}
-                  />
-                  <button type="button" className="btn-connect-key" disabled={checking || !keyInput.trim()} onClick={saveKey}>
-                    {checking ? 'যাচাই হচ্ছে…' : 'যাচাই করে সেভ করুন'}
-                  </button>
-                  {key && <button type="button" className="btn-danger" onClick={removeKey}>সরান</button>}
+          {way === 'browser' ? (
+            <p className="helper-note">
+              গল্পটা কোথাও পাঠানো হয় না। সহজ বাক্যে লিখুন, আর সংলাপ দিন এভাবে: <b>রহিম বলল, "চলো যাই!"</b> বা <b>রহিম: চলো যাই!</b>
+            </p>
+          ) : (
+            <>
+              <div className="new-story-row">
+                <div>
+                  <label className="field-label" htmlFor="ai-story-model">AI মডেল</label>
+                  <select id="ai-story-model" className="studio-input" value={model} disabled={busy || groups.length === 0} onChange={(e) => { setModel(e.target.value); localStorage.setItem(MODEL_STORAGE, e.target.value); }}>
+                    {groups.length === 0 && <option value={model}>{!key ? 'আগে API key বসান' : modelError ? 'মডেল পাওয়া যায়নি' : 'মডেল আসছে…'}</option>}
+                    {groups.map((g) => (
+                      <optgroup key={g.label} label={g.label}>
+                        {g.options.map((o) => <option key={o.id} value={o.id}>{o.name}</option>)}
+                      </optgroup>
+                    ))}
+                  </select>
                 </div>
-                {keyError && <div className="or-error-banner" role="alert">{keyError}</div>}
-                <p className="helper-note">key শুধু এই ব্রাউজারে থাকে, আমাদের সাইটে জমা হয় না। গল্পটা সরাসরি Pollinations-এ যায়।</p>
-              </>
-            )}
-          </div>
+                <div>
+                  <label className="field-label" htmlFor="ai-story-length">ভিডিওর দৈর্ঘ্য</label>
+                  <select id="ai-story-length" className="studio-input" value={minutes} disabled={busy} onChange={(e) => setMinutes(Number(e.target.value))}>
+                    {LENGTHS.map(([n, label]) => <option key={n} value={n}>{label}</option>)}
+                  </select>
+                </div>
+              </div>
+              {modelError ? (
+                <p className="helper-note">{modelError} <button type="button" className="link-btn" onClick={loadModels}>আবার আনুন</button></p>
+              ) : (
+                <p className="helper-note">
+                  {!key && 'নিচে key বসালেই মডেলগুলো নিজে থেকে চলে আসবে।'}
+                  {key && groups.length > 0 && `${bn(groups.reduce((n, g) => n + g.options.length, 0))}টি মডেল এসেছে। 🟢 মডেল Quests-এর ফ্রি Pollen দিয়েই চলে, "০ Pollen" লেখাগুলোয় কিছুই কাটে না।`}
+                </p>
+              )}
+
+              <div className="ai-story-key">
+                <div className="row-between">
+                  <h4><KeyRound size={15} className="accent-icon" /> Pollinations API key</h4>
+                  {key && (
+                    <span>
+                      <span className="admin-tag push">✓ বসানো আছে</span>{' '}
+                      <button type="button" className="link-btn" disabled={busy} onClick={() => setKeyOpen((o) => !o)}>{keyOpen ? 'বন্ধ করুন' : 'বদলান'}</button>
+                    </span>
+                  )}
+                </div>
+                {keyOpen && (
+                  <>
+                    <PollinationsGuide />
+                    <div className="ai-story-key-row">
+                      <input
+                        type="password" className="studio-input" autoComplete="new-password" aria-label="Pollinations API key"
+                        placeholder="sk_..." value={keyInput} onChange={(e) => setKeyInput(e.target.value)}
+                        onKeyDown={(e) => {
+                          if (e.key !== 'Enter') return;
+                          e.preventDefault();
+                          saveKey();
+                        }}
+                      />
+                      <button type="button" className="btn-connect-key" disabled={checking || !keyInput.trim()} onClick={saveKey}>
+                        {checking ? 'যাচাই হচ্ছে…' : 'যাচাই করে সেভ করুন'}
+                      </button>
+                      {key && <button type="button" className="btn-danger" onClick={removeKey}>সরান</button>}
+                    </div>
+                    {keyError && <div className="or-error-banner" role="alert">{keyError}</div>}
+                    <p className="helper-note">key শুধু এই ব্রাউজারে থাকে, আমাদের সাইটে জমা হয় না। গল্পটা সরাসরি Pollinations-এ যায়।</p>
+                  </>
+                )}
+              </div>
+            </>
+          )}
         </div>
 
         <div className="ai-story-foot">
@@ -216,7 +260,7 @@ export default function AiStoryModal({ catalog, userId, onCreate, onClose }) {
               <button type="button" className="btn-secondary" onClick={() => abortRef.current?.abort()}>থামান</button>
             </div>
           ) : (
-            <button type="submit" className="btn-primary btn-full" disabled={story.trim().length < 20 || (Boolean(key) && groups.length === 0)}>
+            <button type="submit" className="btn-primary btn-full" disabled={story.trim().length < 20 || (way === 'ai' && Boolean(key) && groups.length === 0)}>
               <Wand2 size={16} /> কার্টুন বানান
             </button>
           )}

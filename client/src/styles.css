@@ -4589,6 +4589,50 @@ body.timeline-dragging * {
   font-size: 12px;
   color: var(--text-muted);
 }
+.ai-story-ways {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 10px;
+  margin: 10px 0 12px;
+}
+.ai-story-ways label {
+  position: relative;
+  display: flex;
+  gap: 9px;
+  padding: 11px 12px;
+  border: 1px solid rgba(148, 163, 184, 0.35);
+  border-radius: 10px;
+  color: #cbd5e1;
+  cursor: pointer;
+}
+.ai-story-ways label.active {
+  border-color: #38bdf8;
+  background: #0c2f45;
+  color: #f0f9ff;
+}
+.ai-story-ways label:focus-within {
+  outline: 2px solid #7dd3fc;
+  outline-offset: 2px;
+}
+.ai-story-ways input {
+  position: absolute;
+  opacity: 0;
+}
+.ai-story-ways svg {
+  flex: none;
+  margin-top: 2px;
+}
+.ai-story-ways strong,
+.ai-story-ways small {
+  display: block;
+  line-height: 1.45;
+}
+.ai-story-ways strong {
+  font-size: 14px;
+}
+.ai-story-ways small {
+  font-size: 12px;
+}
 .ai-story .new-story-row > div {
   min-width: 0;
 }
