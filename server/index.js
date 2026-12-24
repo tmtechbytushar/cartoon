@@ -339,6 +339,7 @@ function extractUserFromReq(req) {
   const decoded = verifySessionToken(token);
   if (!decoded?.sub) return null;
   const db = loadDb();
+  req.siteSettings = db.settings;
   return db.users.find((u) => u.id === decoded.sub) || null;
 }
 
@@ -362,12 +363,12 @@ function requireAuth(req, res, next) {
       error: user.blockReason || 'আপনার অ্যাকাউন্টটি অ্যাডমিন কর্তৃক স্থগিত করা হয়েছে।',
     });
   }
-  const db = loadDb();
-  if (!isAdmin && db.settings?.maintenanceMode) {
+  const settings = req.siteSettings;
+  if (!isAdmin && settings?.maintenanceMode) {
     return res.status(503).json({
       maintenance: true,
       error:
-        db.settings.maintenanceMessage ||
+        settings.maintenanceMessage ||
         'সাইটে বর্তমানে রক্ষণাবেক্ষণের কাজ চলছে। অনুগ্রহ করে কিছুক্ষণ পর চেষ্টা করুন।',
     });
   }
@@ -862,6 +863,8 @@ app.post('/api/v1/notifications/register-token', requireAuth, (req, res) => {
   const user = db.users.find((u) => u.id === req.user.id);
   if (user) {
     if (!Array.isArray(user.fcmTokens)) user.fcmTokens = [];
+    // The same device reports in on every visit: nothing to write then
+    if (user.fcmTokens.includes(token)) return res.json({ ok: true, registered: true });
     user.fcmTokens = [token, ...user.fcmTokens.filter((t) => t !== token)].slice(0, 5);
     saveDb(db);
   }
@@ -2208,9 +2211,9 @@ const STORY_VOICES_PUBLIC = path.join(__dirname, '..', 'client', 'public', 'stor
 if (fs.existsSync(STORY_VOICES_PUBLIC)) {
   app.use(
     '/story-voices',
-    express.static(STORY_VOICES_PUBLIC, {
-      maxAge: '30d',
-    })
+    // A changed voice always gets a new file name, so devices may keep these for good
+    express.static(STORY_VOICES_PUBLIC, { maxAge: '365d', immutable: true }),
+    (req, res) => res.sendStatus(404)
   );
 }
 
@@ -2223,7 +2226,9 @@ if (fs.existsSync(CLIENT_DIST)) {
     express.static(path.join(CLIENT_DIST, 'assets'), {
       maxAge: '365d',
       immutable: true,
-    })
+    }),
+    // Never answer with the page itself: devices would keep it as if it were the script
+    (req, res) => res.sendStatus(404)
   );
   app.use(
     express.static(CLIENT_DIST, {

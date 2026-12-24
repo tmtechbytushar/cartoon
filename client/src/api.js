@@ -12,6 +12,8 @@ import {
   saveLocalVoiceClip,
 } from './localDeviceStore';
 
+import CATALOG_URL from 'virtual:catalog-url';
+
 const API_BASE = '/api/v1';
 const AUTH_TOKEN_KEY = 'toongram_auth_token';
 const CURRENT_USER_ID_KEY = 'toongram_current_uid';
@@ -122,149 +124,6 @@ export async function logoutUserSession() {
   clearStoredAuthToken();
   setActiveLocalOwnerId('');
 }
-
-const EXTRA_SCENES_FALLBACK = [
-  {
-    id: 'paddy-field',
-    name: 'Dhan Khet (Paddy Field)',
-    nameBn: 'সবুজ ধানক্ষেত',
-    category: 'Outdoor',
-    groundY: 440,
-    skyPalette: {
-      day: ['#60a5fa', '#dcfce7'],
-      sunset: ['#fb923c', '#fde047'],
-      night: ['#0f172a', '#1e3a8a'],
-    },
-    accentColor: '#65a30d',
-    description: 'Lush swaying golden-green paddy crops, rustic scarecrow, irrigation canal, and village horizon.',
-  },
-  {
-    id: 'railway-station',
-    name: 'Rail Station',
-    nameBn: 'রেল স্টেশন',
-    category: 'Urban',
-    groundY: 436,
-    skyPalette: {
-      day: ['#7dd3fc', '#e2e8f0'],
-      sunset: ['#f43f5e', '#fdba74'],
-      night: ['#0f172a', '#1e293b'],
-    },
-    accentColor: '#eab308',
-    description: 'Suburban railway platform with yellow station signboard, iron shed, benches, signal, and rail tracks.',
-  },
-  {
-    id: 'hospital',
-    name: 'Hospital / Clinic Cabin',
-    nameBn: 'হাসপাতাল ও ডাক্তার কেবিন',
-    category: 'Indoor',
-    groundY: 446,
-    skyPalette: {
-      day: ['#e0f2fe', '#f0fdf4'],
-      sunset: ['#ffedd5', '#bae6fd'],
-      night: ['#1e293b', '#334155'],
-    },
-    accentColor: '#06b6d4',
-    description: 'Clean medical cabin with patient bed, IV stand, vital monitor, medicine cabinet, and red cross emblem.',
-  },
-  {
-    id: 'office',
-    name: 'Modern Office',
-    nameBn: 'আধুনিক অফিস রুম',
-    category: 'Indoor',
-    groundY: 446,
-    skyPalette: {
-      day: ['#bae6fd', '#f8fafc'],
-      sunset: ['#fda4af', '#fed7aa'],
-      night: ['#0f172a', '#1e293b'],
-    },
-    accentColor: '#3b82f6',
-    description: 'Corporate workspace with panoramic city glass wall, desks, monitors, presentation board, and plants.',
-  },
-  {
-    id: 'restaurant',
-    name: 'Restaurant / Cafe',
-    nameBn: 'রেস্টুরেন্ট ও ক্যাফে',
-    category: 'Social',
-    groundY: 446,
-    skyPalette: {
-      day: ['#fef3c7', '#ffedd5'],
-      sunset: ['#fed7aa', '#fca5a5'],
-      night: ['#1e1b4b', '#312e81'],
-    },
-    accentColor: '#f97316',
-    description: 'Warm cafe interior with hanging pendant lights, dining tables, menu board, and glass storefront.',
-  },
-  {
-    id: 'rooftop',
-    name: 'Shohure Chhad (Rooftop)',
-    nameBn: 'শহরের ছাদ বাগান',
-    category: 'Urban',
-    groundY: 438,
-    skyPalette: {
-      day: ['#38bdf8', '#e0f2fe'],
-      sunset: ['#ec4899', '#fb923c'],
-      night: ['#090d16', '#1e1b4b'],
-    },
-    accentColor: '#a855f7',
-    description: 'Open city rooftop with parapet wall, potted flower garden, fairy string lights, and skyline view.',
-  },
-  {
-    id: 'mosque-eidgah',
-    name: 'Masjid / Eidgah Maidan',
-    nameBn: 'মসজিদ ও ঈদগাহ ময়দান',
-    category: 'Social',
-    groundY: 442,
-    skyPalette: {
-      day: ['#67e8f9', '#ecfeff'],
-      sunset: ['#f59e0b', '#fef08a'],
-      night: ['#022c22', '#064e3b'],
-    },
-    accentColor: '#10b981',
-    description: 'Peaceful white & emerald mosque domes, tall minarets, arched courtyard wall, and open green maidan.',
-  },
-  {
-    id: 'sea-beach',
-    name: 'Sea Beach (Cox’s Bazar)',
-    nameBn: 'সমুদ্র সৈকত',
-    category: 'Nature',
-    groundY: 446,
-    skyPalette: {
-      day: ['#0ea5e9', '#bae6fd'],
-      sunset: ['#e11d48', '#fb923c'],
-      night: ['#082f49', '#0f172a'],
-    },
-    accentColor: '#0284c7',
-    description: 'Rolling ocean surf with white foam waves, golden sandy beach, colorful beach umbrella, and palm trees.',
-  },
-  {
-    id: 'wedding-stage',
-    name: 'Biyer Moncho (Wedding Stage)',
-    nameBn: 'বিয়ের মঞ্চ ও উৎসব',
-    category: 'Social',
-    groundY: 446,
-    skyPalette: {
-      day: ['#fce7f3', '#fef3c7'],
-      sunset: ['#ffe4e6', '#fde68a'],
-      night: ['#3b0764', '#831843'],
-    },
-    accentColor: '#e11d48',
-    description: 'Festive Bangladeshi wedding stage decorated with marigold garlands, golden arches, red carpet, and royal sofa.',
-  },
-  {
-    id: 'haor-bridge',
-    name: 'Basher Shako (Canal Bridge)',
-    nameBn: 'খালের ওপর বাঁশের সাঁকো',
-    category: 'Nature',
-    groundY: 422,
-    skyPalette: {
-      day: ['#38bdf8', '#d9f99d'],
-      sunset: ['#f43f5e', '#fde047'],
-      night: ['#0f172a', '#1e3a8a'],
-    },
-    accentColor: '#14b8a6',
-    description: 'Rustic bamboo footbridge spanning a blooming Shapla (water lily) canal with lush village banks.',
-  },
-];
 
 const OPENAI_PRESET_VOICES = new Set([
   'alloy', 'echo', 'fable', 'onyx', 'nova', 'shimmer', 'coral', 'sage', 'ash',
@@ -478,59 +337,32 @@ async function fetchOpenRouterModelsDirectBrowser(cleanKey) {
   };
 }
 
+/** The studio catalog. Kept on the device; its address changes only when the content does. */
 export async function fetchCatalog() {
-  const ownerId = getActiveLocalOwnerId();
-  const localCustomChars = await listLocalCustomCharacters(ownerId).catch(() => []);
-  const CATALOG_URL = `${API_BASE}/catalog?v=9`;
-
-  // 1. Instant Zero-Latency Load from Browser/Phone IndexedDB Cache if up-to-date!
-  const cached = await getCachedCatalogLocal();
-  const isFreshSchema =
-    cached &&
-    Array.isArray(cached.scenes) &&
-    cached.scenes.some((s) => s.id === 'library') &&
-    Array.isArray(cached.templates) &&
-    cached.templates.some((t) => t.storyVersion === 3) &&
-    (cached.props || []).some((p) => p.group);
-
-  if (isFreshSchema) {
-    // Silent background refresh without blocking UI
-    fetch(CATALOG_URL)
-      .then((r) => (r.ok ? r.json() : null))
-      .then((fresh) => {
-        if (fresh?.scenes) setCachedCatalogLocal(fresh);
-      })
-      .catch(() => {});
-
-    return {
-      ...cached,
-      customCharacters: localCustomChars,
-    };
+  const [cached, localCustomChars] = await Promise.all([
+    getCachedCatalogLocal(),
+    listLocalCustomCharacters(getActiveLocalOwnerId()).catch(() => []),
+  ]);
+  if (cached?.url === CATALOG_URL && !import.meta.env.DEV) {
+    return { ...cached.data, customCharacters: localCustomChars };
   }
 
-  const res = await fetch(CATALOG_URL, { cache: 'no-cache' });
-  if (!res.ok) {
-    if (cached) return { ...cached, customCharacters: localCustomChars };
-    throw new Error('Failed to load catalog from Web API');
+  const load = async (url) => {
+    const res = await fetch(url);
+    if (!res.ok) throw new Error('Failed to load catalog');
+    const data = await res.json();
+    if (!Array.isArray(data?.scenes)) throw new Error('Failed to load catalog');
+    return data;
+  };
+  try {
+    const data = await load(CATALOG_URL);
+    await setCachedCatalogLocal({ url: CATALOG_URL, data });
+    return { ...data, customCharacters: localCustomChars };
+  } catch {
+    // For instance while a new version is being published
+    const data = cached?.data || (await load(`${API_BASE}/catalog`));
+    return { ...data, customCharacters: localCustomChars };
   }
-  const data = await res.json();
-
-  const existingIds = new Set((data.scenes || []).map((s) => s.id));
-  const mergedScenes = [...(data.scenes || [])];
-  EXTRA_SCENES_FALLBACK.forEach((sc) => {
-    if (!existingIds.has(sc.id)) mergedScenes.push(sc);
-  });
-
-  const normalized = {
-    ...data,
-    scenes: mergedScenes,
-  };
-  await setCachedCatalogLocal(normalized);
-
-  return {
-    ...normalized,
-    customCharacters: localCustomChars,
-  };
 }
 
 // 100% Phone / Browser Local IndexedDB Custom Characters (Zero Hostinger Load!)

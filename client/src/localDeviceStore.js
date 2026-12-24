@@ -119,7 +119,16 @@ export async function getLocalProjectById(id) {
   return proj;
 }
 
+let askedToKeep = false;
+/** Ask the browser not to clear saved work when the device runs low on space. */
+function keepOnDevice() {
+  if (askedToKeep) return;
+  askedToKeep = true;
+  navigator.storage?.persist?.().catch(() => {});
+}
+
 export async function saveLocalProject(payload, ownerId = 'local') {
+  keepOnDevice();
   const now = new Date().toISOString();
   const id =
     payload?.id && !payload.isTemplate

@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import React, { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   Play,
   Pause,
@@ -99,7 +99,6 @@ import TimelinePanel, { formatTimeMMSS } from './components/TimelinePanel';
 import ApiExplorerModal from './components/ApiExplorerModal';
 import LoginScreen from './components/LoginScreen';
 import CharacterImportModal from './components/CharacterImportModal';
-import AdminPanelModal from './components/AdminPanelModal';
 import { AzureGuide, CartesiaGuide, OpenRouterGuide } from './components/VoiceKeyGuide';
 import { CARTESIA_PREFIX, fetchCartesiaVoices, generateCartesiaVoice } from './cartesia';
 
@@ -167,6 +166,16 @@ const VEHICLE_MOTIONS = [
 
 /** Things higher up lie on tables and counters and are drawn last. */
 const standsOnGround = (p) => p.y >= 426 || Boolean(ITEMS[p.propId]?.stage);
+
+// Only admins need this part, so other visitors do not download it
+const AdminPanelModal = lazy(() =>
+  import('./components/AdminPanelModal').catch(() => ({
+    default: ({ isOpen }) => (isOpen ? <div className="studio-toast error">অ্যাডমিন প্যানেল খোলা যায়নি। পাতাটি রিফ্রেশ করুন।</div> : null),
+  }))
+);
+
+/** Messages are checked at most this often; push notifications still arrive at once. */
+const INBOX_GAP_MS = 10 * 60 * 1000;
 
 const MAX_VIDEO_DURATION = 180; // 3 Minutes
 
@@ -518,7 +527,9 @@ export default function App() {
     let cancelled = false;
     let latestTopId = null;
 
+    let lastCheck = 0;
     const refreshInbox = async (notifyOnNew = false) => {
+      lastCheck = Date.now();
       const data = await fetchUserNotifications().catch(() => null);
       if (cancelled || !data) return;
 
@@ -566,12 +577,10 @@ export default function App() {
     });
 
     const onVis = () => {
-      if (document.visibilityState === 'visible') refreshInbox(true);
+      if (document.visibilityState === 'visible' && Date.now() - lastCheck > INBOX_GAP_MS) refreshInbox(true);
     };
     document.addEventListener('visibilitychange', onVis);
-    const interval = setInterval(() => {
-      if (document.visibilityState === 'visible') refreshInbox(true);
-    }, 60000);
+    const interval = setInterval(onVis, 60000);
 
     return () => {
       cancelled = true;
@@ -5074,12 +5083,14 @@ export default function App() {
 
       {/* Super Admin Control Panel Modal (Auto-opens on login for tusharmehmed1@gmail.com) */}
       {currentUser?.isAdmin && (
-        <AdminPanelModal
-          isOpen={adminModalOpen}
-          onClose={() => setAdminModalOpen(false)}
-          currentUser={currentUser}
-          onShowToast={showToast}
-        />
+        <Suspense fallback={null}>
+          <AdminPanelModal
+            isOpen={adminModalOpen}
+            onClose={() => setAdminModalOpen(false)}
+            currentUser={currentUser}
+            onShowToast={showToast}
+          />
+        </Suspense>
       )}
 
       <CharacterImportModal
