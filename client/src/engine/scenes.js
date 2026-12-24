@@ -140,7 +140,8 @@ export function drawScene(ctx, id, tod, t, cfg, vehicle) {
   if (!s) return false;
   const indoor = id in INDOOR;
   const m = ctx.getTransform();
-  const res = Math.min(2, Math.max(0.35, Math.ceil(Math.hypot(m.a, m.b) * 4) / 4));
+  // A moving camera asks for one sharpness, so that zooming does not repaint everything
+  const res = cfg.res || Math.min(2, Math.max(0.35, Math.ceil(Math.hypot(m.a, m.b) * 4) / 4));
   const k = {
     t,
     tod,

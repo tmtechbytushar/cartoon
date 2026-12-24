@@ -2538,7 +2538,12 @@ body.asset-dragging .timeline-panel {
   line-height: 1.4;
   text-align: center;
   text-wrap: balance;
-  animation: login-line-in 0.5s 0.35s both ease-out;
+  min-height: 1.4em;
+  animation: login-line-in 0.25s both ease-out;
+}
+
+.login-line b {
+  color: #ffd45c;
 }
 
 @keyframes login-line-in {
@@ -2550,7 +2555,7 @@ body.asset-dragging .timeline-panel {
 
 .login-shots {
   display: grid;
-  grid-template-columns: repeat(4, 1fr);
+  grid-template-columns: repeat(5, 1fr);
   gap: 10px;
 }
 
@@ -2754,6 +2759,17 @@ body.asset-dragging .timeline-panel {
     grid-template-rows: minmax(210px, 42fr) auto;
   }
 
+  /* Only the sign once the sound is on, so the picture stays free */
+  .login-sound.on {
+    top: 10px;
+    right: 10px;
+    padding: 0 13px;
+  }
+
+  .login-sound.on span {
+    display: none;
+  }
+
   .login-stage-foot {
     gap: 2px;
     padding: 10px 22px 6px;
@@ -2761,6 +2777,7 @@ body.asset-dragging .timeline-panel {
 
   .login-line {
     font-size: 16px;
+    min-height: 2.8em;
   }
 
   .login-shots {
