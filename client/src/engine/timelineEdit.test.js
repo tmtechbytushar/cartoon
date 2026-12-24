@@ -125,8 +125,8 @@ test('making a scene longer pushes the rest, up to the limit', () => {
   assert.deepEqual(scenes(p)[2], ['s3', 16, 6]);
   assert.equal(p.actors[0].blocks[3].startTime, 17);
   assert.equal(p.duration, 22);
-  const max = T.trimSceneEnd(make(), 's3', 900);
-  assert.equal(max.duration, 180);
+  const max = T.trimSceneEnd(make(), 's3', 9000);
+  assert.equal(max.duration, T.MAX_DURATION);
 });
 
 test('the left edge of a scene only moves the border', () => {
@@ -167,11 +167,11 @@ test('duplicate and paste make new ids and room', () => {
   assert.equal(pasted.project.actors[1].blocks[1].startTime, 12);
 });
 
-test('nothing goes past three minutes', () => {
-  const p = { ...make(), duration: 178 };
-  p.sceneClips = [{ id: 's1', sceneId: 'a', startTime: 0, duration: 178 }];
+test('nothing goes past the longest video', () => {
+  const p = { ...make(), duration: T.MAX_DURATION - 2 };
+  p.sceneClips = [{ id: 's1', sceneId: 'a', startTime: 0, duration: T.MAX_DURATION - 2 }];
   assert.equal(T.duplicateClips(p, ['s:s1']), null);
-  assert.equal(T.moveBlocks(p, ['b:A:4'], 170), null);
+  assert.equal(T.moveBlocks(p, ['b:A:4'], T.MAX_DURATION - 10), null);
 });
 
 test('a locked character does not change', () => {

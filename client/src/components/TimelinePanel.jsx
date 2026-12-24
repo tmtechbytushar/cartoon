@@ -71,6 +71,10 @@ const DURATION_PRESETS = [
   { sec: 120, label: '2 Min (120s)' },
   { sec: 150, label: '2.5 Min (150s)' },
   { sec: 180, label: '3 Min (180s)' },
+  { sec: 300, label: '5 Min' },
+  { sec: 600, label: '10 Min' },
+  { sec: 900, label: '15 Min' },
+  { sec: 1200, label: '20 Min' },
 ];
 
 const SHORTCUTS = [
@@ -98,8 +102,10 @@ const VEHICLE_SHORT_ICONS = {
 };
 
 const FRAME = 1 / 25;
-const TICK_STEPS = [0.2, 0.5, 1, 2, 5, 10, 15, 30, 60];
+const TICK_STEPS = [0.2, 0.5, 1, 2, 5, 10, 15, 30, 60, 120, 300, 600];
 const MAX_PX_PER_SEC = 160;
+/** Widest the timeline gets: browsers become slow with more, so long videos zoom in a little less. */
+const MAX_WIDTH_PX = 100000;
 const NO_KEYS = [];
 
 export function formatTimeMMSS(seconds) {
@@ -243,7 +249,7 @@ const TimelinePanel = memo(function TimelinePanel({
   // Some room after the end, to drag clips to; it must not change while a clip is dragged
   const span = drag?.span || total + Math.max(2, total * 0.08);
   const pxPerSec = (viewW * zoom) / span;
-  const maxZoom = Math.max(1, (span * MAX_PX_PER_SEC) / viewW);
+  const maxZoom = Math.max(1, Math.min(span * MAX_PX_PER_SEC, MAX_WIDTH_PX) / viewW);
   const scenes = useMemo(() => edit.getScenes(shown), [shown]);
   const actors = shown?.actors || [];
 
@@ -371,14 +377,14 @@ const TimelinePanel = memo(function TimelinePanel({
       const done = apply(
         edit.pasteClips(s.project, clipboardRef.current, playhead.get(), { link: s.link, actorId: s.selectedActorId })
       );
-      if (!done) onNotify('এখানে পেস্ট করা যাচ্ছে না (ভিডিও সর্বোচ্চ ৩ মিনিট)');
+      if (!done) onNotify('এখানে পেস্ট করা যাচ্ছে না (ভিডিও সর্বোচ্চ ২০ মিনিট)');
       return undefined;
     },
     duplicate() {
       const s = now.current;
       if (!need(s.selected)) return;
       if (!apply(edit.duplicateClips(s.project, s.selected, { link: s.link }))) {
-        onNotify('জায়গা নেই: ভিডিও সর্বোচ্চ ৩ মিনিট, অথবা ট্র্যাক লক করা');
+        onNotify('জায়গা নেই: ভিডিও সর্বোচ্চ ২০ মিনিট, অথবা ট্র্যাক লক করা');
       }
     },
   };
@@ -760,7 +766,7 @@ const TimelinePanel = memo(function TimelinePanel({
   // ------------------------------------------------------------ view
 
   const pct = (t) => (t / span) * 100;
-  const step = TICK_STEPS.find((s) => s * pxPerSec >= 58) || 60;
+  const step = TICK_STEPS.find((s) => s * pxPerSec >= 58) || 600;
   const ticks = [];
   for (let i = 0; i * step <= span; i++) ticks.push(i * step);
   const hasPreset = DURATION_PRESETS.some((p) => p.sec === total);

@@ -5,7 +5,7 @@
 // blocks of each character (free placement, never on top of each other).
 // A selection key is "s:<sceneClipId>" or "b:<actorId>:<blockId>".
 
-export const MAX_DURATION = 180;
+export const MAX_DURATION = 20 * 60;
 export const MIN_SCENE = 0.5;
 export const MIN_BLOCK = 0.3;
 
