@@ -24,7 +24,9 @@ export function linesOf(project) {
 
 /** Who speaks with which voice: by gender, a different one for everybody while there are enough. */
 export function castVoices(lines, voices, characters) {
-  const people = [...new Map(lines.map((l) => [l.name, l])).values()];
+  // "মা (ফোনে)" is মা, only not seen: she keeps her voice
+  const self = (name) => name.replace(/ \((ফোনে|আড়াল থেকে)\)$/, '');
+  const people = [...new Map(lines.map((l) => [self(l.name), { ...l, name: self(l.name) }])).values()];
   const used = new Map(); // voice id -> how many speak with it
   const cast = new Map();
   const give = (name, voice, pitch) => {
@@ -45,6 +47,7 @@ export function castVoices(lines, voices, characters) {
     const pitch = who?.group === 'kids' ? 1.15 : who?.group === 'elder' ? 0.95 : 1;
     give(p.name, least(own.length > 0 ? own : voices), pitch);
   }
+  lines.forEach((l) => cast.set(l.name, cast.get(self(l.name))));
   return cast;
 }
 

@@ -136,7 +136,7 @@ test('a told story becomes scenes, people, deeds and lines', () => {
   assert.equal(said(beats, 'এত টাকা'), 'রহিম');
   assert.equal(said(beats, 'অর্ধেক'), 'জব্বার');
   assert.equal(said(beats, 'হারিয়ে'), 'করিম চাচা');
-  assert.ok(beats.some((b) => b.who === 'রহিম' && b.do === 'angry') && beats.some((b) => b.who === 'রহিম' && b.do === 'sleep'));
+  assert.ok(beats.some((b) => b.who === 'রহিম' && b.do === 'angry') && beats.some((b) => b.acts?.some((a) => a.who === 'রহিম' && a.do === 'sleep')));
   assert.ok(play.scenes[1].things.includes('money-bag'));
 });
 
@@ -170,4 +170,33 @@ test('nothing breaks it: other languages, noise, long and crowded stories', () =
   const { play } = film(long);
   assert.ok(Date.now() - from < 4000, 'fast enough for a phone');
   assert.ok(play.cast.length <= 8);
+});
+
+test('calls, voices from another room and people who are already there', () => {
+  const { play, beats, project } = film(`শেষ ফোনকল
+রাফি একা ঘরে বসে মোবাইল দেখছিল। রাত তখন ১২টা। হঠাৎ তার ফোনে একটা কল এল।
+স্ক্রিনে লেখা— মা ❤️
+মা: বাবা, দরজাটা খুলে দে।
+রাফি: মা! তুমি কখন এলে?
+ঠিক তখনই রান্নাঘর থেকে তার মায়ের কণ্ঠ ভেসে এল—
+
+"বাবা, কার সঙ্গে কথা বলছিস?"
+
+রাফি থমকে গেল।
+রান্নাঘরে তার মা দাঁড়িয়ে!
+তারপর বাইরে থেকে একটা ফিসফিসে কণ্ঠ বলল—
+"মা, দরজা খোলো... আমি রাফি!"`);
+  assert.deepEqual(play.scenes.map((s) => [s.scene, s.time]), [['bedroom', 'night'], ['kitchen', 'night']]);
+  const line = (w) => beats.find((b) => b.say?.includes(w) && b.who !== 'narrator');
+  assert.deepEqual([line('খুলে দে').do, line('খুলে দে').via], ['voice', 'phone']);
+  assert.deepEqual([line('বলছিস').who, line('বলছিস').do, line('বলছিস').via], ['মা', 'voice', undefined]);
+  assert.equal(line('আমি রাফি').do, 'voice');
+  assert.notEqual(line('আমি রাফি').who, 'রাফি');
+  const freeze = beats.find((b) => b.say?.includes('থমকে')).acts[0];
+  assert.deepEqual([freeze.do, freeze.move], ['shocked', undefined], 'he stops, he does not walk');
+  assert.ok(play.scenes[1].beats[0].acts.every((a) => a.who !== 'মা' || !a.move), 'she stands there already');
+  // Nobody is seen in two places: মা is out of the picture until the kitchen
+  const mother = project.actors.find((a) => a.name === 'মা');
+  const kitchen = project.sceneClips[1].startTime;
+  assert.ok(mother.blocks.filter((b) => b.startTime + b.duration <= kitchen + 0.05).every((b) => b.action === 'hide'));
 });
