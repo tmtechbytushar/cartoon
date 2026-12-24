@@ -3946,3 +3946,38 @@ body.timeline-dragging * {
 .vehicle-motion-toggle button {
   flex: 1 1 46%;
 }
+
+/* Props panel */
+.props-panel {
+  display: grid;
+  gap: 10px;
+  margin-top: 12px;
+}
+
+.props-group {
+  margin: 4px 0 8px;
+  font-size: 12px;
+  color: var(--text-muted);
+}
+
+.prop-thumb {
+  width: 64px;
+  height: 64px;
+  pointer-events: none;
+}
+
+.props-empty {
+  font-size: 12px;
+  color: var(--text-muted);
+}
+
+.prop-selected {
+  padding: 10px;
+  border: 1px solid var(--accent);
+  border-radius: 8px;
+}
+
+.prop-selected input[type='range'] {
+  flex: 1;
+  min-width: 0;
+}

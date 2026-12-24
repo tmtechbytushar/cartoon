@@ -5,7 +5,7 @@ import { drawScene, isIndoor } from './scenes.js';
 import { lg, oval, path, line, rect, glow, smoke, tuft } from './sceneKit.js';
 import { drawProBench, drawProChair, drawProTable } from './furniture.js';
 import { drawBus, drawCng, drawMicro, drawTruck, drawTrain, travel } from './vehicles.js';
-import { ITEMS, drawItem } from './items.js';
+import { HAS_LETTERS, ITEMS, drawItem, itemBox } from './items.js';
 
 const STAGE_WIDTH = 960;
 const STAGE_HEIGHT = 540;
@@ -255,6 +255,24 @@ export function renderSceneForegroundAndAtmosphere(
   }
 }
 
+const WOODEN_BOX = {
+  'wooden-chair': { l: -27, t: -54, r: 27, b: 18 },
+  'wooden-table': { l: -60, t: -54, r: 60, b: 18 },
+  'wooden-bench': { l: -82, t: -54, r: 82, b: 18 },
+};
+
+/** Area a prop covers around its x, y. */
+export function propBox({ propId, scale = 1, flipX }) {
+  let b = WOODEN_BOX[propId] || { l: -27, t: -28, r: 27, b: 18 };
+  if (ITEMS[propId]) {
+    const i = itemBox(propId);
+    const dy = 14 - (ITEMS[propId].h || 0);
+    b = { l: i.l, t: i.t + dy, r: i.r, b: i.b + dy };
+    if (flipX && !HAS_LETTERS.has(propId)) b = { ...b, l: -i.r, r: -i.l };
+  }
+  return { l: b.l * scale, t: b.t * scale, r: b.r * scale, b: b.b * scale };
+}
+
 export function renderProp(ctx, propInstance, catalogMap, isSelected = false) {
   const meta = catalogMap[propInstance.propId];
   if (!meta) return;
@@ -283,16 +301,18 @@ export function renderProp(ctx, propInstance, catalogMap, isSelected = false) {
       woodLight: '#b45309',
     });
   } else if (ITEMS[propInstance.propId]) {
-    const { h } = ITEMS[propInstance.propId];
+    const { h = 0, w } = ITEMS[propInstance.propId];
     if (propInstance.propId !== 'papers') {
       ctx.fillStyle = 'rgba(24,14,40,0.28)';
       ctx.beginPath();
-      ctx.ellipse(0, 14, propInstance.propId === 'tin-sheet' ? 40 : 19, 4.6, 0, 0, Math.PI * 2);
+      ctx.ellipse(0, 14, propInstance.propId === 'tin-sheet' ? 40 : w || 19, w > 40 ? 6.4 : 4.6, 0, 0, Math.PI * 2);
       ctx.fill();
     }
+    ctx.save();
     ctx.translate(0, 14 - h);
+    if (propInstance.flipX && !HAS_LETTERS.has(propInstance.propId)) ctx.scale(-1, 1);
     drawItem(ctx, propInstance.propId, performance.now() / 1000);
-    ctx.translate(0, h - 14);
+    ctx.restore();
   } else {
     ctx.fillStyle = 'rgba(0,0,0,0.22)';
     ctx.beginPath();
@@ -307,12 +327,11 @@ export function renderProp(ctx, propInstance, catalogMap, isSelected = false) {
   }
 
   if (isSelected) {
-    const bw = propInstance.propId === 'wooden-bench' ? 164 : propInstance.propId === 'wooden-table' ? 120 : 54;
-    const bh = propInstance.propId?.startsWith('wooden-') ? 72 : 46;
+    const b = propBox({ ...propInstance, scale: 1 });
     ctx.strokeStyle = '#38bdf8';
     ctx.lineWidth = 2;
     ctx.setLineDash([4, 3]);
-    ctx.strokeRect(-bw / 2, -bh + 18, bw, bh);
+    ctx.strokeRect(b.l - 4, b.t - 4, b.r - b.l + 8, b.b - b.t + 8);
   }
   ctx.restore();
 }

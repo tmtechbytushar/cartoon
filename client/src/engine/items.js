@@ -1,6 +1,7 @@
 // Things a character can carry, also used as stage props. Every item is drawn around its
 // grip: (0,0) is the middle of the hand, y grows towards the ground.
 import { glow, lg, line, oval, path, poly, rect } from './sceneKit.js';
+import { GROUND_ITEMS, HAND_ITEMS } from './moreItems.js';
 
 const INK = 'rgba(40,24,30,0.55)';
 const stroke = (g, d, c = INK, w = 1) => {
@@ -11,6 +12,8 @@ const stroke = (g, d, c = INK, w = 1) => {
 
 // h: distance from the grip to the underside. way: how it is carried ('side' hangs, 'front' is shown)
 export const ITEMS = {
+  ...HAND_ITEMS,
+  ...GROUND_ITEMS,
   'money-bag': {
     h: 41, way: 'side',
     draw(g) {
@@ -226,6 +229,35 @@ export const ITEMS = {
     },
   },
 };
+
+// Mirrored lettering would be unreadable
+export const HAS_LETTERS = new Set(['money-bag', 'cash', 'newspaper', 'rice-sack', 'shopping-bag']);
+
+const boxes = {};
+/** What an item covers around its origin (left, top, right, bottom), measured once from the drawing itself. */
+export function itemBox(id) {
+  if (boxes[id]) return boxes[id];
+  const w = 360;
+  const h = 300;
+  const c = document.createElement('canvas');
+  c.width = w;
+  c.height = h;
+  const g = c.getContext('2d', { willReadFrequently: true });
+  g.translate(w / 2, 200);
+  drawItem(g, id, 0);
+  const { data } = g.getImageData(0, 0, w, h);
+  let [l, t, r, b] = [w, h, 0, 0];
+  for (let y = 0; y < h; y += 2)
+    for (let x = 0; x < w; x += 2)
+      if (data[(y * w + x) * 4 + 3] > 150) {
+        l = Math.min(l, x);
+        r = Math.max(r, x);
+        t = Math.min(t, y);
+        b = Math.max(b, y);
+      }
+  boxes[id] = r ? { l: l - w / 2, t: t - 200, r: r - w / 2 + 2, b: b - 200 + 2 } : { l: -18, t: -18, r: 18, b: 18 };
+  return boxes[id];
+}
 
 export function drawItem(ctx, id, t = 0) {
   const it = ITEMS[id];
