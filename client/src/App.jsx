@@ -18,6 +18,7 @@ import {
   FlipHorizontal,
   Plus,
   FolderOpen,
+  FilePlus2,
   Sun,
   Sunset,
   Moon,
@@ -77,6 +78,7 @@ import {
 import { HAS_LETTERS, ITEMS } from './engine/items';
 import PropsPanel from './components/PropsPanel';
 import StudioAd from './components/StudioAd';
+import NewStoryModal from './components/NewStoryModal';
 import { createSoundscape, frightsOf, prepareSounds } from './engine/soundscape';
 import { createStageScale } from './engine/stageScale';
 import { evaluateActorAtTime, renderCharacter, MOVABLE_ACTIONS } from './engine/characterRenderer';
@@ -96,7 +98,7 @@ import ScenePreviewCanvas from './components/ScenePreviewCanvas';
 import { PlayheadPercent, PlayheadScrubber, PlayheadText } from './components/PlayheadViews';
 import { playhead } from './engine/playhead';
 import { useProjectHistory } from './engine/projectHistory';
-import { getScenes, pasteClips, splitAt } from './engine/timelineEdit';
+import { MAX_DURATION, getScenes, pasteClips, splitAt } from './engine/timelineEdit';
 import TimelinePanel, { formatTimeMMSS } from './components/TimelinePanel';
 import ApiExplorerModal from './components/ApiExplorerModal';
 import LoginScreen from './components/LoginScreen';
@@ -179,7 +181,22 @@ const AdminPanelModal = lazy(() =>
 /** Messages are checked at most this often; push notifications still arrive at once. */
 const INBOX_GAP_MS = 10 * 60 * 1000;
 
-const MAX_VIDEO_DURATION = 180; // 3 Minutes
+const MAX_VIDEO_DURATION = MAX_DURATION;
+/** About this many seconds of decoded voice stay in memory (roughly 50 MB). */
+const VOICE_MEMORY_SEC = 240;
+
+/** Every recorded or AI voice of a story, in the order they are heard. */
+function getVoiceBlocks(proj) {
+  const list = [];
+  (proj?.actors || []).forEach((actor) => {
+    if (actor.muted) return;
+    (actor.blocks || []).forEach((blk) => {
+      const src = blk.voiceClip?.audioUrl || blk.voiceClip?.audioBase64;
+      if (src && blk.voiceClip.mode !== 'browser-tts') list.push({ actor, blk, src });
+    });
+  });
+  return list.sort((a, b) => a.blk.startTime - b.blk.startTime);
+}
 
 function connectVoiceNodeWithFx(audioCtx, srcNode, destNode, clip, characterId) {
   srcNode.connect(destNode);
@@ -270,6 +287,8 @@ export default function App() {
   const [customCharacters, setCustomCharacters] = useState([]);
   const [charImportOpen, setCharImportOpen] = useState(false);
   const [savedProjects, setSavedProjects] = useState([]);
+  const [newStoryOpen, setNewStoryOpen] = useState(false);
+  const lastSavedRef = useRef(null);
   const [project, setProject] = useState(null);
   const [loading, setLoading] = useState(false);
 
@@ -315,7 +334,7 @@ export default function App() {
   const lastUiTimeCommitRef = useRef(0);
   const sharedAudioCtxRef = useRef(null);
   const audioBufferCacheRef = useRef(new Map());
-  const audioBufferLoadingRef = useRef(new Set());
+  const audioBufferLoadingRef = useRef(new Map());
   const drawStageFrameRef = useRef(null);
 
   // Modals, Notifications, Export
@@ -416,6 +435,8 @@ export default function App() {
   const activeTTSKeyRef = useRef(null);
   const dragStateRef = useRef(null);
   const exportRecorderRef = useRef(null);
+  const exportClockRef = useRef(null); // { audioCtx, dest, start, planned }
+  const lastTendRef = useRef(0);
 
   const showToast = (msg, type = 'info') => {
     setToast({ msg, type });
@@ -791,45 +812,96 @@ export default function App() {
     return sharedAudioCtxRef.current;
   };
 
-  // Preload & Decode Project Voice Clips into Memory Cache for Instant Mobile Multi-Clip Playback & Export
+  /** Decodes a voice for instant playback; resolves to null when it cannot be loaded. */
+  const loadVoice = (src) => {
+    const ready = audioBufferCacheRef.current.get(src);
+    if (ready) return Promise.resolve(ready);
+    const underway = audioBufferLoadingRef.current.get(src);
+    if (underway) return underway;
+    const job = (async () => {
+      try {
+        const resp = await fetch(src);
+        if (!resp.ok) return null;
+        const arr = await resp.arrayBuffer();
+        const decoded = await ensureUnlockedAudioCtx()?.decodeAudioData(arr);
+        if (decoded) audioBufferCacheRef.current.set(src, decoded);
+        return decoded || null;
+      } catch {
+        return null;
+      } finally {
+        audioBufferLoadingRef.current.delete(src);
+      }
+    })();
+    audioBufferLoadingRef.current.set(src, job);
+    return job;
+  };
+
+  /** Keeps the voices around the playhead decoded. All of a 20 minute video would not fit in a phone's memory. */
+  const tendVoices = (time, proj) => {
+    const cache = audioBufferCacheRef.current;
+    const near = new Set();
+    getVoiceBlocks(proj).forEach(({ blk, src }) => {
+      const end = blk.startTime + blk.duration;
+      if (blk.startTime < 20 || (end > time - 5 && blk.startTime < time + 60)) near.add(src);
+      if (end > time && blk.startTime < time + 30) loadVoice(src);
+    });
+    let seconds = 0;
+    cache.forEach((b) => { seconds += b.duration; });
+    if (seconds > VOICE_MEMORY_SEC) {
+      cache.forEach((b, src) => {
+        if (!near.has(src)) cache.delete(src);
+      });
+    }
+  };
+
+  // Voices are decoded in story order, until enough of them are in memory; the play loop fetches the rest
   useEffect(() => {
     if (!project?.actors) return;
     let cancelled = false;
-    const urls = [];
-    project.actors.forEach((act) => {
-      (act.blocks || []).forEach((blk) => {
-        const src = blk.voiceClip?.audioUrl || blk.voiceClip?.audioBase64;
-        if (src && blk.voiceClip?.mode !== 'browser-tts') {
-          urls.push(src);
-        }
-      });
-    });
-
     (async () => {
-      for (const src of urls) {
-        if (cancelled) break;
-        if (audioBufferCacheRef.current.has(src) || audioBufferLoadingRef.current.has(src)) continue;
-        audioBufferLoadingRef.current.add(src);
-        try {
-          const resp = await fetch(src);
-          if (!resp.ok) continue;
-          const arr = await resp.arrayBuffer();
-          const ctx = ensureUnlockedAudioCtx();
-          if (ctx) {
-            const decoded = await ctx.decodeAudioData(arr.slice(0));
-            audioBufferCacheRef.current.set(src, decoded);
-          }
-        } catch {
-        } finally {
-          audioBufferLoadingRef.current.delete(src);
-        }
+      let seconds = 0;
+      for (const { src } of getVoiceBlocks(project)) {
+        if (cancelled || seconds > VOICE_MEMORY_SEC * 0.75) break;
+        seconds += (await loadVoice(src))?.duration || 0;
       }
     })();
-
     return () => {
       cancelled = true;
     };
   }, [project]);
+
+  // An export runs in real time: keep the screen on, and pause while the tab is hidden,
+  // because the browser stops drawing there and the picture would be missing
+  useEffect(() => {
+    if (!isExporting) return undefined;
+    let lock = null;
+    let over = false;
+    const stayAwake = () =>
+      navigator.wakeLock?.request('screen').then((l) => {
+        if (over) l.release();
+        else lock = l;
+      }).catch(() => {});
+    const onVisibility = async () => {
+      const { audioCtx } = exportClockRef.current || {};
+      const recorder = exportRecorderRef.current;
+      if (!audioCtx || !recorder || recorder.state === 'inactive') return;
+      if (document.hidden) {
+        recorder.pause();
+        audioCtx.suspend().catch(() => {});
+      } else {
+        await audioCtx.resume().catch(() => {});
+        if (recorder.state === 'paused') recorder.resume();
+        stayAwake();
+      }
+    };
+    stayAwake();
+    document.addEventListener('visibilitychange', onVisibility);
+    return () => {
+      over = true;
+      document.removeEventListener('visibilitychange', onVisibility);
+      lock?.release().catch(() => {});
+    };
+  }, [isExporting]);
 
   // Scene effects: one player for watching, another one that feeds the exported video
   const soundscapeRef = useRef(null);
@@ -1044,6 +1116,33 @@ export default function App() {
       stopBrowserTTS();
       activeTTSKeyRef.current = null;
     }
+  };
+
+  /** Puts the voices of the next half minute into the video that is being recorded. */
+  const scheduleExportVoices = (time, proj) => {
+    const run = exportClockRef.current;
+    if (!run) return;
+    getVoiceBlocks(proj).forEach(({ actor, blk, src }) => {
+      const key = `${actor.instanceId}:${blk.id}`;
+      if (run.planned.has(key) || blk.startTime > time + 30) return;
+      run.planned.add(key);
+      loadVoice(src).then((buffer) => {
+        if (!buffer || run.audioCtx.state === 'closed') return;
+        const node = run.audioCtx.createBufferSource();
+        node.buffer = buffer;
+        const rate = Number(blk.voiceClip.pitchRate) || 1.0;
+        node.playbackRate.value = rate;
+        connectVoiceNodeWithFx(run.audioCtx, node, run.dest, blk.voiceClip, actor.characterId);
+        // Same part of the voice as in the preview: from trimStart until the block ends
+        const trimStart = Number(blk.voiceClip.trimStart) || 0;
+        const wait = Math.max(0, -trimStart);
+        const at = run.start + blk.startTime + wait;
+        const late = Math.max(0, run.audioCtx.currentTime - at);
+        const offset = (Math.max(0, trimStart) + late) * rate;
+        const play = (blk.duration - wait - late) * rate;
+        if (play > 0 && offset < buffer.duration) node.start(at + late, offset, play);
+      });
+    });
   };
 
   // Direct Canvas Renderer Function (Updated with latest studio state, invoked by 60fps RAF without React re-renders!)
@@ -1399,7 +1498,10 @@ export default function App() {
 
       if (isPlaying && proj) {
         const total = Math.min(MAX_VIDEO_DURATION, Math.max(5, Number(proj.duration) || 12));
-        let next = currentTimeRef.current + dt;
+        const exportClock = isExporting ? exportClockRef.current : null;
+        let next = exportClock
+          ? Math.max(currentTimeRef.current, exportClock.audioCtx.currentTime - exportClock.start)
+          : currentTimeRef.current + dt;
 
         if (next >= total) {
           stopAllAudio();
@@ -1437,6 +1539,11 @@ export default function App() {
           }
         }
 
+        if (now - lastTendRef.current > 1000) {
+          lastTendRef.current = now;
+          if (exportClock) scheduleExportVoices(currentTimeRef.current, proj);
+          tendVoices(currentTimeRef.current, proj);
+        }
         syncAudioAtTime(currentTimeRef.current, proj, isExporting);
         syncSceneSounds(currentTimeRef.current, proj, isExporting);
 
@@ -2408,8 +2515,9 @@ export default function App() {
   // -------------------------------------------------------------------------
   // Save / Load Project via REST Web API
   // -------------------------------------------------------------------------
+  /** Returns true when the project is stored. */
   const handleSaveProject = async () => {
-    if (!project) return;
+    if (!project) return false;
     setIsSaving(true);
     try {
       let saved;
@@ -2419,16 +2527,58 @@ export default function App() {
         saved = await createProject(project);
       }
       history.ignoreNext();
+      lastSavedRef.current = saved;
       setProject(saved);
       const [list, storageEst] = await Promise.all([fetchProjects(), getDeviceStorageStats()]);
       setSavedProjects(list);
       setDeviceStorageMB(storageEst.usedMB || 0);
       showToast('Saved locally on your Phone/Browser Storage (Zero Server Load)!');
+      return true;
     } catch (err) {
       showToast('Save failed: ' + err.message, 'error');
+      return false;
     } finally {
       setIsSaving(false);
     }
+  };
+
+  const openNewStory = () => {
+    if (isExporting) return;
+    stopAllAudio();
+    setIsPlaying(false);
+    setProjectsMenuOpen(false);
+    setNewStoryOpen(true);
+  };
+
+  /** Opens an empty story. Returns false when the old one had to be saved first and could not be. */
+  const handleCreateStory = async ({ title, sceneId, duration }, saveFirst) => {
+    if (saveFirst && !(await handleSaveProject())) return false;
+    history.reset();
+    currentTimeRef.current = 0;
+    setCurrentTime(0);
+    setProject({
+      id: null,
+      isTemplate: false,
+      title,
+      description: '',
+      sceneId,
+      timeOfDay: 'day',
+      duration,
+      showSubtitles: true,
+      sceneSettings: { ...DEFAULT_SCENE_SETTINGS },
+      sceneClips: [{ id: 'sc-1', sceneId, startTime: 0, duration }],
+      props: [],
+      actors: [],
+    });
+    setLoadCount((n) => n + 1);
+    setSelectedSceneClipId('sc-1');
+    setSelectedActorId(null);
+    setSelectedBlockId(null);
+    setLeftTab('characters');
+    setMobilePanel('assets');
+    setNewStoryOpen(false);
+    showToast('নতুন গল্প তৈরি। এবার একটা চরিত্র বেছে নিন');
+    return true;
   };
 
   const handleOpenSavedProject = async (projId) => {
@@ -2463,7 +2613,7 @@ export default function App() {
   };
 
   // -------------------------------------------------------------------------
-  // Video Export (.webm / .mp4 Canvas + Mixed AI Audio Tracks up to 3 Minutes)
+  // Video Export (.webm / .mp4 Canvas + Mixed AI Audio Tracks up to 20 Minutes)
   // -------------------------------------------------------------------------
   const handleExportVideo = async () => {
     const canvas = canvasRef.current;
@@ -2503,36 +2653,9 @@ export default function App() {
       if (project.soundEffects !== false) await prepareSounds(soundClips);
       exportSoundscapeRef.current = createSoundscape(audioCtx, dest);
 
-      for (const actor of project.actors || []) {
-        if (actor.muted) continue;
-        for (const blk of actor.blocks || []) {
-          const clipSrc = blk.voiceClip?.audioUrl || blk.voiceClip?.audioBase64;
-          if (clipSrc && blk.voiceClip?.mode !== 'browser-tts') {
-            try {
-              let decoded = audioBufferCacheRef.current.get(clipSrc);
-              if (!decoded) {
-                const resp = await fetch(clipSrc);
-                const arr = await resp.arrayBuffer();
-                decoded = await audioCtx.decodeAudioData(arr.slice(0));
-                audioBufferCacheRef.current.set(clipSrc, decoded);
-              }
-              const src = audioCtx.createBufferSource();
-              src.buffer = decoded;
-              src.playbackRate.value = Number(blk.voiceClip.pitchRate) || 1.0;
-              connectVoiceNodeWithFx(audioCtx, src, dest, blk.voiceClip, actor.characterId);
-              // Same part of the voice as in the preview: from trimStart until the block ends
-              const rate = src.playbackRate.value;
-              const trimStart = Number(blk.voiceClip.trimStart) || 0;
-              const wait = Math.max(0, -trimStart);
-              const offset = Math.max(0, trimStart) * rate;
-              const play = (blk.duration - wait) * rate;
-              if (play > 0 && offset < decoded.duration) {
-                src.start(audioCtx.currentTime + blk.startTime + wait, offset, play);
-              }
-            } catch {}
-          }
-        }
-      }
+      // The picture follows this clock, so voice and mouth stay together for the whole video
+      const clockRun = { audioCtx, dest, start: 0, planned: new Set() };
+      await Promise.all(getVoiceBlocks(project).filter(({ blk }) => blk.startTime < 30).map(({ src }) => loadVoice(src)));
 
       const combinedTracks = [
         ...canvasStream.getVideoTracks(),
@@ -2556,8 +2679,9 @@ export default function App() {
           ];
       const mimeType = candidates.find((m) => MediaRecorder.isTypeSupported(m)) || '';
 
-      // HD frames need more data per second than the browser's default
-      const quality = { videoBitsPerSecond: isMobileDevice ? 5_000_000 : 9_000_000 };
+      // HD frames need more data per second than the browser's default; a long video must still fit in memory
+      const long = (Number(project.duration) || 12) > 5 * 60;
+      const quality = { videoBitsPerSecond: (isMobileDevice ? 5_000_000 : 9_000_000) * (long ? 0.55 : 1) };
       const recorder = mimeType
         ? new MediaRecorder(combinedStream, { mimeType, ...quality })
         : new MediaRecorder(combinedStream, quality);
@@ -2572,6 +2696,7 @@ export default function App() {
           keepAliveOsc.stop();
         } catch {}
         exportSoundscapeRef.current = null;
+        exportClockRef.current = null;
         audioCtx.close().catch(() => {});
         const finalMime = recorder.mimeType || mimeType || 'video/webm';
         const ext = finalMime.includes('mp4') ? 'mp4' : 'webm';
@@ -2594,9 +2719,13 @@ export default function App() {
       };
 
       exportRecorderRef.current = recorder;
-      recorder.start(150);
+      clockRun.start = audioCtx.currentTime;
+      exportClockRef.current = clockRun;
+      scheduleExportVoices(0, project);
+      recorder.start(1000);
       setIsPlaying(true);
     } catch (err) {
+      exportClockRef.current = null;
       setIsExporting(false);
       showToast('Export failed: ' + err.message, 'error');
     }
@@ -2726,7 +2855,7 @@ export default function App() {
       }
     }
     if (!next) {
-      showToast('ভিডিও সর্বোচ্চ ৩ মিনিট, আর দৃশ্য যোগ করা যাবে না', 'error');
+      showToast('ভিডিও সর্বোচ্চ ২০ মিনিট, আর দৃশ্য যোগ করা যাবে না', 'error');
       return;
     }
     const clip = next.project.sceneClips.find((c) => `s:${c.id}` === next.keys[0]);
@@ -3038,13 +3167,17 @@ export default function App() {
           </button>
 
           <button
-            className={`btn-ghost ${project?.showSubtitles !== false ? 'active-toggle' : ''}`}
+            className={`btn-ghost subtitle-btn ${project?.showSubtitles !== false ? 'active-toggle' : ''}`}
             onClick={() =>
               setProject((p) => ({ ...p, showSubtitles: p.showSubtitles === false }))
             }
             title="Toggle Dialogue Subtitles on Video"
           >
-            <Subtitles size={15} /> Subtitles
+            <Subtitles size={15} /> <span>Subtitles</span>
+          </button>
+
+          <button type="button" className="btn-primary btn-new-story" onClick={openNewStory} disabled={isExporting} title="খালি একটা গল্প শুরু করুন">
+            <FilePlus2 size={15} /> নতুন গল্প
           </button>
 
           <button
@@ -3063,8 +3196,8 @@ export default function App() {
             <Save size={15} /> {isSaving ? 'Saving...' : 'Save'}
           </button>
 
-          <button className="btn-secondary" onClick={() => setApiModalOpen(true)}>
-            <Code2 size={15} /> Web API
+          <button className="btn-secondary web-api-btn" title="Web API" aria-label="Web API" onClick={() => setApiModalOpen(true)}>
+            <Code2 size={15} /> <span>Web API</span>
           </button>
 
           <button
@@ -3083,7 +3216,7 @@ export default function App() {
               onClick={() => setAdminModalOpen(true)}
               title="Open Super Admin Control Panel"
             >
-              <ShieldCheck size={15} /> Admin Panel
+              <ShieldCheck size={15} /> <span>Admin Panel</span>
             </button>
           )}
 
@@ -3170,6 +3303,9 @@ export default function App() {
                   <h4>🎬 রেডি স্টোরি ও টেমপ্লেট</h4>
                   <p>AI ভয়েসসহ ২ মিনিটের ৪টা আর ১ মিনিটের ৩টা গল্প। Timeline চাপলে দেখবেন কীভাবে বানানো, নিজের মতো বদলাতেও পারবেন</p>
                 </div>
+                <button type="button" className="btn-primary new-story-wide" onClick={openNewStory} disabled={isExporting}>
+                  <FilePlus2 size={15} /> নতুন গল্প বানান
+                </button>
                 {catalog.templates.map((tpl) => {
                   const sceneCount = Array.isArray(tpl.sceneClips) ? tpl.sceneClips.length : 1;
                   return (
@@ -3516,6 +3652,7 @@ export default function App() {
                     <PlayheadPercent duration={project?.duration || 60} />
                   </strong>{' '}
                   (<PlayheadText format={formatTimeMMSS} duration={project?.duration || 60} />)
+                  {' '}শেষ না হওয়া পর্যন্ত এই ট্যাব খোলা রাখুন
                 </span>
                 <button
                   type="button"
@@ -4392,13 +4529,13 @@ export default function App() {
                         type="number"
                         className="studio-input"
                         min={0.5}
-                        max={180}
+                        max={MAX_VIDEO_DURATION}
                         step={0.5}
                         value={selectedBlock.duration}
                         onChange={(e) =>
                           updateBlockField(selectedActor.instanceId, selectedBlock.id, {
                             duration: Math.min(
-                              180,
+                              MAX_VIDEO_DURATION,
                               Math.max(0.5, Number(e.target.value) || 1)
                             ),
                           })
@@ -4916,6 +5053,9 @@ export default function App() {
                 ✕
               </button>
             </div>
+            <button type="button" className="btn-primary new-story-wide" onClick={openNewStory} disabled={isExporting}>
+              <FilePlus2 size={15} /> নতুন গল্প
+            </button>
             {savedProjects.length === 0 && (
               <div className="dropdown-empty">No saved projects yet</div>
             )}
@@ -4941,6 +5081,15 @@ export default function App() {
             ))}
           </div>
         </>
+      )}
+
+      {newStoryOpen && (
+        <NewStoryModal
+          scenes={catalog.scenes}
+          unsaved={history.canUndo && project !== lastSavedRef.current}
+          onCreate={handleCreateStory}
+          onClose={() => setNewStoryOpen(false)}
+        />
       )}
 
       {/* OpenRouter API Key Connect Popup Modal */}

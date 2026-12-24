@@ -309,7 +309,7 @@ textarea {
 /* 3-Column Studio Body */
 .studio-main {
   display: grid;
-  grid-template-columns: 310px 1fr 315px;
+  grid-template-columns: 310px minmax(0, 1fr) 315px;
   min-height: 0;
   overflow: hidden;
 }
@@ -4205,4 +4205,89 @@ body.timeline-dragging * {
 .prop-selected input[type='range'] {
   flex: 1;
   min-width: 0;
+}
+
+/* New story */
+.btn-new-story,
+.new-story-actions button {
+  white-space: nowrap;
+}
+.new-story-modal .modal-body {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.new-story-row {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 12px;
+  margin-top: 6px;
+}
+.new-story-warn {
+  margin: 6px 0 0;
+  color: #fde047;
+  font-size: 13px;
+}
+.new-story-actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 8px;
+  margin-top: 10px;
+}
+.new-story-wide {
+  width: 100%;
+  justify-content: center;
+  margin-bottom: 10px;
+}
+@media (max-width: 1024px) {
+  .btn-new-story {
+    order: -4;
+  }
+}
+
+/* Computer header: one line, the story's name always readable, nothing pushed off the screen */
+@media (min-width: 1025px) {
+  .studio-shell {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .brand-group {
+    flex-shrink: 0;
+  }
+  .project-title-box {
+    flex: 1 1 150px;
+    min-width: 130px;
+    max-width: 260px;
+  }
+  .header-controls {
+    min-width: 0;
+    overflow-x: auto;
+    scrollbar-width: none;
+  }
+  .header-controls > * {
+    flex-shrink: 0;
+    white-space: nowrap;
+  }
+}
+@media (min-width: 1025px) and (max-width: 1750px) {
+  .header-controls {
+    gap: 5px;
+  }
+  .header-controls > button {
+    padding-left: 9px;
+    padding-right: 9px;
+  }
+  /* The same panel opens from the tabs on the right */
+  .desktop-scene-btn,
+  .api-pill,
+  .web-api-btn span {
+    display: none;
+  }
+}
+@media (min-width: 1025px) and (max-width: 1500px) {
+  .brand-text-wrap,
+  .btn-admin-hdr span,
+  .subtitle-btn span {
+    display: none;
+  }
 }

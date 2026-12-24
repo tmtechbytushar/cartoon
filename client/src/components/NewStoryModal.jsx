@@ -1,0 +1,103 @@
+import React, { useMemo, useState } from 'react';
+import { FilePlus2 } from 'lucide-react';
+
+const LENGTHS = [
+  [30, '৩০ সেকেন্ড'],
+  [60, '১ মিনিট'],
+  [120, '২ মিনিট'],
+  [180, '৩ মিনিট'],
+  [300, '৫ মিনিট'],
+  [600, '১০ মিনিট'],
+  [900, '১৫ মিনিট'],
+  [1200, '২০ মিনিট'],
+];
+
+/** Name, first scene and length of a new, empty story. */
+export default function NewStoryModal({ scenes, unsaved, onCreate, onClose }) {
+  const [title, setTitle] = useState('');
+  const [sceneId, setSceneId] = useState(scenes.some((s) => s.id === 'village') ? 'village' : scenes[0]?.id);
+  const [duration, setDuration] = useState(60);
+  const [busy, setBusy] = useState(false);
+
+  const groups = useMemo(() => {
+    const map = new Map();
+    scenes.forEach((s) => map.set(s.category || 'Other', [...(map.get(s.category || 'Other') || []), s]));
+    return [...map];
+  }, [scenes]);
+
+  const create = async (saveFirst) => {
+    setBusy(true);
+    const done = await onCreate({ title: title.trim() || 'আমার নতুন গল্প', sceneId, duration }, saveFirst);
+    if (!done) setBusy(false);
+  };
+
+  return (
+    <div className="modal-backdrop" onClick={onClose}>
+      <form
+        className="modal-card modal-card-md new-story-modal"
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby="new-story-title"
+        onClick={(e) => e.stopPropagation()}
+        onKeyDown={(e) => {
+          e.stopPropagation();
+          if (e.key === 'Escape') onClose();
+        }}
+        onSubmit={(e) => {
+          e.preventDefault();
+          if (!busy) create(unsaved);
+        }}
+      >
+        <div className="modal-header">
+          <div className="modal-title-row">
+            <FilePlus2 size={20} className="accent-icon" />
+            <div>
+              <h3 id="new-story-title">নতুন গল্প</h3>
+              <p>খালি গল্প খুলবে। পরে সবকিছু বদলানো যাবে।</p>
+            </div>
+          </div>
+          <button type="button" className="icon-btn" aria-label="বন্ধ করুন" onClick={onClose}>
+            ✕
+          </button>
+        </div>
+        <div className="modal-body">
+          <label className="field-label" htmlFor="ns-title">গল্পের নাম</label>
+          <input id="ns-title" className="studio-input" value={title} maxLength={80} autoFocus placeholder="যেমন: রহিমের একদিন" onChange={(e) => setTitle(e.target.value)} />
+          <div className="new-story-row">
+            <div>
+              <label className="field-label" htmlFor="ns-scene">প্রথম দৃশ্য</label>
+              <select id="ns-scene" className="studio-input" value={sceneId} onChange={(e) => setSceneId(e.target.value)}>
+                {groups.map(([name, list]) => (
+                  <optgroup key={name} label={name}>
+                    {list.map((s) => (
+                      <option key={s.id} value={s.id}>{s.name}</option>
+                    ))}
+                  </optgroup>
+                ))}
+              </select>
+            </div>
+            <div>
+              <label className="field-label" htmlFor="ns-length">ভিডিওর দৈর্ঘ্য</label>
+              <select id="ns-length" className="studio-input" value={duration} onChange={(e) => setDuration(Number(e.target.value))}>
+                {LENGTHS.map(([sec, label]) => (
+                  <option key={sec} value={sec}>{label}</option>
+                ))}
+              </select>
+            </div>
+          </div>
+          {unsaved && <p className="new-story-warn">এখনকার গল্পে করা বদল সেভ করা নেই।</p>}
+          <div className="new-story-actions">
+            {unsaved && (
+              <button type="button" className="btn-secondary" disabled={busy} onClick={() => create(false)}>
+                সেভ না করে শুরু করুন
+              </button>
+            )}
+            <button type="submit" className="btn-primary" disabled={busy}>
+              {unsaved ? 'সেভ করে শুরু করুন' : 'শুরু করুন'}
+            </button>
+          </div>
+        </div>
+      </form>
+    </div>
+  );
+}
