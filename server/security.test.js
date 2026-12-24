@@ -1,0 +1,162 @@
+// Runs the real server on a private, empty data folder and tries to misuse it
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const { spawn } = require('child_process');
+const crypto = require('crypto');
+const fs = require('fs');
+const http = require('http');
+const os = require('os');
+const path = require('path');
+const { createJsonStore } = require('./jsonStore');
+
+const PORT = 4178;
+const SECRET = 'only-for-this-test-0123456789';
+const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'toon-test-'));
+const DB = path.join(dir, 'data', 'db.json');
+const PNG = `data:image/png;base64,${Buffer.concat([Buffer.from('89504e470d0a1a0a', 'hex'), Buffer.alloc(40)]).toString('base64')}`;
+let server;
+
+const token = (id, secret = SECRET) => {
+  const part = (o) => Buffer.from(JSON.stringify(o)).toString('base64url');
+  const body = `${part({ alg: 'HS256', typ: 'JWT' })}.${part({ sub: id, exp: Math.floor(Date.now() / 1000) + 3600 })}`;
+  return `${body}.${crypto.createHmac('sha256', secret).update(body).digest('base64url')}`;
+};
+
+const call = (method, url, { as, body, headers = {} } = {}) =>
+  new Promise((resolve, reject) => {
+    const data = body === undefined ? null : typeof body === 'string' ? body : JSON.stringify(body);
+    const req = http.request(
+      {
+        port: PORT, method, path: url,
+        headers: {
+          host: 'cartoon.mehmedit.com',
+          ...(data ? { 'content-type': 'application/json', 'content-length': Buffer.byteLength(data) } : {}),
+          ...(as ? { authorization: `Bearer ${token(as)}` } : {}),
+          ...headers,
+        },
+      },
+      (res) => {
+        let text = '';
+        res.on('data', (d) => { text += d; }).on('end', () => {
+          let json = null;
+          try { json = JSON.parse(text); } catch {}
+          resolve({ status: res.statusCode, headers: res.headers, text, json });
+        });
+      }
+    );
+    req.on('error', reject);
+    if (data) req.write(data);
+    req.end();
+  });
+
+test.before(async () => {
+  const user = (id, more = {}) => ({ id, email: `${id}@example.com`, name: id, role: 'user', status: 'active', ...more });
+  fs.mkdirSync(path.join(dir, 'data'));
+  fs.writeFileSync(DB, JSON.stringify({
+    users: [user('a'), user('b'), user('admin', { role: 'admin' }), user('gone', { role: 'admin', status: 'blocked' }), user('limited', { permissions: { canImportChar: false } })],
+    settings: { googleClientId: 'real.apps.googleusercontent.com' }, projects: [], voices: [], customCharacters: [],
+  }));
+  server = spawn(process.execPath, [path.join(__dirname, 'index.js')], {
+    env: { ...process.env, APP_DATA_DIR: dir, JWT_SECRET: SECRET, PORT: String(PORT), GOOGLE_CLIENT_ID: '', ADMIN_SETUP_KEY: '' },
+    stdio: 'ignore',
+  });
+  for (let i = 0; i < 100; i++) {
+    try { await call('GET', '/api/v1/health'); return; } catch { await new Promise((r) => setTimeout(r, 100)); }
+  }
+  throw new Error('The server did not start');
+});
+
+test.after(() => {
+  server?.kill();
+  fs.rmSync(dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 });
+});
+
+test('nobody outside can change the Google client ID', async () => {
+  for (const headers of [{}, { 'x-forwarded-host': 'localhost' }, { host: 'localhost' }]) {
+    const res = await call('POST', '/api/v1/auth/setup-client-id', { headers, body: { googleClientId: 'evil.apps.googleusercontent.com' } });
+    assert.equal(res.status, 403);
+  }
+  assert.equal(JSON.parse(fs.readFileSync(DB, 'utf8')).settings.googleClientId, 'real.apps.googleusercontent.com');
+});
+
+test('only real pictures are accepted, whatever they claim to be', async () => {
+  const svg = Buffer.from('<svg xmlns="http://www.w3.org/2000/svg"><script>1</script></svg>').toString('base64');
+  for (const type of ['svg+xml', 'png']) {
+    assert.equal((await call('POST', '/api/v1/custom-characters', { as: 'a', body: { name: 'x', imageDataUrl: `data:image/${type};base64,${svg}` } })).status, 400);
+  }
+  const ok = await call('POST', '/api/v1/custom-characters', { as: 'a', body: { name: 'x', imageDataUrl: PNG } });
+  assert.equal(ok.status, 201);
+  const file = await call('GET', ok.json.imageUrl);
+  assert.equal(file.headers['content-type'], 'image/png');
+  assert.match(file.headers['content-security-policy'], /sandbox/);
+  // Another user can neither claim nor delete it
+  assert.equal((await call('POST', '/api/v1/custom-characters', { as: 'b', body: { name: 'y', imageDataUrl: ok.json.imageUrl } })).status, 400);
+  assert.equal((await call('DELETE', `/api/v1/custom-characters/${ok.json.id}`, { as: 'b' })).status, 404);
+  assert.equal((await call('GET', ok.json.imageUrl)).status, 200);
+  assert.equal((await call('DELETE', `/api/v1/custom-characters/${ok.json.id}`, { as: 'a' })).status, 200);
+  assert.equal((await call('GET', ok.json.imageUrl)).status, 404);
+});
+
+test('the right to import characters is checked on the server', async () => {
+  assert.equal((await call('POST', '/api/v1/custom-characters', { as: 'limited', body: { name: 'x', imageDataUrl: PNG } })).status, 403);
+});
+
+test('recordings are only listed for their owner', async () => {
+  assert.equal((await call('POST', '/api/v1/voice/upload', { as: 'a', body: { audioBase64: 'AAAA', transcript: 'private' } })).status, 201);
+  assert.equal((await call('GET', '/api/v1/voice')).status, 401);
+  assert.deepEqual((await call('GET', '/api/v1/voice', { as: 'b' })).json, []);
+  assert.equal((await call('GET', '/api/v1/voice', { as: 'a' })).json.length, 1);
+});
+
+test('admin pages: admins only, and not blocked ones', async () => {
+  assert.equal((await call('GET', '/api/v1/admin/overview')).status, 401);
+  assert.equal((await call('GET', '/api/v1/admin/overview', { as: 'a' })).status, 403);
+  assert.equal((await call('GET', '/api/v1/admin/overview', { as: 'gone' })).status, 403);
+  assert.equal((await call('GET', '/api/v1/admin/overview', { as: 'admin' })).status, 200);
+});
+
+test('projects of others stay out of reach', async () => {
+  const mine = await call('POST', '/api/v1/projects', { as: 'a', body: { title: 'mine' } });
+  assert.equal(mine.status, 201);
+  assert.equal((await call('GET', `/api/v1/projects/${mine.json.id}`, { as: 'b' })).status, 404);
+  assert.equal((await call('DELETE', `/api/v1/projects/${mine.json.id}`, { as: 'b' })).status, 404);
+});
+
+test('safe headers, and errors that tell nothing about the server', async () => {
+  const page = await call('GET', '/api/v1/health');
+  assert.equal(page.headers['x-frame-options'], 'SAMEORIGIN');
+  assert.equal(page.headers['x-content-type-options'], 'nosniff');
+  assert.equal(page.headers['x-powered-by'], undefined);
+  const bad = await call('POST', '/api/v1/auth/logout', { body: '{bad' });
+  assert.equal(bad.status, 400);
+  assert.deepEqual(Object.keys(bad.json), ['error']);
+  assert.equal((await call('POST', '/api/v1/voice/upload', { body: { audioBase64: 'A'.repeat(2e6) } })).status, 413);
+  assert.equal((await call('GET', '/api/v1/nope')).status, 404);
+});
+
+test('a damaged data file never becomes an empty one', () => {
+  const file = path.join(dir, 'store.json');
+  const store = createJsonStore(file);
+  assert.equal(store.read(), null);
+  store.write({ users: [1] });
+  store.write({ users: [1, 2] });
+  for (const damage of ['{"users":[1', '', '\0\0\0\0']) {
+    fs.writeFileSync(file, damage);
+    assert.deepEqual(store.read().users, [1]);
+  }
+  fs.rmSync(file);
+  assert.deepEqual(store.read().users, [1]);
+  fs.writeFileSync(file, '{');
+  fs.writeFileSync(`${file}.last-good`, '{');
+  assert.throws(() => store.read());
+});
+
+// Last, because it uses up the allowance of everybody who is not signed in
+test('made-up tokens do not get around the request limit', async () => {
+  let refused = 0;
+  for (let i = 0; i < 320; i++) {
+    if ((await call('GET', '/api/v1/health', { headers: { authorization: `Bearer ${token('x', `wrong${i}`)}` } })).status === 429) refused += 1;
+  }
+  assert.ok(refused > 0);
+  assert.equal((await call('GET', '/api/v1/health', { as: 'a' })).status, 200);
+});

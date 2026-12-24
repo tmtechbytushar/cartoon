@@ -39,9 +39,11 @@ const {
 const azureTts = require('./azureTts');
 const { readAdsense, adsenseForAdmin, validateAdsense, studioAd } = require('./adsense');
 const { createPublicPages } = require('./publicPages');
+const { createJsonStore } = require('./jsonStore');
 
 const app = express();
 app.set('trust proxy', 1);
+app.disable('x-powered-by');
 
 const PORT = process.env.PORT || 4000;
 const PUBLIC_URL = (process.env.PUBLIC_URL || 'https://cartoon.mehmedit.com').replace(/\/+$/, '');
@@ -79,6 +81,7 @@ const DATA_DIR = path.join(STORAGE_ROOT, 'data');
 const UPLOADS_DIR = path.join(UPLOADS_ROOT, 'audio');
 const CHAR_UPLOADS_DIR = path.join(UPLOADS_ROOT, 'characters');
 const DB_PATH = path.join(DATA_DIR, 'db.json');
+const store = createJsonStore(DB_PATH);
 const SECRET_PATH = path.join(DATA_DIR, 'jwt.secret');
 const AZURE_KEY_PATH = path.join(DATA_DIR, 'azure-speech.json');
 
@@ -110,8 +113,9 @@ function getJwtSecret() {
 const JWT_SECRET = getJwtSecret();
 
 function loadDb() {
-  let db = null;
-  if (!fs.existsSync(DB_PATH)) {
+  // Throws when the data is damaged and cannot be restored: an error page is better than an empty site
+  let db = store.read();
+  if (!db) {
     db = {
       users: [],
       customCharacters: [],
@@ -126,13 +130,8 @@ function loadDb() {
       })),
       voices: [],
     };
-    fs.writeFileSync(DB_PATH, JSON.stringify(db, null, 2), 'utf8');
+    store.write(db);
     return db;
-  }
-  try {
-    db = JSON.parse(fs.readFileSync(DB_PATH, 'utf8'));
-  } catch (err) {
-    db = { users: [], customCharacters: [], settings: {}, projects: [], voices: [] };
   }
   if (!Array.isArray(db.users)) db.users = [];
   if (!Array.isArray(db.customCharacters)) db.customCharacters = [];
@@ -144,7 +143,7 @@ function loadDb() {
 }
 
 function saveDb(db) {
-  fs.writeFileSync(DB_PATH, JSON.stringify(db, null, 2), 'utf8');
+  store.write(db);
 }
 
 // --- Storage quota helpers ---------------------------------------------------
@@ -204,12 +203,11 @@ function rateLimit({ windowMs, max, keyFn, message }) {
 const apiRateLimit = rateLimit({
   windowMs: 60 * 1000,
   max: 300,
-  // Behind the hosting proxy req.ip may be shared, so prefer the session token as the key.
+  // Behind the hosting proxy req.ip may be shared, so a signed-in user counts on their own.
+  // Only a genuine session does: made-up tokens would otherwise each get a fresh allowance.
   keyFn: (req) => {
-    const auth = req.headers.authorization || '';
-    return auth.startsWith('Bearer ')
-      ? `tok:${crypto.createHash('sha256').update(auth).digest('hex').slice(0, 16)}`
-      : `ip:${req.ip}`;
+    const session = sessionOf(req);
+    return session ? `user:${session.sub}` : `ip:${req.ip}`;
   },
   message: 'Too many requests. একটু পরে আবার চেষ্টা করুন।',
 });
@@ -335,10 +333,15 @@ function formatPublicUser(user) {
   };
 }
 
+/** The signed session of a request, or null. Says nothing yet about whether the user still exists. */
+function sessionOf(req) {
+  const header = req.headers.authorization || '';
+  const session = header.startsWith('Bearer ') ? verifySessionToken(header.slice(7).trim()) : null;
+  return session?.sub ? session : null;
+}
+
 function extractUserFromReq(req) {
-  const authHeader = req.headers.authorization || '';
-  const token = authHeader.startsWith('Bearer ') ? authHeader.slice(7).trim() : '';
-  const decoded = verifySessionToken(token);
+  const decoded = sessionOf(req);
   if (!decoded?.sub) return null;
   const db = loadDb();
   req.siteSettings = db.settings;
@@ -387,6 +390,9 @@ function requireAdmin(req, res, next) {
   if (!isAdminEmail(user.email) && user.role !== 'admin') {
     return res.status(403).json({ error: 'Admin access denied.' });
   }
+  if (!isAdminEmail(user.email) && user.status === 'blocked') {
+    return res.status(403).json({ blocked: true, error: 'আপনার অ্যাকাউন্টটি স্থগিত করা হয়েছে।' });
+  }
   req.user = user;
   req.isAdmin = true;
   next();
@@ -412,6 +418,13 @@ if (process.env.ALLOWED_ORIGINS) {
 app.use((req, res, next) => {
   // Essential for Google Identity Services OAuth popup on HTTPS domains
   res.setHeader('Cross-Origin-Opener-Policy', 'same-origin-allow-popups');
+  res.setHeader('X-Content-Type-Options', 'nosniff');
+  res.setHeader('Referrer-Policy', 'strict-origin-when-cross-origin');
+  // No other site may show this one inside its own page
+  res.setHeader('X-Frame-Options', 'SAMEORIGIN');
+  res.setHeader('Content-Security-Policy', "frame-ancestors 'self'; object-src 'none'; base-uri 'self'");
+  res.setHeader('Permissions-Policy', 'camera=(), geolocation=(), payment=(), microphone=(self)');
+  if (req.secure) res.setHeader('Strict-Transport-Security', 'max-age=15552000');
   next();
 });
 
@@ -428,12 +441,20 @@ app.use(
 );
 app.set('trust proxy', 1);
 app.use('/api', apiRateLimit);
-app.use(express.json({ limit: '25mb' }));
+// Large bodies only from signed-in users on the routes that take files
+const smallJson = express.json({ limit: '1mb' });
+const largeJson = express.json({ limit: '25mb' });
+const TAKES_FILES = /^\/api\/v1\/(voice\/upload|custom-characters|projects)(\/|$)/;
+app.use((req, res, next) =>
+  (TAKES_FILES.test(req.path) && sessionOf(req) ? largeJson : smallJson)(req, res, next)
+);
 app.use(
   '/uploads',
   (req, res, next) => {
     res.setHeader('Access-Control-Allow-Origin', '*');
     res.setHeader('Cross-Origin-Resource-Policy', 'cross-origin');
+    // Uploaded files are only ever pictures and sounds: nothing in them may run as a page
+    res.setHeader('Content-Security-Policy', "default-src 'none'; style-src 'unsafe-inline'; sandbox");
     next();
   },
   express.static(UPLOADS_ROOT)
@@ -442,10 +463,22 @@ app.use(
 // ---------------------------------------------------------------------------
 // Google OAuth 2.0 Authentication Endpoints
 // ---------------------------------------------------------------------------
+/** Someone at this computer itself. The host name alone proves nothing: anyone can send any name. */
+function isLocalRequest(req) {
+  const forwarded = Object.keys(req.headers).some((h) => h.startsWith('x-forwarded-') || h === 'forwarded' || h === 'x-real-ip');
+  const host = String(req.headers.host || '').toLowerCase().replace(/:\d+$/, '');
+  const from = String(req.socket.remoteAddress || '').replace(/^::ffff:/, '');
+  return !forwarded && ['localhost', '127.0.0.1', '[::1]'].includes(host) && ['127.0.0.1', '::1'].includes(from) && STORAGE_ROOT === __dirname;
+}
+
+function sameSecret(given, expected) {
+  const hash = (v) => crypto.createHash('sha256').update(String(v)).digest();
+  return Boolean(expected) && crypto.timingSafeEqual(hash(given), hash(expected));
+}
+
 app.get('/api/v1/auth/config', (req, res) => {
   const googleClientId = getConfiguredGoogleClientId();
-  const host = String(req.hostname || '').toLowerCase();
-  const isLocalhost = host === 'localhost' || host === '127.0.0.1' || host === '::1';
+  const isLocalhost = isLocalRequest(req);
   res.json({
     ok: true,
     configured: Boolean(googleClientId),
@@ -456,15 +489,12 @@ app.get('/api/v1/auth/config', (req, res) => {
   });
 });
 
-app.post('/api/v1/auth/setup-client-id', (req, res) => {
+app.post('/api/v1/auth/setup-client-id', authRateLimit, (req, res) => {
   const existing = getConfiguredGoogleClientId();
-  const host = String(req.hostname || '').toLowerCase();
-  const isLocalhost = host === 'localhost' || host === '127.0.0.1' || host === '::1';
-  const setupKey = (req.body?.setupKey || '').trim();
-  const allowedByAdminKey =
-    Boolean(process.env.ADMIN_SETUP_KEY) && setupKey === process.env.ADMIN_SETUP_KEY;
+  const isLocalhost = isLocalRequest(req);
+  const allowedByAdminKey = sameSecret(String(req.body?.setupKey || '').trim(), process.env.ADMIN_SETUP_KEY);
 
-  if (existing && !allowedByAdminKey && !isLocalhost) {
+  if (existing && !allowedByAdminKey) {
     return res.status(403).json({
       error: 'Google Client ID is already configured. Update GOOGLE_CLIENT_ID in .env on the server.',
     });
@@ -634,10 +664,8 @@ app.post('/api/v1/auth/google', authRateLimit, async (req, res) => {
       user: formatPublicUser(user),
     });
   } catch (err) {
-    res.status(500).json({
-      error: 'Google sign-in verification error',
-      details: err.message,
-    });
+    console.error('Google sign-in failed:', err.message);
+    res.status(500).json({ error: 'Google দিয়ে লগইন করা যায়নি। একটু পরে আবার চেষ্টা করুন।' });
   }
 });
 
@@ -816,12 +844,14 @@ async function dispatchFirebasePushAndSync(db, notifRecord, targetUsers) {
 
         // Clean up expired/uninstalled browser FCM tokens automatically
         if (deadTokens.size > 0) {
-          db.users.forEach((u) => {
+          // Sending took a while: others may have saved in the meantime
+          const fresh = loadDb();
+          fresh.users.forEach((u) => {
             if (Array.isArray(u.fcmTokens)) {
               u.fcmTokens = u.fcmTokens.filter((t) => !deadTokens.has(t));
             }
           });
-          saveDb(db);
+          saveDb(fresh);
         }
       }
     } catch (err) {
@@ -1107,6 +1137,7 @@ app.put('/api/v1/admin/firebase', requireAdmin, async (req, res) => {
   }
 
   let verifiedFcm = false;
+  const settings = db.settings.firebase;
   if (serviceAccountJson) {
     let parsedSa = serviceAccountJson;
     if (typeof serviceAccountJson === 'string' && serviceAccountJson.trim()) {
@@ -1127,7 +1158,7 @@ app.put('/api/v1/admin/firebase', requireAdmin, async (req, res) => {
           error: `Firebase Service Account ভেরিফাই ব্যর্থ: ${err.message}`,
         });
       }
-      db.settings.firebase.serviceAccount = {
+      settings.serviceAccount = {
         project_id: parsedSa.project_id,
         client_email: parsedSa.client_email,
         private_key: parsedSa.private_key,
@@ -1135,7 +1166,10 @@ app.put('/api/v1/admin/firebase', requireAdmin, async (req, res) => {
     }
   }
 
-  saveDb(db);
+  // Checking the account took a while: others may have saved in the meantime
+  const fresh = loadDb();
+  fresh.settings.firebase = settings;
+  saveDb(fresh);
   res.json({
     ok: true,
     verifiedFcm,
@@ -1174,7 +1208,7 @@ app.post('/api/v1/admin/notifications/send', requireAdmin, async (req, res) => {
     id: `notif-${crypto.randomUUID().slice(0, 8)}`,
     title: cleanTitle.slice(0, 100),
     body: cleanBody.slice(0, 500),
-    link: String(link || '').trim().slice(0, 250),
+    link: /^(https?:\/\/|\/(?!\/))/i.test(String(link || '').trim()) ? String(link).trim().slice(0, 250) : '',
     type,
     target: target === 'user' && targetUsers.length === 1 ? 'user' : 'all',
     targetUserId: target === 'user' && targetUsers.length === 1 ? targetUsers[0].id : '',
@@ -1233,7 +1267,7 @@ app.get('/api/v1/docs', (req, res) => {
       { method: 'GET', path: '/api/v1/auth/me', summary: 'Validate current Google user session' },
       { method: 'GET', path: '/api/v1/catalog', summary: `Bootstrap all ${SCENES.length} scenes, ${CHARACTERS.length} characters, user custom characters, actions, props, and default templates` },
       { method: 'GET', path: '/api/v1/custom-characters', summary: 'List imported custom characters owned by the logged-in user' },
-      { method: 'POST', path: '/api/v1/custom-characters', summary: 'Import a custom character (Full PNG/SVG/WebP sprite, Rigged Head-on-Body, or JSON preset) with lip-sync config' },
+      { method: 'POST', path: '/api/v1/custom-characters', summary: 'Import a custom character (Full PNG/JPG/WebP sprite, Rigged Head-on-Body, or JSON preset) with lip-sync config' },
       { method: 'DELETE', path: '/api/v1/custom-characters/:id', summary: 'Delete an imported custom character' },
       { method: 'GET', path: '/api/v1/scenes', summary: `List all ${SCENES.length} animated 2D background scenes` },
       { method: 'GET', path: '/api/v1/characters', summary: 'List all 10 customizable male & female characters' },
@@ -1244,7 +1278,7 @@ app.get('/api/v1/docs', (req, res) => {
       { method: 'PUT', path: '/api/v1/projects/:id', summary: 'Update project scene, character outfits, positions, timeline blocks, and lip-sync clips' },
       { method: 'DELETE', path: '/api/v1/projects/:id', summary: 'Delete a saved project' },
       { method: 'POST', path: '/api/v1/voice/upload', summary: 'Upload recorded voice audio (base64) + 25fps lip-sync viseme envelope' },
-      { method: 'GET', path: '/api/v1/voice', summary: 'List uploaded voice dialogue clips' },
+      { method: 'GET', path: '/api/v1/voice', summary: 'List your own uploaded voice clips' },
       { method: 'GET', path: '/api/v1/tts/config', summary: 'List Bangla AI voices and the characters left today' },
       { method: 'POST', path: '/api/v1/tts', summary: 'Generate Bangla AI voice audio (mp3) from dialogue' },
       { method: 'POST', path: '/api/v1/openrouter/models', summary: 'Validate OpenRouter API key and list Voice/TTS models with FREE models sorted to top' },
@@ -1309,19 +1343,24 @@ app.get('/api/v1/templates/:id', (req, res) => {
 // ---------------------------------------------------------------------------
 // Custom Character Import CRUD (Per Logged-In Google User)
 // ---------------------------------------------------------------------------
+function imageKind(buf) {
+  if (buf.subarray(0, 8).equals(Buffer.from('89504e470d0a1a0a', 'hex'))) return 'png';
+  if (buf.subarray(0, 3).equals(Buffer.from('ffd8ff', 'hex'))) return 'jpg';
+  if (buf.subarray(0, 4).toString('latin1') === 'RIFF' && buf.subarray(8, 12).toString('latin1') === 'WEBP') return 'webp';
+  return '';
+}
+
 function saveCharacterImageDataUrl(dataUrl, prefix = 'char') {
   if (!dataUrl || typeof dataUrl !== 'string') return null;
-  if (dataUrl.startsWith('/uploads/characters/')) return dataUrl;
-
-  const match = dataUrl.match(/^data:image\/(png|webp|jpeg|jpg|svg\+xml);base64,(.+)$/i);
-  if (!match) {
-    throw new Error('Invalid image format. Use PNG, WebP, JPG, or SVG.');
+  const comma = dataUrl.indexOf(',');
+  const buf = /^data:image\/[\w+.-]+;base64$/i.test(dataUrl.slice(0, comma)) ? Buffer.from(dataUrl.slice(comma + 1), 'base64') : Buffer.alloc(0);
+  // Goes by what the file is, not by what it says it is. No SVG: it can carry scripts.
+  const ext = imageKind(buf);
+  if (!ext) {
+    throw new Error('ছবিটা PNG, WebP বা JPG হতে হবে।');
   }
-  const rawType = match[1].toLowerCase();
-  const ext = rawType === 'svg+xml' ? 'svg' : rawType === 'jpeg' ? 'jpg' : rawType;
-  const buf = Buffer.from(match[2], 'base64');
   if (buf.length > 8 * 1024 * 1024) {
-    throw new Error('Character image must be under 8MB.');
+    throw new Error('ছবি সর্বোচ্চ 8MB হতে পারে।');
   }
 
   const filename = `${prefix}-${crypto.randomUUID().slice(0, 10)}.${ext}`;
@@ -1349,6 +1388,9 @@ app.get('/api/v1/custom-characters', requireAuth, (req, res) => {
 });
 
 app.post('/api/v1/custom-characters', requireAuth, uploadRateLimit, (req, res) => {
+  if (!formatPublicUser(req.user).permissions.canImportChar) {
+    return res.status(403).json({ error: 'অ্যাডমিন আপনার অ্যাকাউন্টে চরিত্র আপলোড বন্ধ রেখেছেন।' });
+  }
   try {
     const {
       name,
@@ -1439,9 +1481,11 @@ app.delete('/api/v1/custom-characters/:id', requireAuth, (req, res) => {
     return res.status(404).json({ error: 'Custom character not found' });
   }
 
-  removeUploadedCharFile(target.imageUrl);
-  removeUploadedCharFile(target.talkImageUrl);
   db.customCharacters = db.customCharacters.filter((c) => c.id !== target.id);
+  // A picture that another character uses stays
+  [target.imageUrl, target.talkImageUrl]
+    .filter((url) => !db.customCharacters.some((c) => c.imageUrl === url || c.talkImageUrl === url))
+    .forEach(removeUploadedCharFile);
   addStorageUsage(db, req.user.id, -(Number(target.storageBytes) || 0));
   saveDb(db);
   res.json({ ok: true, deletedId: target.id });
@@ -1578,7 +1622,7 @@ app.post('/api/v1/voice/upload', requireAuth, uploadRateLimit, (req, res) => {
       pitchRate = 1.0,
     } = req.body || {};
 
-    if (!audioBase64) {
+    if (!audioBase64 || typeof audioBase64 !== 'string' || typeof mimeType !== 'string') {
       return res.status(400).json({ error: 'audioBase64 is required' });
     }
 
@@ -1592,7 +1636,7 @@ app.post('/api/v1/voice/upload', requireAuth, uploadRateLimit, (req, res) => {
     else if (mimeType.includes('ogg')) ext = 'ogg';
     else if (mimeType.includes('mp4') || mimeType.includes('m4a')) ext = 'm4a';
 
-    const id = `voice-${crypto.randomUUID().slice(0, 8)}`;
+    const id = `voice-${crypto.randomUUID()}`;
     const filename = `${id}.${ext}`;
     const filePath = path.join(UPLOADS_DIR, filename);
 
@@ -1613,12 +1657,13 @@ app.post('/api/v1/voice/upload', requireAuth, uploadRateLimit, (req, res) => {
       storageBytes: audioBuf.length,
       filename,
       audioUrl: `/uploads/audio/${filename}`,
-      mimeType,
+      mimeType: mimeType.slice(0, 60),
       duration: Number(duration) || 3,
       pitchRate: Number(pitchRate) || 1.0,
-      transcript,
-      actorName,
-      lipSyncEnvelope,
+      transcript: String(transcript || '').slice(0, 2000),
+      actorName: String(actorName || '').slice(0, 80),
+      // Mouth shapes, at most 30 a second for 20 minutes
+      lipSyncEnvelope: (Array.isArray(lipSyncEnvelope) ? lipSyncEnvelope : []).slice(0, 36000).map((v) => String(v).slice(0, 12)),
       createdAt: new Date().toISOString(),
     };
 
@@ -1629,13 +1674,14 @@ app.post('/api/v1/voice/upload', requireAuth, uploadRateLimit, (req, res) => {
 
     res.status(201).json(record);
   } catch (err) {
-    res.status(500).json({ error: 'Failed to save voice clip', details: err.message });
+    console.error('Saving a voice failed:', err.message);
+    res.status(500).json({ error: 'ভয়েস সেভ করা যায়নি। আবার চেষ্টা করুন।' });
   }
 });
 
-app.get('/api/v1/voice', (req, res) => {
-  const db = loadDb();
-  res.json(db.voices || []);
+// Only the user's own recordings
+app.get('/api/v1/voice', requireAuth, (req, res) => {
+  res.json(loadDb().voices.filter((v) => v.ownerId === req.user.id));
 });
 
 // ---------------------------------------------------------------------------
@@ -1950,15 +1996,13 @@ async function handleOpenRouterModels(req, res) {
       models: sortedModels,
     });
   } catch (err) {
-    res.status(500).json({
-      error: 'Could not reach OpenRouter API',
-      details: err.message,
-    });
+    console.error('OpenRouter models failed:', err.message);
+    res.status(502).json({ error: 'OpenRouter-এ যোগাযোগ করা যাচ্ছে না। একটু পরে চেষ্টা করুন।' });
   }
 }
 
-app.post('/api/v1/openrouter/models', handleOpenRouterModels);
-app.get('/api/v1/openrouter/models', handleOpenRouterModels);
+app.post('/api/v1/openrouter/models', requireAuth, uploadRateLimit, handleOpenRouterModels);
+app.get('/api/v1/openrouter/models', requireAuth, uploadRateLimit, handleOpenRouterModels);
 
 function saveTtsAudioWithQuota(userId, filename, buf) {
   const db = loadDb();
@@ -2118,7 +2162,7 @@ app.post('/api/v1/openrouter/tts', requireAuth, uploadRateLimit, async (req, res
         return res.status(502).json({ error: `OpenRouter speech: ${normErr.message}` });
       }
 
-      const id = `or-${crypto.randomUUID().slice(0, 8)}`;
+      const id = `or-${crypto.randomUUID()}`;
       const filename = `${id}.${normalized.ext}`;
       const ttsQuotaMsg = saveTtsAudioWithQuota(req.user.id, filename, normalized.buf);
       if (ttsQuotaMsg) return res.status(413).json({ error: ttsQuotaMsg });
@@ -2197,7 +2241,7 @@ app.post('/api/v1/openrouter/tts', requireAuth, uploadRateLimit, async (req, res
 
     const pcmBuf = Buffer.concat(audioChunks);
     const wavBuf = wrapPcm16ToWavBuffer(pcmBuf, 24000, 1);
-    const id = `or-${crypto.randomUUID().slice(0, 8)}`;
+    const id = `or-${crypto.randomUUID()}`;
     const filename = `${id}.wav`;
     const wavQuotaMsg = saveTtsAudioWithQuota(req.user.id, filename, wavBuf);
     if (wavQuotaMsg) return res.status(413).json({ error: wavQuotaMsg });
@@ -2212,10 +2256,8 @@ app.post('/api/v1/openrouter/tts', requireAuth, uploadRateLimit, async (req, res
       audioBase64: `data:audio/wav;base64,${wavBuf.toString('base64')}`,
     });
   } catch (err) {
-    res.status(500).json({
-      error: 'OpenRouter voice generation failed',
-      details: err.message,
-    });
+    console.error('OpenRouter voice failed:', err.message);
+    res.status(502).json({ error: 'OpenRouter থেকে ভয়েস তৈরি করা যায়নি। অন্য মডেল দিয়ে চেষ্টা করুন।' });
   }
 });
 
@@ -2280,6 +2322,18 @@ if (fs.existsSync(CLIENT_DIST)) {
     res.sendFile(path.join(CLIENT_DIST, 'index.html'));
   });
 }
+
+app.use('/api', (req, res) => res.status(404).json({ error: 'Not found' }));
+
+// Tells the visitor that something failed, and nothing about the inside of the server
+app.use((err, req, res, next) => {
+  if (res.headersSent) return next(err);
+  const status = err.status >= 400 && err.status < 500 ? err.status : 500;
+  if (status === 500) console.error('Request failed:', req.method, req.path, err.message);
+  const error =
+    status === 413 ? 'ফাইলটা অনেক বড়।' : status < 500 ? 'রিকোয়েস্ট ঠিক নেই।' : 'সার্ভারে সমস্যা হয়েছে। একটু পরে আবার চেষ্টা করুন।';
+  return res.status(status).json({ error });
+});
 
 app.listen(PORT, () => {
   console.log(`ToonGram 2D REST API server running at http://localhost:${PORT}`);
