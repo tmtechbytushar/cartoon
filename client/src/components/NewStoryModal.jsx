@@ -1,6 +1,8 @@
 import React, { useMemo, useState } from 'react';
 import { FilePlus2, Wand2 } from 'lucide-react';
 import { CATEGORY_NAMES } from '../labels';
+import { savedFrame, saveFrame } from '../engine/videoFrame';
+import { FramePicker } from './VideoFrameModal';
 
 const LENGTHS = [
   [30, '৩০ সেকেন্ড'],
@@ -18,6 +20,7 @@ export default function NewStoryModal({ scenes, onCreate, onAi, onClose }) {
   const [title, setTitle] = useState('');
   const [sceneId, setSceneId] = useState(scenes.some((s) => s.id === 'village') ? 'village' : scenes[0]?.id);
   const [duration, setDuration] = useState(60);
+  const [shape, setShape] = useState(() => savedFrame().frame || '16:9');
   const [busy, setBusy] = useState(false);
 
   const groups = useMemo(() => {
@@ -28,6 +31,7 @@ export default function NewStoryModal({ scenes, onCreate, onAi, onClose }) {
 
   const create = async () => {
     setBusy(true);
+    saveFrame({ frameFit: 'follow', ...savedFrame(), frame: shape });
     const done = await onCreate({ title: title.trim() || 'আমার নতুন গল্প', sceneId, duration });
     if (!done) setBusy(false);
   };
@@ -90,6 +94,8 @@ export default function NewStoryModal({ scenes, onCreate, onAi, onClose }) {
               </select>
             </div>
           </div>
+          <span className="field-label">ভিডিওর মাপ</span>
+          <FramePicker value={shape} onChange={setShape} />
           <div className="new-story-actions">
             <button type="submit" className="btn-primary" disabled={busy}>
               শুরু করুন
