@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createRequire } from 'node:module';
 import { buildStory } from './storyBuilder.js';
-import { castVoices, lineKey, linesOf, speakLines } from './storyVoices.js';
+import { addVoices, castVoices, lineKey, linesOf, silentLines, speakLines } from './storyVoices.js';
 
 const S = createRequire(import.meta.url)('../../../server/seedData.js');
 const catalog = { scenes: S.SCENES, characters: S.CHARACTERS, actions: S.ACTIONS, props: S.PROPS_CATALOG };
@@ -52,4 +52,28 @@ test('a busy service is waited for, a refusal or a stop keeps what is ready', as
   const stop = new AbortController();
   r = await speakLines({ lines, characters: catalog.characters, signal: stop.signal, source: { voices, atOnce: 1, make }, onProgress: (n) => n === 2 && stop.abort() });
   assert.deepEqual([r.clips.size, r.error], [2, null]);
+});
+
+test('voices added to a finished story make the room they need', async () => {
+  const { project } = buildStory(PLAY, catalog);
+  const before = structuredClone(project);
+  const slow = async (say, voice, pitch) => ({ ...(await make(say, voice, pitch)), duration: 6 * pitch });
+  const { clips } = await speakLines({ lines, characters: catalog.characters, source: { voices, atOnce: 1, make: slow } });
+  const next = addVoices(project, clips);
+  assert.deepEqual(project, before, 'the old one is untouched for undo');
+  assert.equal(silentLines(project), 6);
+  assert.equal(silentLines(next), 0);
+  const spoken = next.actors.flatMap((a) => a.blocks).filter((b) => b.dialogue).sort((a, b) => a.startTime - b.startTime);
+  spoken.forEach((b, i) => {
+    assert.ok(b.duration >= 6, String(b.duration));
+    if (i) assert.ok(b.startTime >= spoken[i - 1].startTime + 6, 'one after the other');
+  });
+  for (const a of next.actors) {
+    let at = 0;
+    for (const b of a.blocks) { assert.ok(Math.abs(b.startTime - at) < 0.05, a.name); at = b.startTime + b.duration; }
+    assert.ok(Math.abs(at - next.duration) < 0.1);
+  }
+  const last = next.sceneClips.at(-1);
+  assert.ok(Math.abs(last.startTime + last.duration - next.duration) < 0.05);
+  assert.equal(addVoices(next, clips).duration, next.duration, 'a second time changes nothing');
 });

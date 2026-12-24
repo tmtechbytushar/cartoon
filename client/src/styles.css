@@ -618,6 +618,30 @@ textarea {
   align-items: center;
   gap: 12px;
 }
+.voice-all-bar {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  max-width: 820px;
+  padding: 6px 8px 6px 12px;
+  border: 1px solid #f59e0b;
+  border-radius: 10px;
+  background: #33240b;
+  color: #fde9b8;
+  font-size: 13.5px;
+}
+.voice-all-bar svg {
+  flex: none;
+}
+.voice-all-bar > span:not(.spinner) {
+  flex: 1;
+}
+.voice-all-bar button {
+  flex: none;
+  min-height: 36px;
+  padding: 6px 14px;
+}
 .transport-left {
   display: flex;
   align-items: center;

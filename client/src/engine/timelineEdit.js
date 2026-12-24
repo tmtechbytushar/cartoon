@@ -465,3 +465,25 @@ export function snapShift(edges, times, tolerance) {
   }
   return best;
 }
+
+/** More time at one moment: what is going on there lasts longer on every track, the rest moves along. */
+export function stretchAt(project, time, extra) {
+  const dt = r2(Math.min(extra, MAX_DURATION - projectDuration(project)));
+  if (dt <= 0) return project;
+  const later = (v) => (Number(v) >= time ? r2(Number(v) + dt) : v);
+  const clip = (c) => {
+    if (c.startTime >= time) return { ...c, startTime: r2(c.startTime + dt) };
+    return endOf(c) > time ? { ...c, duration: r2(c.duration + dt) } : c;
+  };
+  return {
+    ...project,
+    duration: r2(projectDuration(project) + dt),
+    sceneClips: getScenes(project).map(clip),
+    actors: (project.actors || []).map((a) => ({ ...a, blocks: (a.blocks || []).map(clip) })),
+    props: (project.props || []).map((p) => {
+      const moved = { ...p };
+      for (const k of ['startTime', 'endTime', 'moveStart', 'moveEnd']) if (p[k] !== undefined && p[k] !== null) moved[k] = later(p[k]);
+      return moved;
+    }),
+  };
+}
