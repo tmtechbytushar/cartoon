@@ -92,6 +92,30 @@ export function SearchConsoleGuide({ siteUrl }) {
   );
 }
 
+export function PollinationsGuide() {
+  return (
+    <details className="key-guide">
+      <summary>কীভাবে key পাবেন? (ধাপে ধাপে)</summary>
+      <ol>
+        <li>
+          <Link href="https://enter.pollinations.ai/keys">enter.pollinations.ai/keys</Link> খুলে লগইন করুন।
+        </li>
+        <li>
+          নতুন একটা <b>Secret key</b> বানান। নিরাপত্তার জন্য key-তে ছোট একটা বাজেট বেঁধে দিন।
+        </li>
+        <li>
+          <code>sk_</code> দিয়ে শুরু key-টা কপি করে নিচে পেস্ট করুন। <code>pk_</code> দিয়ে শুরু key এখানে চলে না।
+        </li>
+        <li>
+          ওদের <b>Quests</b> থেকে ফ্রি Pollen নিন, যেমন প্রথম key বানালেই কিছু পাওয়া যায়। ফ্রি মডেল Pollen কাটে না,
+          তবে অ্যাকাউন্টে অল্প Pollen থাকতে হয়।
+        </li>
+      </ol>
+      <p>key কাউকে দেবেন না। হারিয়ে গেলে বা কেউ জেনে গেলে ওই পাতা থেকেই মুছে নতুন বানান।</p>
+    </details>
+  );
+}
+
 export function AzureGuide() {
   return (
     <details className="key-guide">

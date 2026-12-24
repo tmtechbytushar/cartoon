@@ -103,6 +103,7 @@ import { playhead } from './engine/playhead';
 import { useProjectHistory } from './engine/projectHistory';
 import { ACTION_NAMES, CATEGORY_NAMES, inBangla } from './labels';
 import StudioGuide from './components/StudioGuide';
+import AiStoryModal from './components/AiStoryModal';
 import { MAX_DURATION, getScenes, pasteClips, splitAt } from './engine/timelineEdit';
 import TimelinePanel, { formatTimeMMSS } from './components/TimelinePanel';
 import ApiExplorerModal from './components/ApiExplorerModal';
@@ -321,6 +322,7 @@ export default function App() {
   const [charImportOpen, setCharImportOpen] = useState(false);
   const [savedProjects, setSavedProjects] = useState([]);
   const [newStoryOpen, setNewStoryOpen] = useState(false);
+  const [aiStoryOpen, setAiStoryOpen] = useState(false);
   const storedRef = useRef(null); // the project as it was last written to the device
   const [saveState, setSaveState] = useState('saved'); // 'saved' | 'dirty' | 'failed'
   const [moreOpen, setMoreOpen] = useState(false);
@@ -2724,6 +2726,26 @@ export default function App() {
     setNewStoryOpen(true);
   };
 
+  const openAiStory = () => {
+    if (isExporting) return;
+    stopAllAudio();
+    setIsPlaying(false);
+    setNewStoryOpen(false);
+    setAiStoryOpen(true);
+  };
+
+  /** Opens what the AI made of a story. Returns false when the user stays with the old one. */
+  const handleCreateAiStory = async ({ project: made, scenes, people, cut }) => {
+    if (!(await leaveProject())) return false;
+    openProject({ ...made, id: newProjectId(), createdAt: new Date().toISOString() });
+    storedRef.current = null; // kept from the start, like every new story
+    setMobilePanel('preview');
+    setAiStoryOpen(false);
+    if (cut) showToast('গল্পের শেষ অংশটা আসেনি। দৈর্ঘ্য কমিয়ে বা অন্য মডেল দিয়ে আবার বানাতে পারেন।', 'error');
+    else showToast(`${scenes.toLocaleString('bn-BD')}টি দৃশ্য আর ${people.toLocaleString('bn-BD')}টি চরিত্র বসেছে। চালিয়ে দেখুন!`);
+    return true;
+  };
+
   /** Opens an empty story. Returns false when the user stays with the old one. */
   const handleCreateStory = async ({ title, sceneId, duration }) => {
     if (!(await leaveProject())) return false;
@@ -3463,6 +3485,10 @@ export default function App() {
                 </div>
                 <button type="button" className="btn-primary new-story-wide" onClick={openNewStory} disabled={isExporting}>
                   <FilePlus2 size={15} /> নতুন গল্প বানান
+                </button>
+                <button type="button" className="btn-ai-story" onClick={openAiStory} disabled={isExporting}>
+                  <Wand2 size={17} />
+                  <span><strong>গল্প থেকে কার্টুন</strong><small>গল্প পেস্ট করুন, AI সাজিয়ে দেবে</small></span>
                 </button>
                 {catalog.templates.map((tpl) => {
                   const sceneCount = Array.isArray(tpl.sceneClips) ? tpl.sceneClips.length : 1;
@@ -5344,7 +5370,17 @@ export default function App() {
         <NewStoryModal
           scenes={catalog.scenes}
           onCreate={handleCreateStory}
+          onAi={openAiStory}
           onClose={() => setNewStoryOpen(false)}
+        />
+      )}
+
+      {aiStoryOpen && (
+        <AiStoryModal
+          catalog={catalog}
+          userId={currentUser?.id}
+          onCreate={handleCreateAiStory}
+          onClose={() => setAiStoryOpen(false)}
         />
       )}
 
