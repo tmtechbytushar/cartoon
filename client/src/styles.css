@@ -4678,6 +4678,26 @@ body.timeline-dragging * {
   margin: 0 0 10px;
   font-size: 13.5px;
 }
+.ai-story-voice {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 10px;
+  margin-bottom: 10px;
+}
+.ai-story-voice label {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  font-size: 14px;
+}
+.ai-story-voice select {
+  flex: 1 1 190px;
+  min-width: 0;
+}
+.ai-story-foot .helper-note {
+  margin: 0 0 10px;
+}
 .ai-story-busy {
   display: flex;
   align-items: center;
