@@ -50,45 +50,57 @@ export function renderTraffic(ctx, scene, timeOfDay, t, sceneSettings, clock) {
   ctx.restore();
 }
 
+// kind: [width, scale, speed, where it stops]
+const ROAD = { micro: [300, 0.84, 170, 745], cng: [210, 0.88, 140, 730], bus: [440, 0.82, 150, 690], truck: [400, 0.8, 130, 700] };
+const DRAW = { micro: drawMicro, cng: drawCng, bus: drawBus, truck: drawTruck };
+export const TRAIN_RUN = { rest: 900, enter: -30, exit: STAGE_WIDTH + 1360, speed: 330, gap: 500 };
+
+/** Where the scene's vehicles are at this moment. The picture and the engine sounds both follow this. */
+export function vehiclesAt(scene, sceneSettings, clock) {
+  const cfg = { ...DEFAULT_SCENE_SETTINGS, ...(sceneSettings || {}), clock };
+  const type = resolveVehicle(scene?.id || 'village', cfg.vehicleType);
+  const parked = cfg.vehicleMotion === 'stopped' && type !== 'jam';
+  const one = (kind, rest) => {
+    const [w, scale, speed, stop] = ROAD[kind];
+    return { kind, scale, dir: 1, dy: 0, width: w, parked, ...travel(cfg, { rest: rest ?? stop, enter: -w * 0.6, exit: STAGE_WIDTH + w * 0.6, speed }) };
+  };
+  if (type === 'train') return [{ kind: 'train', parked, ...travel(cfg, TRAIN_RUN) }];
+  // Traffic jam: everybody waits behind each other
+  if (type === 'jam') return [{ kind: 'cng', scale: 0.88, dir: 1, dy: 0, x: 965, moving: false }, one('micro', 770)];
+  if (ROAD[type]) return [one(type)];
+  if (type !== 'road-mix') return [];
+  const list = [
+    { kind: 'bus', scale: 0.78, dir: -1, dy: -8, parked, ...travel(cfg, { rest: 250, enter: STAGE_WIDTH + 200, exit: -260, speed: 165, gap: 420 }) },
+    // Autorickshaws keep off the highway, trucks do not
+    scene?.id === 'highway'
+      ? { kind: 'truck', scale: 0.8, dir: 1, dy: 6, parked, ...travel(cfg, { rest: 770, enter: -250, exit: STAGE_WIDTH + 250, speed: 180, gap: 260, delay: 1.4 }) }
+      : { kind: 'cng', scale: 0.84, dir: 1, dy: 6, parked, ...travel(cfg, { rest: 770, enter: -110, exit: STAGE_WIDTH + 120, speed: 190, gap: 260, delay: 2.2 }) },
+  ];
+  if (cfg.vehicleMotion !== 'stopped') list.push({ kind: 'micro', scale: 0.8, dir: 1, dy: 6, parked, ...travel(cfg, { rest: 480, enter: -160, exit: STAGE_WIDTH + 170, speed: 215, gap: 900, delay: 6.4 }) });
+  return list;
+}
+
 function drawVehicles(ctx, scene, type, tod, t, cfg) {
   const id = scene?.id || 'village';
   // The station draws its train on the tracks, behind the platform
   if (type === 'none' || (id === 'railway-station' && type === 'train')) return;
   const y = ROAD_Y[id] ?? (scene?.groundY || 436) - 14;
-  const one = (draw, w, scale, speed, rest) => {
-    const { x, moving } = travel(cfg, { rest, enter: -w * 0.6, exit: STAGE_WIDTH + w * 0.6, speed });
-    draw(ctx, x, y, t, moving, tod, 1, scale);
-    if (cfg.vehicleLook === 'broken' && !moving) {
+  vehiclesAt(scene, cfg, cfg.clock).forEach(({ kind, x, moving, scale, dir, dy, width }) => {
+    if (kind === 'train') {
+      const ty = Math.min(396, y - 20);
+      rect(ctx, '#8d8078', 0, ty - 6, STAGE_WIDTH, 14);
+      for (let sx = 0; sx < STAGE_WIDTH; sx += 24) rect(ctx, '#5f4433', sx, ty - 1, 13, 7);
+      rect(ctx, '#d5dbe2', 0, ty - 2, STAGE_WIDTH, 2.4);
+      drawTrain(ctx, x, ty, t, moving, tod, cfg.vehicleLook === 'ghost');
+      return;
+    }
+    DRAW[kind](ctx, x, y + dy, t, moving, tod, dir, scale);
+    if (cfg.vehicleLook === 'broken' && !moving && width) {
       // Steam from the bonnet
-      smoke(ctx, x + w * 0.36, y - 62 * scale, t, 7);
-      smoke(ctx, x + w * 0.42, y - 58 * scale, t + 0.7, 5);
+      smoke(ctx, x + width * 0.36, y - 62 * scale, t, 7);
+      smoke(ctx, x + width * 0.42, y - 58 * scale, t + 0.7, 5);
     }
-  };
-  if (type === 'train') {
-    const ty = Math.min(396, y - 20);
-    rect(ctx, '#8d8078', 0, ty - 6, STAGE_WIDTH, 14);
-    for (let x = 0; x < STAGE_WIDTH; x += 24) rect(ctx, '#5f4433', x, ty - 1, 13, 7);
-    rect(ctx, '#d5dbe2', 0, ty - 2, STAGE_WIDTH, 2.4);
-    const { x, moving } = travel(cfg, { rest: 900, enter: -30, exit: STAGE_WIDTH + 1360, speed: 330, gap: 500 });
-    drawTrain(ctx, x, ty, t, moving, tod, cfg.vehicleLook === 'ghost');
-  } else if (type === 'jam') {
-    // Traffic jam: everybody waits behind each other
-    drawCng(ctx, 965, y, t, false, tod, 1, 0.88);
-    one(drawMicro, 300, 0.84, 170, 770);
-  } else if (type === 'micro') one(drawMicro, 300, 0.84, 170, 745);
-  else if (type === 'cng') one(drawCng, 210, 0.88, 140, 730);
-  else if (type === 'bus') one(drawBus, 440, 0.82, 150, 690);
-  else if (type === 'truck') one(drawTruck, 400, 0.8, 130, 700);
-  else if (type === 'road-mix') {
-    const bus = travel(cfg, { rest: 250, enter: STAGE_WIDTH + 200, exit: -260, speed: 165, gap: 420 });
-    drawBus(ctx, bus.x, y - 8, t, bus.moving, tod, -1, 0.78);
-    const cng = travel(cfg, { rest: 770, enter: -110, exit: STAGE_WIDTH + 120, speed: 190, gap: 260, delay: 2.2 });
-    drawCng(ctx, cng.x, y + 6, t, cng.moving, tod, 1, 0.84);
-    if (cfg.vehicleMotion !== 'stopped') {
-      const micro = travel(cfg, { rest: 480, enter: -160, exit: STAGE_WIDTH + 170, speed: 215, gap: 900, delay: 6.4 });
-      drawMicro(ctx, micro.x, y + 6, t, micro.moving, tod, 1, 0.8);
-    }
-  }
+  });
 }
 
 const TIMES = ['day', 'sunset', 'night'];

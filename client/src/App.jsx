@@ -77,6 +77,7 @@ import {
 import { HAS_LETTERS, ITEMS } from './engine/items';
 import PropsPanel from './components/PropsPanel';
 import StudioAd from './components/StudioAd';
+import { createSoundscape, frightsOf, prepareSounds } from './engine/soundscape';
 import { createStageScale } from './engine/stageScale';
 import { evaluateActorAtTime, renderCharacter, MOVABLE_ACTIONS } from './engine/characterRenderer';
 import {
@@ -197,6 +198,24 @@ function connectVoiceNodeWithFx(audioCtx, srcNode, destNode, clip, characterId) 
       wet.connect(destNode);
     } catch {}
   }
+}
+
+/** Effects of the scene for this moment of the story, following the picture. */
+function playSceneSounds(soundscape, proj, time, sceneMap, frights) {
+  const clip = getActiveSceneClipAtTime(proj, time);
+  const speaking = (proj.actors || []).some(
+    (a) => !a.muted && (a.blocks || []).some((b) => b.voiceClip && time >= b.startTime && time < b.startTime + (Number(b.voiceClip.duration) || b.duration))
+  );
+  soundscape.update({
+    scene: sceneMap[clip?.sceneId] || sceneMap[proj.sceneId],
+    timeOfDay: clip?.timeOfDay || proj.timeOfDay || 'day',
+    settings: { ...(proj.sceneSettings || {}), ...(clip?.sceneSettings || {}) },
+    local: Math.max(0, time - (Number(clip?.startTime) || 0)),
+    length: Number(clip?.duration) || 0,
+    time,
+    speaking,
+    frights,
+  });
 }
 
 const VOICE_MODEL_STORAGE = 'toongram_voice_model';
@@ -599,6 +618,9 @@ export default function App() {
     return m;
   }, [catalog.scenes]);
 
+  const sceneMapRef = useRef(sceneMap);
+  sceneMapRef.current = sceneMap;
+
   const allCharacters = useMemo(
     () => [...customCharacters, ...(catalog.characters || [])],
     [customCharacters, catalog.characters]
@@ -809,7 +831,68 @@ export default function App() {
     };
   }, [project]);
 
+  // Scene effects: one player for watching, another one that feeds the exported video
+  const soundscapeRef = useRef(null);
+  const exportSoundscapeRef = useRef(null);
+  const frights = useMemo(
+    () =>
+      frightsOf(project, (t) => {
+        const clip = getActiveSceneClipAtTime(project, t);
+        return clip && { ...clip, timeOfDay: clip.timeOfDay || project.timeOfDay, sceneSettings: { ...(project.sceneSettings || {}), ...(clip.sceneSettings || {}) } };
+      }),
+    [project]
+  );
+  const soundClips = useMemo(
+    () =>
+      project
+        ? getNormalizedSceneClips(project).map((c) => ({
+            sceneId: c.sceneId,
+            timeOfDay: c.timeOfDay || project.timeOfDay || 'day',
+            sceneSettings: { ...(project.sceneSettings || {}), ...(c.sceneSettings || {}) },
+          }))
+        : [],
+    [project?.sceneClips, project?.sceneId, project?.timeOfDay, project?.sceneSettings]
+  );
+  useEffect(() => {
+    if (soundClips.length && project?.soundEffects !== false) prepareSounds(soundClips);
+  }, [soundClips, project?.soundEffects]);
+  const frightsRef = useRef(frights);
+  frightsRef.current = frights;
+
+  const syncSceneSounds = (time, proj, exporting) => {
+    try {
+      let player = exporting ? exportSoundscapeRef.current : soundscapeRef.current;
+      if (proj.soundEffects === false) {
+        if (player?.active) player.stop();
+        return;
+      }
+      if (!exporting) {
+        const audioCtx = sharedAudioCtxRef.current;
+        if (audioCtx?.state !== 'running') return;
+        if (!player) {
+          player = createSoundscape(audioCtx, audioCtx.destination);
+          soundscapeRef.current = player;
+        }
+      }
+      if (player) playSceneSounds(player, proj, time, sceneMapRef.current, frightsRef.current);
+    } catch (err) {
+      // Effects are extras: the story goes on without them
+      console.warn('Scene sounds:', err);
+    }
+  };
+
+  // The picture stands still in a hidden tab, so the engine must not run on
+  useEffect(() => {
+    const hush = () => document.hidden && soundscapeRef.current?.stop();
+    document.addEventListener('visibilitychange', hush);
+    return () => {
+      document.removeEventListener('visibilitychange', hush);
+      soundscapeRef.current?.stop();
+    };
+  }, []);
+
   const stopAllAudio = () => {
+    soundscapeRef.current?.stop();
     activeAudioMapRef.current.forEach((entry) => {
       try {
         if (entry?.kind === 'webaudio') {
@@ -1355,6 +1438,7 @@ export default function App() {
         }
 
         syncAudioAtTime(currentTimeRef.current, proj, isExporting);
+        syncSceneSounds(currentTimeRef.current, proj, isExporting);
 
         // A device that cannot hold ~45fps gets low-power mode: steady 30fps and a cached background
         if (!isExporting) {
@@ -2416,6 +2500,8 @@ export default function App() {
       keepAliveOsc.connect(keepAliveGain);
       keepAliveGain.connect(dest);
       keepAliveOsc.start();
+      if (project.soundEffects !== false) await prepareSounds(soundClips);
+      exportSoundscapeRef.current = createSoundscape(audioCtx, dest);
 
       for (const actor of project.actors || []) {
         if (actor.muted) continue;
@@ -2482,8 +2568,10 @@ export default function App() {
 
       recorder.onstop = () => {
         try {
+          exportSoundscapeRef.current?.stop();
           keepAliveOsc.stop();
         } catch {}
+        exportSoundscapeRef.current = null;
         audioCtx.close().catch(() => {});
         const finalMime = recorder.mimeType || mimeType || 'video/webm';
         const ext = finalMime.includes('mp4') ? 'mp4' : 'webm';
@@ -3513,6 +3601,17 @@ export default function App() {
                   onChange={(e) => setLoopPlayback(e.target.checked)}
                 />
                 <span>Loop</span>
+              </label>
+              <label className="loop-check" title="গাড়ি, পাখি, ভূতুড়ে শব্দ। ভিডিওতেও থাকবে">
+                <input
+                  type="checkbox"
+                  checked={project?.soundEffects !== false}
+                  onChange={(e) => {
+                    const on = e.target.checked;
+                    setProject((p) => ({ ...p, soundEffects: on }));
+                  }}
+                />
+                <span>ইফেক্ট</span>
               </label>
               {mobilePanel !== 'preview' && (
                 <button

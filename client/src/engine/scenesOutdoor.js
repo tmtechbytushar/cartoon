@@ -744,7 +744,7 @@ export const OUTDOOR = {
     },
     mid(ctx, k) {
       if (k.vehicle !== 'train') return;
-      const { x, moving } = travel(k.cfg, { rest: 900, enter: -30, exit: W + 1360, speed: 330, gap: 500 });
+      const { x, moving } = travel(k.cfg, { rest: 900, enter: -30, exit: W + 1360, speed: 330, gap: 500 }); // same as TRAIN_RUN
       drawTrain(ctx, x, 380, k.t, moving, k.tod, k.cfg.vehicleLook === 'ghost');
     },
     near(g, k) {
