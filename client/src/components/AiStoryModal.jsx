@@ -37,6 +37,8 @@ export default function AiStoryModal({ catalog, userId, onCreate, onClose }) {
   const loadModels = () => {
     let active = true;
     setModelError('');
+    setGroups([]);
+    if (!key) return undefined;
     fetchPollinationsModels(key)
       .then((found) => {
         if (!active) return;
@@ -146,7 +148,7 @@ export default function AiStoryModal({ catalog, userId, onCreate, onClose }) {
             <div>
               <label className="field-label" htmlFor="ai-story-model">AI মডেল</label>
               <select id="ai-story-model" className="studio-input" value={model} disabled={busy || groups.length === 0} onChange={(e) => { setModel(e.target.value); localStorage.setItem(MODEL_STORAGE, e.target.value); }}>
-                {groups.length === 0 && <option value={model}>{modelError ? 'মডেল পাওয়া যায়নি' : 'মডেল আসছে…'}</option>}
+                {groups.length === 0 && <option value={model}>{!key ? 'আগে API key বসান' : modelError ? 'মডেল পাওয়া যায়নি' : 'মডেল আসছে…'}</option>}
                 {groups.map((g) => (
                   <optgroup key={g.label} label={g.label}>
                     {g.options.map((o) => <option key={o.id} value={o.id}>{o.name}</option>)}
@@ -164,7 +166,10 @@ export default function AiStoryModal({ catalog, userId, onCreate, onClose }) {
           {modelError ? (
             <p className="helper-note">{modelError} <button type="button" className="link-btn" onClick={loadModels}>আবার আনুন</button></p>
           ) : (
-            <p className="helper-note">ফ্রি মডেল ছোট, তাই বড় বা জটিল গল্পে ভুল হতে পারে। ফল ভালো না হলে 🟡 তালিকার একটা মডেল দিয়ে দেখুন।</p>
+            <p className="helper-note">
+              {!key && 'নিচে key বসালেই মডেলগুলো নিজে থেকে চলে আসবে।'}
+              {key && groups.length > 0 && `${bn(groups.reduce((n, g) => n + g.options.length, 0))}টি মডেল এসেছে। 🟢 মডেল Quests-এর ফ্রি Pollen দিয়েই চলে, "০ Pollen" লেখাগুলোয় কিছুই কাটে না।`}
+            </p>
           )}
 
           <div className="ai-story-key">
@@ -211,7 +216,7 @@ export default function AiStoryModal({ catalog, userId, onCreate, onClose }) {
               <button type="button" className="btn-secondary" onClick={() => abortRef.current?.abort()}>থামান</button>
             </div>
           ) : (
-            <button type="submit" className="btn-primary btn-full" disabled={story.trim().length < 20 || !model}>
+            <button type="submit" className="btn-primary btn-full" disabled={story.trim().length < 20 || (Boolean(key) && groups.length === 0)}>
               <Wand2 size={16} /> কার্টুন বানান
             </button>
           )}
