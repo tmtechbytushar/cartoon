@@ -3,7 +3,8 @@
 // 2. Native Web Push & Firebase Cloud Messaging (FCM) Background Notification Handler
 
 const STATIC_CACHE = 'toongram-static-v4';
-const RUNTIME_CACHE = 'toongram-runtime-v4';
+const VOICE_CACHE = 'toongram-voices-v1';
+const MAX_ASSETS = 16; // enough for the current version, older files make room
 
 const PRECACHE_URLS = ['/', '/manifest.json'];
 
@@ -21,13 +22,53 @@ self.addEventListener('activate', (event) => {
       .then((keys) =>
         Promise.all(
           keys
-            .filter((k) => k !== STATIC_CACHE && k !== RUNTIME_CACHE)
+            .filter((k) => k !== STATIC_CACHE && k !== VOICE_CACHE)
             .map((k) => caches.delete(k))
         )
       )
       .then(() => self.clients.claim())
   );
 });
+
+/** Scripts, styles and the catalog: names change with the content, so a kept copy is always right. */
+async function fromDevice(req) {
+  const cached = await caches.match(req);
+  if (cached) return cached;
+  const res = await fetch(req);
+  if (res.status === 200 && !(res.headers.get('content-type') || '').includes('text/html')) {
+    const cache = await caches.open(STATIC_CACHE);
+    await cache.put(req, res.clone()).catch(() => {});
+    const assets = (await cache.keys()).filter((r) => new URL(r.url).pathname.startsWith('/assets/'));
+    await Promise.all(assets.slice(0, -MAX_ASSETS).map((r) => cache.delete(r)));
+  }
+  return res;
+}
+
+/** Story voices: the whole file is fetched once, later plays (also partial ones) come from the device. */
+async function voiceFromDevice(req) {
+  let res = await caches.match(req.url);
+  if (!res) {
+    res = await fetch(req.url);
+    if (res.status !== 200 || !(res.headers.get('content-type') || '').startsWith('audio')) return res;
+    const cache = await caches.open(VOICE_CACHE);
+    await cache.put(req.url, res.clone()).catch(() => {});
+  }
+  const range = /^bytes=(\d+)-(\d*)$/.exec(req.headers.get('range') || '');
+  if (!range) return res;
+  const body = await res.arrayBuffer();
+  const from = Number(range[1]);
+  const to = Math.min(range[2] ? Number(range[2]) : Infinity, body.byteLength - 1);
+  if (from > to) return new Response(null, { status: 416, headers: { 'Content-Range': `bytes */${body.byteLength}` } });
+  return new Response(body.slice(from, to + 1), {
+    status: 206,
+    headers: {
+      'Content-Type': res.headers.get('content-type'),
+      'Content-Length': String(to - from + 1),
+      'Content-Range': `bytes ${from}-${to}/${body.byteLength}`,
+      'Accept-Ranges': 'bytes',
+    },
+  });
+}
 
 self.addEventListener('fetch', (event) => {
   const req = event.request;
@@ -44,48 +85,17 @@ self.addEventListener('fetch', (event) => {
     return;
   }
 
-  // 1. Immutable Hashed Vite Assets (/assets/*), Story AI Voices (/story-voices/*) & Google Fonts -> Cache-First
-  if (
-    (url.origin === self.location.origin &&
-      (url.pathname.startsWith('/assets/') || url.pathname.startsWith('/story-voices/'))) ||
-    url.hostname.includes('fonts.googleapis.com') ||
-    url.hostname.includes('fonts.gstatic.com')
-  ) {
-    event.respondWith(
-      caches.match(req).then((cached) => {
-        if (cached) return cached;
-        return fetch(req).then((res) => {
-          if (res && res.status === 200) {
-            const clone = res.clone();
-            caches.open(STATIC_CACHE).then((c) => c.put(req, clone));
-          }
-          return res;
-        });
-      })
-    );
+  const own = url.origin === self.location.origin;
+  if (own && url.pathname.startsWith('/story-voices/')) {
+    event.respondWith(voiceFromDevice(req));
+    return;
+  }
+  if ((own && url.pathname.startsWith('/assets/')) || url.hostname === 'fonts.gstatic.com') {
+    event.respondWith(fromDevice(req));
     return;
   }
 
-  // 2. Static Scene/Character Catalog (/api/v1/catalog) -> Stale-While-Revalidate
-  if (url.origin === self.location.origin && url.pathname === '/api/v1/catalog') {
-    event.respondWith(
-      caches.open(RUNTIME_CACHE).then(async (cache) => {
-        const cached = await cache.match(req);
-        const networkPromise = fetch(req)
-          .then((res) => {
-            if (res && res.status === 200) {
-              cache.put(req, res.clone());
-            }
-            return res;
-          })
-          .catch(() => cached);
-        return cached || networkPromise;
-      })
-    );
-    return;
-  }
-
-  // 3. HTML App Shell Navigation -> Network-First with Instant Local Cache Fallback
+  // HTML App Shell Navigation -> Network-First with Instant Local Cache Fallback
   if (req.mode === 'navigate' && url.origin === self.location.origin) {
     event.respondWith(
       fetch(req)
