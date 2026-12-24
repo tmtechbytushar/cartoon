@@ -76,6 +76,7 @@ import {
 } from './engine/sceneRenderer';
 import { HAS_LETTERS, ITEMS } from './engine/items';
 import PropsPanel from './components/PropsPanel';
+import StudioAd from './components/StudioAd';
 import { createStageScale } from './engine/stageScale';
 import { evaluateActorAtTime, renderCharacter, MOVABLE_ACTIONS } from './engine/characterRenderer';
 import {
@@ -236,6 +237,7 @@ export default function App() {
   const [unreadNotifCount, setUnreadNotifCount] = useState(0);
   const [pushSubscribed, setPushSubscribed] = useState(false);
   const [siteAnnouncement, setSiteAnnouncement] = useState('');
+  const [siteAd, setSiteAd] = useState(null);
   const [deviceStorageMB, setDeviceStorageMB] = useState(0);
 
   const [catalog, setCatalog] = useState({
@@ -543,6 +545,7 @@ export default function App() {
       }
       if (data.siteSettings) {
         setSiteAnnouncement(data.siteSettings.announcementBanner || '');
+        setSiteAd(data.siteSettings.ad || null);
       }
 
       const list = data.notifications || [];
@@ -3402,6 +3405,7 @@ export default function App() {
                 />
               </div>
             )}
+            {siteAd && <StudioAd key={siteAd.slot} client={siteAd.client} slot={siteAd.slot} />}
           </div>
         </aside>
 

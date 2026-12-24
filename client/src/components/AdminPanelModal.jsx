@@ -16,6 +16,7 @@ import {
   Search,
   Upload,
   Volume2,
+  Megaphone,
 } from 'lucide-react';
 import {
   fetchAdminOverview,
@@ -23,12 +24,13 @@ import {
   adminDeleteUser,
   adminUpdateSiteSettings,
   adminSaveFirebaseConfig,
+  adminSaveAdsense,
   adminSaveAiVoiceKey,
   adminRemoveAiVoiceKey,
   adminSendNotification,
   adminDeleteNotification,
 } from '../api';
-import { AzureGuide } from './VoiceKeyGuide';
+import { AdsenseGuide, AzureGuide } from './VoiceKeyGuide';
 
 function parseFirebaseSnippet(raw) {
   const out = {};
@@ -90,6 +92,10 @@ export default function AdminPanelModal({ isOpen, onClose, currentUser, onShowTo
   const [azureRegion, setAzureRegion] = useState('centralindia');
   const [savingAzure, setSavingAzure] = useState(false);
 
+  // AdSense Form State
+  const [ads, setAds] = useState({ enabled: false, publisherId: '', pageSlot: '', studioSlot: '', hideForVip: true, contactEmail: '' });
+  const [savingAds, setSavingAds] = useState(false);
+
   // Site Settings State
   const [maintenanceMode, setMaintenanceMode] = useState(false);
   const [maintenanceMessage, setMaintenanceMessage] = useState('');
@@ -106,6 +112,8 @@ export default function AdminPanelModal({ isOpen, onClose, currentUser, onShowTo
       setMaintenanceMode(Boolean(data.siteSettings?.maintenanceMode));
       setMaintenanceMessage(data.siteSettings?.maintenanceMessage || '');
       setAnnouncementBanner(data.siteSettings?.announcementBanner || '');
+
+      if (data.adsense) setAds(data.adsense);
 
       if (data.aiVoiceStatus?.region) setAzureRegion(data.aiVoiceStatus.region);
 
@@ -254,6 +262,19 @@ export default function AdminPanelModal({ isOpen, onClose, currentUser, onShowTo
     if (!file) return;
     const txt = await file.text();
     setServiceAccountText(txt);
+  };
+
+  const handleSaveAds = async (e) => {
+    e.preventDefault();
+    setSavingAds(true);
+    try {
+      setAds(await adminSaveAdsense(ads));
+      if (onShowToast) onShowToast('বিজ্ঞাপনের সেটিংস সেভ হয়েছে');
+    } catch (err) {
+      if (onShowToast) onShowToast(err.message, 'error');
+    } finally {
+      setSavingAds(false);
+    }
   };
 
   const handleSaveAzure = async (e) => {
@@ -406,6 +427,13 @@ export default function AdminPanelModal({ isOpen, onClose, currentUser, onShowTo
             onClick={() => setTab('voice')}
           >
             <Volume2 size={14} /> AI ভয়েস
+          </button>
+          <button
+            type="button"
+            className={`tab-pill ${tab === 'ads' ? 'active' : ''}`}
+            onClick={() => setTab('ads')}
+          >
+            <Megaphone size={14} /> বিজ্ঞাপন
           </button>
           <button
             type="button"
@@ -963,6 +991,54 @@ export default function AdminPanelModal({ isOpen, onClose, currentUser, onShowTo
                     <Trash2 size={14} /> Key মুছে ফেলুন
                   </button>
                 )}
+              </div>
+            </form>
+          )}
+
+          {tab === 'ads' && (
+            <form className="admin-section" onSubmit={handleSaveAds}>
+              <div className="admin-card-box">
+                <h4><Megaphone size={15} className="accent-icon" /> Google AdSense</h4>
+                <AdsenseGuide />
+
+                {[
+                  ['publisherId', 'Publisher ID', 'ca-pub-1234567890123456', 'সাইটের মালিকানা যাচাই আর ads.txt এটা দিয়েই হয়।'],
+                  ['pageSlot', 'খোলা পাতার Ad unit ID', '1234567890', 'গল্প আর নির্দেশিকার পাতায় দেখাবে। খালি রাখলে সেখানে বিজ্ঞাপন নেই।'],
+                  ['studioSlot', 'স্টুডিওর Ad unit ID', '1234567890', 'স্টুডিওর বাঁ পাশের তালিকার একদম নিচে দেখাবে। খালি রাখলে স্টুডিওতে বিজ্ঞাপন নেই।'],
+                  ['contactEmail', 'যোগাযোগের ইমেইল', 'name@example.com', 'এটা সবার জন্য খোলা "যোগাযোগ" পাতায় দেখা যাবে। খালি রাখলে পাতাটা থাকবে না।'],
+                ].map(([key, label, placeholder, note]) => (
+                  <div key={key} style={{ marginBottom: 12 }}>
+                    <label className="field-label" htmlFor={`ads-${key}`}>{label}</label>
+                    <input
+                      id={`ads-${key}`}
+                      type="text"
+                      className="studio-input"
+                      placeholder={placeholder}
+                      autoComplete="off"
+                      value={ads[key]}
+                      onChange={(e) => setAds((a) => ({ ...a, [key]: e.target.value }))}
+                    />
+                    <p className="helper-note" style={{ fontSize: 12, marginTop: 4 }}>{note}</p>
+                  </div>
+                ))}
+
+                {[
+                  ['enabled', 'বিজ্ঞাপন দেখাও'],
+                  ['hideForVip', 'স্টুডিওতে VIP ইউজার আর অ্যাডমিনকে বিজ্ঞাপন দেখাবে না'],
+                ].map(([key, label]) => (
+                  <label key={key} className="toggle-row" style={{ marginBottom: 8, fontWeight: 700 }}>
+                    <input
+                      type="checkbox"
+                      checked={ads[key]}
+                      onChange={(e) => setAds((a) => ({ ...a, [key]: e.target.checked }))}
+                    />
+                    <span>{label}</span>
+                  </label>
+                ))}
+
+                <button type="submit" className="btn-primary" disabled={savingAds || loading}>
+                  {savingAds ? 'সেভ হচ্ছে…' : 'সেভ করুন'}
+                </button>
               </div>
             </form>
           )}

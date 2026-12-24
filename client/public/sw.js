@@ -96,7 +96,8 @@ self.addEventListener('fetch', (event) => {
   }
 
   // HTML App Shell Navigation -> Network-First with Instant Local Cache Fallback
-  if (req.mode === 'navigate' && url.origin === self.location.origin) {
+  // Only the studio itself: story and policy pages must never be kept as if they were the studio
+  if (req.mode === 'navigate' && own && url.pathname === '/') {
     event.respondWith(
       fetch(req)
         .then((res) => {

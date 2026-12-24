@@ -2673,6 +2673,38 @@ body.asset-dragging .timeline-panel {
   color: var(--text-muted);
 }
 
+.login-links {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 18px;
+  font-size: 14px;
+}
+
+.login-links a {
+  padding: 4px 0;
+  color: #cbd5e1;
+  text-decoration: none;
+}
+
+.login-links a:hover {
+  color: #fff;
+  text-decoration: underline;
+}
+
+/* Kept well apart from the buttons above it, so nobody taps it by mistake */
+.studio-ad {
+  margin-top: 40px;
+  padding-top: 12px;
+  border-top: 1px solid var(--border);
+  font-size: 12px;
+  color: var(--text-muted);
+}
+
+.studio-ad ins {
+  display: block;
+  margin-top: 6px;
+}
+
 .login-counts {
   display: flex;
   gap: 24px;
