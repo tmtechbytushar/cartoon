@@ -1,0 +1,10 @@
+// node render.mjs stills t1,t2,... | node render.mjs range fps from to outdir
+import { createRequire } from 'module'; import http from 'http'; import fs from 'fs'; import path from 'path';
+const { chromium } = createRequire(import.meta.url)('playwright'); const root = path.dirname(new URL(import.meta.url).pathname);
+const srv = http.createServer((q, r) => { const f = path.join(root, decodeURI(q.url.split('?')[0]).replace(/\/$/, '/index.html')); if (!f.startsWith(root) || !fs.existsSync(f)) return r.writeHead(404).end(); r.setHeader('content-type', { '.js': 'text/javascript', '.html': 'text/html', '.woff2': 'font/woff2' }[path.extname(f)] || 'application/octet-stream'); r.end(fs.readFileSync(f)); }); await new Promise((k) => srv.listen(0, k));
+const b = await chromium.launch({ args: ['--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--ignore-gpu-blocklist'] }); const p = await b.newPage(); p.on('pageerror', (e) => console.log('PAGEERR', e.message)); p.on('console', (m) => { if (m.type() === 'error' || /THREE|shader/i.test(m.text())) console.log(m.text().slice(0, 600)); });
+await p.goto(`http://localhost:${srv.address().port}/`); await p.waitForFunction('window.ready', null, { timeout: 60000 });
+const [mode, ...a] = process.argv.slice(2);
+if (mode === 'stills') { const d = a[1] || 'st'; fs.mkdirSync(d, { recursive: true }); if (!a[0]) console.log(JSON.stringify(await p.evaluate(() => info()))); for (const t of (a[0] || '').split(',').filter(Boolean)) { const t0 = Date.now(); fs.writeFileSync(`${d}/${(+t).toFixed(2).padStart(6, '0')}.jpg`, Buffer.from(await p.evaluate((t) => frame(t), +t), 'base64')); console.log(t, Date.now() - t0, 'ms', JSON.stringify(await p.evaluate(() => { const i = info(); return [i.tri, i.calls]; }))); } }
+else { const [fps, f0, f1, d] = [+a[0], +a[1], +a[2], a[3]]; fs.mkdirSync(d, { recursive: true }); for (let f = f0; f < f1; f++) { const o = `${d}/${String(f).padStart(5, '0')}.jpg`; if (fs.existsSync(o)) continue; const buf = Buffer.from(await p.evaluate((t) => frame(t, 0.94), f / fps), 'base64'); fs.writeFileSync(o + '.tmp', buf); fs.renameSync(o + '.tmp', o); } }
+await b.close(); srv.close();

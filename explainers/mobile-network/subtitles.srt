@@ -1,0 +1,91 @@
+1
+00:00:00,700 --> 00:00:06,392
+You tap call. A few seconds later, a phone rings on the other side of the country.
+
+2
+00:00:06,542 --> 00:00:10,981
+No wire touches either phone. So how does your voice get there?
+
+3
+00:00:11,681 --> 00:00:13,775
+Start inside your phone.
+
+4
+00:00:13,925 --> 00:00:21,116
+The microphone turns your voice into an electrical signal, and a chip turns that signal into ones and zeros.
+
+5
+00:00:21,266 --> 00:00:27,077
+The modem packs those bits onto a radio wave, and antennas around the edge send it out.
+
+6
+00:00:27,677 --> 00:00:32,324
+That wave spreads out at the speed of light, getting weaker as it goes.
+
+7
+00:00:32,474 --> 00:00:40,114
+Your phone is only whispering, usually with less than a quarter of a watt. So a cell tower has to be listening nearby.
+
+8
+00:00:40,714 --> 00:00:47,069
+These tall panels are its antennas. Each set covers one slice of the ground around the tower.
+
+9
+00:00:47,219 --> 00:00:53,718
+Radio units beside them boost the faint signal, and a computer at the base turns it back into data.
+
+10
+00:00:54,318 --> 00:00:59,049
+But one tower can only reach so far, and only carry so many calls.
+
+11
+00:00:59,199 --> 00:01:08,914
+So the land is divided into cells, each with its own tower. Distant cells can use the same radio channels again, so millions of people can share them.
+
+12
+00:01:09,064 --> 00:01:12,123
+That is where the name cell phone comes from.
+
+13
+00:01:12,723 --> 00:01:18,856
+From the tower, your call usually goes underground, as pulses of light inside glass fibre.
+
+14
+00:01:19,006 --> 00:01:22,336
+So most of the journey is not wireless at all.
+
+15
+00:01:22,936 --> 00:01:26,698
+The fibre leads to the core network, the operator's brain.
+
+16
+00:01:26,848 --> 00:01:32,320
+It checks your SIM, then looks up the area where your friend's phone was last seen.
+
+17
+00:01:32,820 --> 00:01:39,581
+Towers in that area call out for that one phone. It answers, the core connects you both, and it rings.
+
+18
+00:01:40,281 --> 00:01:45,120
+Now start moving. Your phone keeps measuring the towers around it.
+
+19
+00:01:45,220 --> 00:01:51,824
+When the next tower is stronger, the network hands your call across, so quickly that you rarely notice.
+
+20
+00:01:52,424 --> 00:01:58,689
+Videos and messages take the same road. They leave the core through a gateway to the internet.
+
+21
+00:01:59,189 --> 00:02:06,495
+And many 5G towers add a trick. Panels with dozens of small antennas steer a beam straight at your phone.
+
+22
+00:02:07,095 --> 00:02:14,286
+So that is your call. One radio hop to a tower, a long run through fibre, and one radio hop to your friend.
+
+23
+00:02:14,436 --> 00:02:16,878
+All in a fraction of a second.

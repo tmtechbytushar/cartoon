@@ -1,0 +1,143 @@
+{
+"cues": [
+{
+"id": "s1a",
+"text": "You tap call. A few seconds later, a phone rings on the other side of the country.",
+"a": 0.7,
+"b": 6.192
+},
+{
+"id": "s1b",
+"text": "No wire touches either phone. So how does your voice get there?",
+"a": 6.542,
+"b": 10.781
+},
+{
+"id": "s2a",
+"text": "Start inside your phone.",
+"a": 11.681,
+"b": 13.575
+},
+{
+"id": "s2b",
+"text": "The microphone turns your voice into an electrical signal, and a chip turns that signal into ones and zeros.",
+"a": 13.925,
+"b": 20.916
+},
+{
+"id": "s2c",
+"text": "The modem packs those bits onto a radio wave, and antennas around the edge send it out.",
+"a": 21.266,
+"b": 26.877
+},
+{
+"id": "s3a",
+"text": "That wave spreads out at the speed of light, getting weaker as it goes.",
+"a": 27.677,
+"b": 32.124
+},
+{
+"id": "s3b",
+"text": "Your phone is only whispering, usually with less than a quarter of a watt. So a cell tower has to be listening nearby.",
+"a": 32.474,
+"b": 39.914
+},
+{
+"id": "s4a",
+"text": "These tall panels are its antennas. Each set covers one slice of the ground around the tower.",
+"a": 40.714,
+"b": 46.869
+},
+{
+"id": "s4b",
+"text": "Radio units beside them boost the faint signal, and a computer at the base turns it back into data.",
+"a": 47.219,
+"b": 53.518
+},
+{
+"id": "s5a",
+"text": "But one tower can only reach so far, and only carry so many calls.",
+"a": 54.318,
+"b": 58.849
+},
+{
+"id": "s5b",
+"text": "So the land is divided into cells, each with its own tower. Distant cells can use the same radio channels again, so millions of people can share them.",
+"a": 59.199,
+"b": 68.714
+},
+{
+"id": "s5c",
+"text": "That is where the name cell phone comes from.",
+"a": 69.064,
+"b": 71.923
+},
+{
+"id": "s6a",
+"text": "From the tower, your call usually goes underground, as pulses of light inside glass fibre.",
+"a": 72.723,
+"b": 78.656
+},
+{
+"id": "s6b",
+"text": "So most of the journey is not wireless at all.",
+"a": 79.006,
+"b": 82.136
+},
+{
+"id": "s7a",
+"text": "The fibre leads to the core network, the operator's brain.",
+"a": 82.936,
+"b": 86.498
+},
+{
+"id": "s7b",
+"text": "It checks your SIM, then looks up the area where your friend's phone was last seen.",
+"a": 86.848,
+"b": 92.12
+},
+{
+"id": "s8a",
+"text": "Towers in that area call out for that one phone. It answers, the core connects you both, and it rings.",
+"a": 92.82,
+"b": 99.381
+},
+{
+"id": "s9a",
+"text": "Now start moving. Your phone keeps measuring the towers around it.",
+"a": 100.281,
+"b": 104.92
+},
+{
+"id": "s9b",
+"text": "When the next tower is stronger, the network hands your call across, so quickly that you rarely notice.",
+"a": 105.22,
+"b": 111.624
+},
+{
+"id": "s10a",
+"text": "Videos and messages take the same road. They leave the core through a gateway to the internet.",
+"a": 112.424,
+"b": 118.489
+},
+{
+"id": "s11a",
+"text": "And many 5G towers add a trick. Panels with dozens of small antennas steer a beam straight at your phone.",
+"a": 119.189,
+"b": 126.295
+},
+{
+"id": "s12a",
+"text": "So that is your call. One radio hop to a tower, a long run through fibre, and one radio hop to your friend.",
+"a": 127.095,
+"b": 134.086
+},
+{
+"id": "s12b",
+"text": "All in a fraction of a second.",
+"a": 134.436,
+"b": 136.678
+}
+],
+"dur": 139.28
+}
