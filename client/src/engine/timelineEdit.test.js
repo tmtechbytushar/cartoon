@@ -190,3 +190,12 @@ test('snapping picks the nearest edge inside the tolerance', () => {
   assert.deepEqual(T.snapShift([13.9, 17], at, 0.2).at, 14);
   assert.equal(T.snapShift([12.7], [0, 5], 0.2).at, null);
 });
+
+test('a new block takes the first free place from the playhead on', () => {
+  const blocks = [blk('b', 10, 4), blk('a', 0, 5), blk('c', 14.5, 3)];
+  assert.deepEqual(T.freeSpot(blocks, 6), { start: 6, room: 4 });
+  assert.deepEqual(T.freeSpot(blocks, 2), { start: 5, room: 5 });
+  // Half a second between two blocks is too little
+  assert.deepEqual(T.freeSpot(blocks, 12), { start: 17.5, room: Infinity });
+  assert.deepEqual(T.freeSpot([], 3), { start: 3, room: Infinity });
+});

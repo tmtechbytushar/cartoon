@@ -108,7 +108,7 @@ import { ACTION_NAMES, CATEGORY_NAMES, inBangla } from './labels';
 import StudioGuide from './components/StudioGuide';
 import AiStoryModal from './components/AiStoryModal';
 import { addVoices, linesOf, silentLines, speakLines } from './engine/storyVoices';
-import { MAX_DURATION, getScenes, pasteClips, splitAt } from './engine/timelineEdit';
+import { MAX_DURATION, freeSpot, getScenes, pasteClips, splitAt } from './engine/timelineEdit';
 import TimelinePanel, { formatTimeMMSS } from './components/TimelinePanel';
 import ApiExplorerModal from './components/ApiExplorerModal';
 import LoginScreen from './components/LoginScreen';
@@ -1975,8 +1975,18 @@ export default function App() {
     showToast(`খোলা হয়েছে: ${tpl.title}`);
   };
 
-  const handleAddCharacterToScene = (charMeta, startAt = 0) => {
+  // Picked from a list that was opened from the phone's timeline: go back there
+  const fromTimelineRef = useRef(false);
+  const backToTimeline = () => {
+    if (!fromTimelineRef.current) return false;
+    fromTimelineRef.current = false;
+    setMobilePanel('timeline');
+    return true;
+  };
+
+  const handleAddCharacterToScene = (charMeta, dropAt = 0) => {
     if (!project) return;
+    const startAt = backToTimeline() ? dropAt || currentTimeRef.current : dropAt;
     const scene = sceneMap[project.sceneId];
     const blkStart = Math.max(0, Math.min(MAX_VIDEO_DURATION - 2, Number(startAt) || 0));
     const groundY = scene?.groundY || 440;
@@ -2108,7 +2118,7 @@ export default function App() {
     updateBlockField(selectedActor.instanceId, selectedBlock.id, patch);
   };
 
-  const handleAddBlockToActor = (actorId) => {
+  const handleAddBlockToActor = (actorId, at = null) => {
     history.mark();
     setProject((prev) => {
       const currentTotal = Math.min(MAX_VIDEO_DURATION, Number(prev.duration) || 12);
@@ -2119,10 +2129,12 @@ export default function App() {
         const sorted = [...(a.blocks || [])].sort((x, y) => x.startTime - y.startTime);
         const last = sorted[sorted.length - 1];
         const rawEnd = last ? Number((last.startTime + last.duration).toFixed(2)) : 0;
-        const startT = Math.min(MAX_VIDEO_DURATION - 1, rawEnd);
-        const dur = Math.min(5, Math.max(2, MAX_VIDEO_DURATION - startT));
-        const startX = last ? last.toX ?? a.x : a.x;
-        const startY = last ? last.toY ?? a.y : a.y;
+        const gap = at === null ? null : freeSpot(sorted, at);
+        const startT = Math.min(MAX_VIDEO_DURATION - 1, gap ? gap.start : rawEnd);
+        const dur = Math.min(gap ? gap.room : 5, 5, Math.max(2, MAX_VIDEO_DURATION - startT));
+        const before = gap ? sorted.filter((b) => b.startTime < startT).pop() : last;
+        const startX = before ? before.toX ?? a.x : a.x;
+        const startY = before ? before.toY ?? a.y : a.y;
 
         newBlkId = `blk-${Date.now().toString(36)}`;
         const created = {
@@ -2762,6 +2774,42 @@ export default function App() {
     setOrKeyModalOpen(true);
   };
 
+  /** The timeline's buttons on a phone lead straight to the right place in the other panels. */
+  const openFromTimeline = (what, actorId) => {
+    if (what === 'scenes' || what === 'characters') {
+      fromTimelineRef.current = true;
+      setLeftTab(what);
+      setMobilePanel('assets');
+      return;
+    }
+    if (what === 'scene') {
+      setInspectorTab('scene');
+      setMobilePanel('scene');
+      return;
+    }
+    const actor = project.actors.find((a) => a.instanceId === actorId);
+    if (!actor) return;
+    if (what === 'new-block') {
+      if (actor.locked) {
+        showToast('এই ট্র্যাক লক করা', 'error');
+        return;
+      }
+      stopAllAudio();
+      setIsPlaying(false);
+      const at = currentTimeRef.current;
+      handleAddBlockToActor(actorId, at);
+      // The stage shows the moment the new block starts
+      setCurrentTime(Math.min(MAX_VIDEO_DURATION - 1, freeSpot(actor.blocks || [], at).start));
+    } else if (actorId !== selectedActorId) {
+      setSelectedActorId(actorId);
+      setSelectedBlockId(actor.blocks?.[0]?.id || null);
+    }
+    setInspectorTab('character');
+    setMobilePanel('character');
+    const card = { action: '.action-card', actor: '.identity-card' }[what] || '.voice-card';
+    setTimeout(() => document.querySelector(card)?.scrollIntoView({ block: 'start' }), 80);
+  };
+
   const closeGuide = () => {
     localStorage.setItem(GUIDE_SEEN, '1');
     setGuideOpen(false);
@@ -3162,6 +3210,7 @@ export default function App() {
 
   // ---------------- Multi-Scene Timeline Helpers ----------------
   const handleSelectSceneCard = (sceneId) => {
+    backToTimeline();
     setProject((prev) => {
       const clips = getNormalizedSceneClips(prev);
       const target =
@@ -3203,6 +3252,7 @@ export default function App() {
     setProject({ ...next.project, sceneId: next.project.sceneClips[0].sceneId });
     setSelectedSceneClipId(clip.id);
     setCurrentTime(clip.startTime);
+    backToTimeline();
     showToast('দৃশ্য টাইমলাইনে যোগ হয়েছে');
   };
 
@@ -3516,9 +3566,10 @@ export default function App() {
             className="btn-secondary btn-save-hdr"
             onClick={handleSaveProject}
             title="বদলগুলো নিজে নিজেই এই ডিভাইসে সেভ হয়"
+            aria-label="সেভ"
           >
             {saveState === 'saved' ? <CheckCircle2 size={15} className="saved-tick" /> : <Save size={15} />}
-            {saveState === 'failed' ? 'সেভ হয়নি' : 'সেভ'}
+            <span className={saveState === 'failed' ? 'save-failed' : 'btn-word'}>{saveState === 'failed' ? 'সেভ হয়নি' : 'সেভ'}</span>
           </button>
 
           <button
@@ -3584,7 +3635,7 @@ export default function App() {
           </div>
 
           <button type="button" className="btn-secondary btn-more" aria-expanded={moreOpen} aria-label="আরও" onClick={() => setMoreOpen((o) => !o)}>
-            <MoreHorizontal size={16} /> <span>আরও</span>
+            <MoreHorizontal size={16} /> <span className="btn-word">আরও</span>
             {unreadNotifCount > 0 && <i className="more-dot" />}
           </button>
         </div>
@@ -4106,7 +4157,7 @@ export default function App() {
                 />
                 <span>বারবার</span>
               </label>
-              <label className="loop-check" title="গাড়ি, পাখি, ভূতুড়ে শব্দ। ভিডিওতেও থাকবে">
+              <label className="loop-check hdr-extra" title="গাড়ি, পাখি, ভূতুড়ে শব্দ। ভিডিওতেও থাকবে">
                 <input
                   type="checkbox"
                   checked={project?.soundEffects !== false}
@@ -4541,7 +4592,7 @@ export default function App() {
               </div>
 
               {/* 1. Character Identity & Dress Color Customization */}
-              <section className="inspector-card">
+              <section className="inspector-card identity-card">
                 <div className="inspector-card-head">
                   <div className="actor-mini-head">
                     <CharacterAvatarCanvas
@@ -4792,7 +4843,7 @@ export default function App() {
 
               {/* 2. Selected Action Block Customization */}
               {selectedBlock && (
-                <section className="inspector-card">
+                <section className="inspector-card action-card">
                   <div className="inspector-card-head">
                     <h5>
                       কী করবে ({formatTimeMMSS(selectedBlock.startTime)} –{' '}
@@ -5371,10 +5422,11 @@ export default function App() {
         onAddBlock={handleAddBlockToActor}
         onToggleTrack={handleToggleTrack}
         onDropAssetOnTimeline={handleDropAsset}
+        onOpen={openFromTimeline}
       />
 
       {/* MOBILE & TABLET BOTTOM STUDIO NAVIGATION */}
-      <nav className="mobile-bottom-nav" aria-label="স্টুডিওর মেনু">
+      <nav className="mobile-bottom-nav" aria-label="স্টুডিওর মেনু" onClick={() => (fromTimelineRef.current = false)}>
         <button
           type="button"
           className={mobilePanel === 'assets' ? 'active' : ''}
@@ -5429,6 +5481,9 @@ export default function App() {
         <>
           <div className="dropdown-backdrop" onClick={() => setMoreOpen(false)} />
           <div className="projects-dropdown more-menu" role="menu" onClick={(e) => e.target.closest('[role=menuitem]') && setMoreOpen(false)}>
+            <button type="button" role="menuitem" className="phone-only" onClick={openNewStory} disabled={isExporting}>
+              <FilePlus2 size={18} /> নতুন গল্প
+            </button>
             <button type="button" role="menuitem" className="phone-only" onClick={openSavedMenu}>
               <FolderOpen size={18} /> আমার গল্প ({savedProjects.length})
             </button>
@@ -5463,6 +5518,17 @@ export default function App() {
             <label className="more-row phone-only">
               <span>বারবার চলবে</span>
               <input type="checkbox" checked={loopPlayback} onChange={(e) => setLoopPlayback(e.target.checked)} />
+            </label>
+            <label className="more-row phone-only">
+              <span>দৃশ্যের শব্দ (গাড়ি, পাখি)</span>
+              <input
+                type="checkbox"
+                checked={project?.soundEffects !== false}
+                onChange={(e) => {
+                  const on = e.target.checked;
+                  setProject((p) => ({ ...p, soundEffects: on }));
+                }}
+              />
             </label>
             <button type="button" role="menuitem" className="phone-only" onClick={openVoiceKeys}>
               <KeyRound size={18} /> ভয়েস API key

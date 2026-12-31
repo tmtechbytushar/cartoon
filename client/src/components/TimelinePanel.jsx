@@ -8,20 +8,26 @@ import {
   Eye,
   EyeOff,
   Image as ImageIcon,
+  HelpCircle,
   Keyboard,
+  ListChecks,
   Link2,
   Lock,
   LockOpen,
   Magnet,
   MessageSquare,
+  PersonStanding,
   Mic,
   Plus,
   Redo2,
   Scissors,
+  Sliders,
   Trash2,
   Undo2,
+  UserPlus,
   Volume2,
   VolumeX,
+  X,
   ZoomIn,
   ZoomOut,
 } from 'lucide-react';
@@ -93,6 +99,31 @@ const SHORTCUTS = [
   ['Ctrl+স্ক্রল', 'জুম'],
 ];
 
+const TOUCH_HELP = [
+  ['একবার চাপুন', 'ক্লিপ বাছাই হবে, নিচে তার বোতাম আসবে'],
+  ['চেপে ধরে টানুন', 'ক্লিপ সরান, অন্য চরিত্রেও নেওয়া যায়'],
+  ['সাদা কিনারা টানুন', 'ক্লিপ ছোট বা বড় করুন'],
+  ['দুই আঙুলে', 'টাইমলাইন ছোট-বড় দেখুন'],
+  ['উপরের সময়ের দাগে', 'আঙুল টেনে যেকোনো সময়ে যান'],
+  ['বাঁ পাশের নামে', 'ভয়েস বন্ধ, লুকানো, লক, নতুন কাজ'],
+];
+
+/** Same width as the phone layout in styles.css. */
+const PHONE = '(max-width: 1024px)';
+function usePhone() {
+  const [phone, setPhone] = useState(() => window.matchMedia(PHONE).matches);
+  useEffect(() => {
+    const query = window.matchMedia(PHONE);
+    const onChange = () => setPhone(query.matches);
+    query.addEventListener('change', onChange);
+    return () => query.removeEventListener('change', onChange);
+  }, []);
+  return phone;
+}
+
+/** Where the touch handles go: beside a short clip, and never off the left edge. */
+const sizeClass = (left, px) => `${px < 44 ? 'short' : ''} ${left <= 0 ? 'at-start' : ''}`;
+
 const VEHICLE_SHORT_ICONS = {
   micro: '🚐',
   bus: '🚌',
@@ -130,7 +161,7 @@ function readFlag(name) {
   return localStorage.getItem(name) !== 'off';
 }
 
-const SceneClip = memo(function SceneClip({ clip, scene, timeOfDay, left, width, selected, floating, first, onStart }) {
+const SceneClip = memo(function SceneClip({ clip, scene, timeOfDay, left, width, px, selected, floating, first, onStart }) {
   const thumb = useSceneThumb(scene, timeOfDay);
   const accent = scene?.accentColor || '#0284c7';
   const vehicle = VEHICLE_SHORT_ICONS[clip.sceneSettings?.vehicleType];
@@ -138,7 +169,7 @@ const SceneClip = memo(function SceneClip({ clip, scene, timeOfDay, left, width,
   const key = edit.sceneKey(clip.id);
   return (
     <div
-      className={`timeline-block scene-clip-block ${selected ? 'selected' : ''} ${floating ? 'floating' : ''}`}
+      className={`timeline-block scene-clip-block ${selected ? 'selected' : ''} ${floating ? 'floating' : ''} ${sizeClass(left, px)}`}
       data-clip={floating ? undefined : key}
       style={{
         left: `${left}%`,
@@ -163,7 +194,7 @@ const ActionBlock = memo(function ActionBlock({ block, actorId, left, width, px,
   const isTTS = block.voiceClip?.mode === 'browser-tts';
   return (
     <div
-      className={`timeline-block ${selected ? 'selected' : ''} ${locked ? 'locked' : ''} ${muted ? 'muted' : ''}`}
+      className={`timeline-block ${selected ? 'selected' : ''} ${locked ? 'locked' : ''} ${muted ? 'muted' : ''} ${sizeClass(left, px)}`}
       data-clip={key}
       style={{ left: `${left}%`, width: `${width}%`, backgroundColor: ACTION_COLORS[block.action] || '#475569' }}
       title={block.dialogue || undefined}
@@ -228,6 +259,7 @@ const TimelinePanel = memo(function TimelinePanel({
   onAddBlock,
   onToggleTrack,
   onDropAssetOnTimeline,
+  onOpen,
   className = '',
 }) {
   const scrollRef = useRef(null);
@@ -244,6 +276,9 @@ const TimelinePanel = memo(function TimelinePanel({
   const [box, setBox] = useState(null);
   const [dropTime, setDropTime] = useState(null);
   const [helpOpen, setHelpOpen] = useState(false);
+  const phone = usePhone();
+  const [trackId, setTrackId] = useState(null); // phone: the track whose buttons are shown
+  const [multi, setMulti] = useState(false); // phone: every tap adds a clip to the selection
 
   const shown = drag?.project || project;
   const total = edit.projectDuration(shown);
@@ -264,12 +299,23 @@ const TimelinePanel = memo(function TimelinePanel({
 
   // The handlers below run from window events, so they read the newest values here
   const now = useRef({});
-  now.current = { project, selected, snap, link, zoom, span, pxPerSec, maxZoom, disabled, selectedActorId, isPlaying };
+  now.current = { project, selected, snap, link, zoom, span, pxPerSec, maxZoom, disabled, selectedActorId, isPlaying, multi };
 
   useLayoutEffect(() => {
     const el = scrollRef.current;
     if (!el) return undefined;
-    const measure = () => el.clientWidth > 0 && setViewW(el.clientWidth);
+    let was = 0;
+    const measure = () => {
+      const w = el.clientWidth;
+      if (w > 0) setViewW(w);
+      // Back from another phone panel: show where the playhead is
+      if (w > 0 && was === 0) {
+        const x = playhead.get() * now.current.pxPerSec;
+        if (x < el.scrollLeft || x > el.scrollLeft + w) el.scrollLeft = Math.max(0, x - w * 0.3);
+        requestAnimationFrame(() => revealRef.current());
+      }
+      was = w;
+    };
     measure();
     const ro = new ResizeObserver(measure);
     ro.observe(el);
@@ -279,7 +325,7 @@ const TimelinePanel = memo(function TimelinePanel({
   // A newly opened project starts at a size where its clips can be read and touched
   useEffect(() => {
     setSelection(NO_KEYS);
-    setZoom(Math.max(1, (14 * span) / viewW));
+    setZoom(Math.max(1, ((phone ? 26 : 14) * span) / viewW));
     if (scrollRef.current) scrollRef.current.scrollLeft = 0;
   }, [loadCount, viewW > 700]);
 
@@ -291,11 +337,26 @@ const TimelinePanel = memo(function TimelinePanel({
     if (selectedActorId && selectedBlockId) {
       const key = edit.blockKey(selectedActorId, selectedBlockId);
       setSelection((prev) => (prev.includes(key) ? prev : [key]));
+      setTrackId(null);
     }
   }, [selectedActorId, selectedBlockId]);
 
+  // Its row comes into view, also when the panel was closed while the clip was made
+  const revealRow = () => {
+    const el = scrollRef.current;
+    const row = el?.querySelector('.timeline-block.selected')?.parentElement;
+    if (!row || !el.clientHeight) return;
+    const top = row.offsetTop - 32;
+    if (top < el.scrollTop) el.scrollTop = top;
+    else if (row.offsetTop + row.offsetHeight > el.scrollTop + el.clientHeight) el.scrollTop = row.offsetTop + row.offsetHeight - el.clientHeight;
+  };
+  const revealRef = useRef(revealRow);
+  revealRef.current = revealRow;
+  useEffect(() => revealRef.current(), [selectedBlockId]);
+
   const select = (keys) => {
     setSelection(keys);
+    setTrackId(null);
     const last = keys[keys.length - 1];
     if (!last) return;
     const ref = edit.parseKey(last);
@@ -598,7 +659,16 @@ const TimelinePanel = memo(function TimelinePanel({
         const next = last.run(now.current.project);
         if (next) onEdit(next);
       } else if (!plan) {
-        if (touch) select([key]);
+        if (touch && now.current.multi) select(wasSelected ? sel.filter((k) => k !== key) : [...sel, key]);
+        else if (touch) {
+          select([key]);
+          // The red line comes to the finger, so that cutting and trimming work right away
+          const ref = edit.parseKey(key);
+          const list = ref.kind === 'scene' ? edit.getScenes(now.current.project) : now.current.project.actors.find((a) => a.instanceId === ref.actorId)?.blocks;
+          const clip = list?.find((c) => c.id === ref.id);
+          const t = playhead.get();
+          if (clip && (t <= clip.startTime || t >= clip.startTime + clip.duration)) seek(timeAt(x0));
+        }
         else if (!many && wasSelected) select([key]);
       }
       finish();
@@ -685,6 +755,8 @@ const TimelinePanel = memo(function TimelinePanel({
       if (!rect) {
         if (Math.hypot(ev.clientX - x0, ev.clientY - y0) > 8) return;
         setSelection(NO_KEYS);
+        setTrackId(null);
+        setMulti(false);
         seek(timeAt(ev.clientX));
         return;
       }
@@ -773,6 +845,79 @@ const TimelinePanel = memo(function TimelinePanel({
   const hasPreset = DURATION_PRESETS.some((p) => p.sec === total);
   const zoomValue = maxZoom > 1 ? (Math.log(Math.min(zoom, maxZoom)) / Math.log(maxZoom)) * 100 : 0;
 
+  const track = phone ? actors.find((a) => a.instanceId === trackId) : null;
+  const picked = selected.map(edit.parseKey);
+  const one = picked.length === 1 ? picked[0] : null;
+  const addTo = actors.find((a) => a.instanceId === selectedActorId) || actors[0];
+  const deselect = () => {
+    setSelection(NO_KEYS);
+    setTrackId(null);
+    setMulti(false);
+  };
+
+  // The buttons at the bottom of the phone fit what was tapped last
+  const renderPhoneBar = () => {
+    if (track) {
+      const flip = (field) => () => onToggleTrack(track.instanceId, field);
+      return (
+        <>
+          <ToolButton icon={X} label="বন্ধ" onClick={deselect} />
+          <b className="tl-bar-name">{track.name}</b>
+          <ToolButton icon={Plus} label="নতুন কাজ" onClick={() => onOpen('new-block', track.instanceId)} disabled={disabled || track.locked} />
+          <ToolButton icon={Sliders} label="চরিত্র সাজান" onClick={() => onOpen('actor', track.instanceId)} />
+          <ToolButton icon={track.muted ? VolumeX : Volume2} label={track.muted ? 'ভয়েস বন্ধ' : 'ভয়েস চালু'} active={Boolean(track.muted)} onClick={flip('muted')} />
+          <ToolButton icon={track.hidden ? EyeOff : Eye} label={track.hidden ? 'লুকানো' : 'দেখা যায়'} active={Boolean(track.hidden)} onClick={flip('hidden')} />
+          <ToolButton icon={track.locked ? Lock : LockOpen} label={track.locked ? 'লক করা' : 'লক খোলা'} active={Boolean(track.locked)} onClick={flip('locked')} />
+        </>
+      );
+    }
+    if (picked.length > 0) {
+      return (
+        <>
+          <ToolButton icon={X} label="বাদ দিন" onClick={deselect} />
+          {one?.kind === 'block' && (
+            <>
+              <ToolButton icon={MessageSquare} label="সংলাপ" className="tl-tool main" onClick={() => onOpen('voice', one.actorId)} />
+              <ToolButton icon={PersonStanding} label="কাজ বদলান" className="tl-tool main" onClick={() => onOpen('action', one.actorId)} />
+            </>
+          )}
+          {one?.kind === 'scene' && (
+            <>
+              <ToolButton icon={ImageIcon} label="দৃশ্য বদলান" className="tl-tool main" onClick={() => onOpen('scenes')} />
+              <ToolButton icon={Sliders} label="সাজান" className="tl-tool main" onClick={() => onOpen('scene')} />
+            </>
+          )}
+          <ToolButton icon={Scissors} label="কাটুন" onClick={actions.split} disabled={disabled} />
+          <ToolButton icon={Trash2} label="মুছুন" onClick={actions.remove} disabled={disabled} />
+          <ToolButton icon={CopyPlus} label="ডুপ্লিকেট" onClick={actions.duplicate} disabled={disabled} />
+          <ToolButton icon={ArrowLeftToLine} label="বাম ছাঁটুন" onClick={() => actions.trim('start')} disabled={disabled} />
+          <ToolButton icon={ArrowRightToLine} label="ডান ছাঁটুন" onClick={() => actions.trim('end')} disabled={disabled} />
+          <ToolButton icon={Copy} label="কপি" onClick={actions.copy} disabled={disabled} />
+          <ToolButton icon={ClipboardPaste} label="পেস্ট" onClick={actions.paste} disabled={disabled} />
+          <ToolButton icon={ListChecks} label="আরও বাছুন" active={multi} onClick={() => setMulti((v) => !v)} />
+        </>
+      );
+    }
+    return (
+      <>
+        <ToolButton icon={ImageIcon} label="দৃশ্য যোগ" className="tl-tool main" onClick={() => onOpen('scenes')} disabled={disabled} />
+        <ToolButton icon={UserPlus} label="চরিত্র যোগ" className="tl-tool main" onClick={() => onOpen('characters')} disabled={disabled} />
+        <ToolButton
+          icon={MessageSquare}
+          label="সংলাপ যোগ"
+          className="tl-tool main"
+          onClick={() => (addTo ? onOpen('new-block', addTo.instanceId) : onOpen('characters'))}
+          disabled={disabled}
+        />
+        <ToolButton icon={Scissors} label="কাটুন" onClick={actions.split} disabled={disabled} />
+        <ToolButton icon={ClipboardPaste} label="পেস্ট" onClick={actions.paste} disabled={disabled} />
+        <ToolButton icon={HelpCircle} label="সাহায্য" active={helpOpen} onClick={() => setHelpOpen((v) => !v)} />
+        <ToolButton icon={Magnet} label="স্ন্যাপ" active={snap} onClick={() => toggle('toongram_tl_snap', !snap, setSnap)} />
+        <ToolButton icon={Link2} label="লিংক" active={link} onClick={() => toggle('toongram_tl_link', !link, setLink)} />
+      </>
+    );
+  };
+
   return (
     <div
       className={`timeline-panel ${className} ${dropTime !== null ? 'drag-over-active' : ''}`.trim()}
@@ -784,6 +929,8 @@ const TimelinePanel = memo(function TimelinePanel({
         <div className="tl-tools" role="toolbar" aria-label="টাইমলাইন এডিট">
           <ToolButton icon={Undo2} label="আনডু" hint="আনডু (Ctrl+Z)" onClick={onUndo} disabled={!canUndo || disabled} />
           <ToolButton icon={Redo2} label="রিডু" hint="রিডু (Ctrl+Y)" onClick={onRedo} disabled={!canRedo || disabled} />
+          {!phone && (
+          <>
           <i className="tl-sep" />
           <ToolButton icon={Scissors} label="কাটুন" hint="প্লেহেডে কাটুন (S)" onClick={actions.split} disabled={disabled} />
           <ToolButton icon={ArrowLeftToLine} label="বাম ছাঁটুন" hint="প্লেহেডের বাম অংশ বাদ (Q)" onClick={() => actions.trim('start')} disabled={disabled} />
@@ -809,6 +956,8 @@ const TimelinePanel = memo(function TimelinePanel({
             onClick={() => toggle('toongram_tl_link', !link, setLink)}
           />
           <ToolButton icon={Keyboard} label="শর্টকাট" active={helpOpen} onClick={() => setHelpOpen((v) => !v)} />
+          </>
+          )}
         </div>
 
         <div className="timeline-right-ctrls">
@@ -855,12 +1004,16 @@ const TimelinePanel = memo(function TimelinePanel({
 
       {helpOpen && (
         <div className="tl-help">
-          {SHORTCUTS.map(([keys, what]) => (
+          {(phone ? TOUCH_HELP : SHORTCUTS).map(([keys, what]) => (
             <div key={keys}>
               <kbd>{keys}</kbd> {what}
             </div>
           ))}
-          <p>মোবাইলে: ক্লিপ চেপে ধরে টানুন, দুই আঙুলে জুম করুন, কিনারা টেনে ছোট-বড় করুন।</p>
+          {phone && (
+            <button type="button" className="btn-primary" onClick={() => setHelpOpen(false)}>
+              বুঝেছি
+            </button>
+          )}
         </div>
       )}
 
@@ -874,20 +1027,32 @@ const TimelinePanel = memo(function TimelinePanel({
           <div className="timeline-actor-label scene-track-label">
             <ImageIcon size={13} className="accent-icon" />
             <span className="actor-label-name">দৃশ্য ({scenes.length})</span>
-            <button type="button" className="add-block-mini-btn" title="নতুন দৃশ্য যোগ করুন" onClick={onAddSceneClipBtn}>
+            {!phone && <button type="button" className="add-block-mini-btn" title="নতুন দৃশ্য যোগ করুন" onClick={onAddSceneClipBtn}>
               <Plus size={13} />
               <span className="add-blk-txt">দৃশ্য</span>
-            </button>
+            </button>}
           </div>
           {actors.map((actor) => (
             <div
               key={actor.instanceId}
-              className={`timeline-actor-label ${selectedActorId === actor.instanceId ? 'selected' : ''}`}
-              onClick={() => onSelectClip({ kind: 'block', actorId: actor.instanceId, id: actor.blocks?.[0]?.id || null }, null)}
+              className={`timeline-actor-label ${(phone ? trackId : selectedActorId) === actor.instanceId ? 'selected' : ''}`}
+              onClick={() => {
+                if (phone) {
+                  setSelection(NO_KEYS);
+                  setTrackId(trackId === actor.instanceId ? null : actor.instanceId);
+                } else onSelectClip({ kind: 'block', actorId: actor.instanceId, id: actor.blocks?.[0]?.id || null }, null);
+              }}
             >
               <span className="actor-dot" style={{ background: actor.colors?.top || '#38bdf8' }} />
               <span className="actor-label-name">{actor.name}</span>
-              <span className="track-toggles" onClick={(e) => e.stopPropagation()}>
+              {phone && (actor.muted || actor.hidden || actor.locked) && (
+                <span className="track-flags">
+                  {actor.muted && <VolumeX size={12} />}
+                  {actor.hidden && <EyeOff size={12} />}
+                  {actor.locked && <Lock size={12} />}
+                </span>
+              )}
+              {!phone && <span className="track-toggles" onClick={(e) => e.stopPropagation()}>
                 <button
                   type="button"
                   className={actor.muted ? 'on' : ''}
@@ -918,7 +1083,7 @@ const TimelinePanel = memo(function TimelinePanel({
                 <button type="button" title="নতুন কাজ যোগ করুন" onClick={() => onAddBlock(actor.instanceId)}>
                   <Plus size={14} />
                 </button>
-              </span>
+              </span>}
             </div>
           ))}
           {actors.length === 0 && <div className="timeline-empty-msg">"তালিকা" থেকে একটা চরিত্র আনুন</div>}
@@ -970,6 +1135,7 @@ const TimelinePanel = memo(function TimelinePanel({
                   timeOfDay={clip.timeOfDay || project?.timeOfDay || 'day'}
                   left={pct(clip.startTime)}
                   width={pct(clip.duration)}
+                  px={Math.round(clip.duration * pxPerSec)}
                   first={i === 0}
                   selected={selected.includes(edit.sceneKey(clip.id))}
                   onStart={onStart}
@@ -1018,6 +1184,12 @@ const TimelinePanel = memo(function TimelinePanel({
           </div>
         </div>
       </div>
+
+      {phone && (
+        <div className="tl-phone-bar" role="toolbar" aria-label="ক্লিপের কাজ">
+          {renderPhoneBar()}
+        </div>
+      )}
     </div>
   );
 });
