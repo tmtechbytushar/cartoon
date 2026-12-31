@@ -260,7 +260,8 @@ export async function deleteLocalCustomCharacter(id) {
 // ---------------------------------------------------------------------------
 export async function saveLocalVoiceClip(payload, ownerId = 'local') {
   const id = `local-voice-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 6)}`;
-  const record = {
+  // The story itself holds the sound. A second copy here was never read and only filled the phone.
+  return {
     id,
     ownerId,
     storageLocation: 'device',
@@ -274,11 +275,6 @@ export async function saveLocalVoiceClip(payload, ownerId = 'local') {
     lipSyncEnvelope: payload.lipSyncEnvelope || [],
     createdAt: new Date().toISOString(),
   };
-
-  await withStore('voices', 'readwrite', (store) => {
-    store.put(record);
-  });
-  return record;
 }
 
 // ---------------------------------------------------------------------------

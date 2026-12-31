@@ -65,7 +65,8 @@ export function pickBestVoiceForCharacter(voices, charMeta, preferredLang = 'aut
 
   const genderMatch = pool.find((v) => {
     const n = (v.name || '').toLowerCase();
-    return hints.some((h) => n.includes(h));
+    // "female" also holds the word "male"
+    return hints.some((h) => (h === 'male' ? /(^|[^e])male/.test(n) : n.includes(h)));
   });
 
   return genderMatch || pool[0];

@@ -182,3 +182,38 @@ test('only an admin can change what search engines see', async () => {
   assert.equal((await ask('DELETE', '/api/v1/admin/seo/image', { as: 'admin' })).json.ownShareImage, false);
   assert.notEqual((await ask('GET', saved.json.shareImageUrl)).headers['content-type'], 'image/jpeg');
 });
+
+test('a deleted user leaves no files, records or used space behind', async () => {
+  const add = (u) => { const db = JSON.parse(fs.readFileSync(DB, 'utf8')); db.users.push(u); fs.writeFileSync(DB, JSON.stringify(db)); };
+  add({ id: 'leaver', email: 'leaver@example.com', name: 'leaver', role: 'user', status: 'active' });
+  const voice = await call('POST', '/api/v1/voice/upload', { as: 'leaver', body: { audioBase64: Buffer.from('sound').toString('base64') } });
+  const char = await call('POST', '/api/v1/custom-characters', { as: 'leaver', body: { name: 'x', imageDataUrl: PNG } });
+  assert.equal(voice.status, 201);
+  assert.equal(char.status, 201);
+  assert.equal((await call('GET', voice.json.audioUrl)).status, 200);
+  assert.equal((await call('DELETE', '/api/v1/admin/users/leaver', { as: 'admin' })).status, 200);
+  assert.equal((await call('GET', voice.json.audioUrl)).status, 404);
+  assert.equal((await call('GET', char.json.imageUrl)).status, 404);
+  const db = JSON.parse(fs.readFileSync(DB, 'utf8'));
+  assert.equal(db.voices.some((v) => v.ownerId === 'leaver'), false);
+  assert.equal(db.storageUsage?.leaver, undefined);
+});
+
+test('a message for one user is never sent to everybody by mistake', async () => {
+  const send = (more) => call('POST', '/api/v1/admin/notifications/send', { as: 'admin', body: { title: 't', body: 'b', ...more } });
+  assert.equal((await send({ target: 'user', targetUserId: '' })).status, 400);
+  assert.equal((await send({ target: 'user', targetUserId: 'a' })).json.notification.targetUserId, 'a');
+});
+
+test('a device gets the messages of the last user who signed in on it only', async () => {
+  const body = { token: 'device-token-0123456789-abc' };
+  await call('POST', '/api/v1/notifications/register-token', { as: 'a', body });
+  await call('POST', '/api/v1/notifications/register-token', { as: 'b', body });
+  const { users } = JSON.parse(fs.readFileSync(DB, 'utf8'));
+  assert.deepEqual(users.filter((u) => u.fcmTokens?.includes(body.token)).map((u) => u.id), ['b']);
+});
+
+test('unknown addresses are answered as not found', async () => {
+  for (const url of ['/nope', '/nope.js']) assert.equal((await call('GET', url)).status, 404);
+  assert.equal((await call('GET', '/api/v1/characters?gender[]=male', { as: 'b' })).status, 200);
+});

@@ -123,11 +123,11 @@ self.addEventListener('push', (event) => {
     }
   }
 
-  const notif = payload.notification || payload.data || {};
+  const notif = { ...payload.data, ...payload.notification };
   const title = notif.title || 'ToonGram 2D Studio';
   const options = {
     body: notif.body || notif.message || 'আপনার জন্য নতুন একটি নোটিফিকেশন এসেছে!',
-    icon: notif.image || '/manifest.json',
+    icon: '/icon-192.png',
     data: {
       url: notif.link || payload.fcmOptions?.link || '/',
     },
@@ -143,8 +143,11 @@ self.addEventListener('notificationclick', (event) => {
     self.clients.matchAll({ type: 'window', includeUncontrolled: true }).then((clientList) => {
       for (const client of clientList) {
         if ('focus' in client) {
-          client.focus();
-          return;
+          // Only a message with a link of its own leads away from what is open
+          if (new URL(targetUrl, self.location.origin).href !== `${self.location.origin}/`) {
+            return self.clients.openWindow(targetUrl);
+          }
+          return client.focus();
         }
       }
       if (self.clients.openWindow) {
