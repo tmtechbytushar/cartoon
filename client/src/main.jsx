@@ -2,6 +2,7 @@ import React from 'react';
 import ReactDOM from 'react-dom/client';
 import App from './App';
 import './styles.css';
+import './phone.css';
 
 // Register PWA & Local Cache Service Worker with instant update activation on new deploys
 if (typeof window !== 'undefined' && 'serviceWorker' in navigator) {

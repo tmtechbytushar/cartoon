@@ -42,6 +42,11 @@ import {
   HardDrive,
   HelpCircle,
   MoreHorizontal,
+  MessageSquare,
+  ChevronDown,
+  ChevronUp,
+  Undo2,
+  Redo2,
 } from 'lucide-react';
 import {
   fetchCatalog,
@@ -107,9 +112,12 @@ import { useProjectHistory } from './engine/projectHistory';
 import { ACTION_NAMES, CATEGORY_NAMES, inBangla } from './labels';
 import StudioGuide from './components/StudioGuide';
 import AiStoryModal from './components/AiStoryModal';
-import { addVoices, linesOf, silentLines, speakLines } from './engine/storyVoices';
-import { MAX_DURATION, freeSpot, getScenes, pasteClips, splitAt } from './engine/timelineEdit';
-import TimelinePanel, { formatTimeMMSS } from './components/TimelinePanel';
+import { addVoices, knownVoices, lineKey, linesOf, silentLines, speakLines } from './engine/storyVoices';
+import { MAX_DURATION, freeSpot, getScenes, parseKey, pasteClips, splitAt } from './engine/timelineEdit';
+import * as storyEdit from './engine/storyLines';
+import TimelinePanel, { formatTimeMMSS, usePhone } from './components/TimelinePanel';
+import PhoneStory from './components/PhoneStory';
+import { AddSheet, BeforeVideo, StageTools, VideoReady } from './components/PhoneSheets';
 import ApiExplorerModal from './components/ApiExplorerModal';
 import LoginScreen from './components/LoginScreen';
 import CharacterImportModal from './components/CharacterImportModal';
@@ -288,6 +296,8 @@ function getActiveSceneClipAtTime(proj, t) {
 }
 
 const GUIDE_SEEN = 'toongram_guide_seen';
+const NO_MP4 = 'toongram_no_mp4';
+const NARRATOR_CARD = { id: 'karim-chacha', name: storyEdit.NARRATOR, offstage: true };
 const lastProjectKey = (userId) => `toongram_last_project:${userId}`;
 
 /** A story of the user's own, made from a ready one. */
@@ -339,7 +349,23 @@ export default function App() {
   // Studio Navigation State
   const [leftTab, setLeftTab] = useState('templates');
   const [inspectorTab, setInspectorTab] = useState('character'); // 'character' | 'scene'
-  const [mobilePanel, setMobilePanel] = useState('timeline'); // 'assets' | 'timeline' | 'character' | 'scene' | 'preview'
+  const phone = usePhone();
+  const [mobilePanel, setMobilePanel] = useState('story'); // 'story' | 'assets' | 'timeline' | 'character' | 'scene' | 'preview'
+  const [inspectorPart, setInspectorPart] = useState('voice'); // phone: 'voice' | 'action' | 'look'
+  const panelBeforePreviewRef = useRef('story');
+  const [sceneIntent, setSceneIntent] = useState({ add: true, after: null }); // phone: what a tap on a scene does
+  const [addOpen, setAddOpen] = useState(false);
+  const [stagePick, setStagePick] = useState(null); // phone: { kind, id } of what was tapped on the stage
+  const [storyKey, setStoryKey] = useState(null); // the open line of the phone's story
+  const [storyTarget, setStoryTarget] = useState(null); // where the next line goes: { sceneId } | { afterKey }
+  const [lastLine, setLastLine] = useState(null);
+  const [storyFocus, setStoryFocus] = useState(0);
+  const [voicingKeys, setVoicingKeys] = useState(() => new Set());
+  const voiceQueueRef = useRef(Promise.resolve());
+  const [recordFor, setRecordFor] = useState(null); // { key } | { compose, actorId }
+  const playUntilRef = useRef(null); // stop here when only one line is played
+  const [beforeVideo, setBeforeVideo] = useState(false);
+  const [videoReady, setVideoReady] = useState(null);
   const [mobileStageCompact, setMobileStageCompact] = useState(false);
   const [voiceTab, setVoiceTab] = useState('ai'); // 'ai' | 'mic'
   const [sceneCategory, setSceneCategory] = useState('All');
@@ -626,7 +652,8 @@ export default function App() {
           return;
         }
         setCurrentUser(usr);
-        if (usr?.isAdmin) {
+        // On a phone the studio comes first; the panel is in the menu
+        if (usr?.isAdmin && !window.matchMedia('(max-width: 1024px)').matches) {
           setAdminModalOpen(true);
         }
       })
@@ -1697,6 +1724,15 @@ export default function App() {
           ? Math.max(currentTimeRef.current, exportClock.audioCtx.currentTime - exportClock.start)
           : currentTimeRef.current + dt;
 
+        if (!isExporting && playUntilRef.current !== null && next >= playUntilRef.current) {
+          stopAllAudio();
+          const end = Math.max(0, playUntilRef.current - 0.02);
+          playUntilRef.current = null;
+          setCurrentTime(end);
+          setIsPlaying(false);
+          return;
+        }
+
         if (next >= total) {
           stopAllAudio();
           if (isExporting && exportRecorderRef.current) {
@@ -1774,6 +1810,11 @@ export default function App() {
     return () => cancelAnimationFrame(rafId);
   }, [isPlaying, loopPlayback, isExporting, isRecordingMic]);
 
+  useEffect(() => {
+    if (isPlaying) setStagePick(null);
+    else playUntilRef.current = null;
+  }, [isPlaying]);
+
   // Camera-aware Canvas Pointer/Touch/Mouse Coordinates
   const getCanvasCoords = (e) => {
     const canvas = canvasRef.current;
@@ -1788,6 +1829,16 @@ export default function App() {
       x: Math.round((rawX - STAGE_WIDTH / 2) / zoom + STAGE_WIDTH / 2 + panX),
       y: Math.round((rawY - STAGE_HEIGHT / 2) / zoom + STAGE_HEIGHT / 2),
     };
+  };
+
+  /** The middle of what is seen: a tall video shows only a part of the stage. */
+  const middleOfView = () => {
+    const place = stagePlaceRef.current;
+    if (!place?.k) return STAGE_WIDTH / 2;
+    const raw = (place.frame.w / 2 - place.x) / place.k;
+    const zoom = Number(currentSceneSettings.cameraZoom) || 1;
+    const x = (raw - STAGE_WIDTH / 2) / zoom + STAGE_WIDTH / 2 + (Number(currentSceneSettings.cameraPanX) || 0);
+    return Math.round(Math.min(STAGE_WIDTH - 60, Math.max(60, x)));
   };
 
   const handleCanvasPointerDown = (e) => {
@@ -1843,6 +1894,7 @@ export default function App() {
         if (dx < b.l - pad || dx > b.r + pad || dy < b.t - pad || dy > b.b + pad) continue;
         capture();
         setSelectedPropId(pr.instanceId);
+        setStagePick({ kind: 'prop', id: pr.instanceId });
         dragStateRef.current = {
           pointerId: e.pointerId,
           type: 'prop',
@@ -1876,6 +1928,7 @@ export default function App() {
       ) {
         capture();
         setSelectedPropId(null);
+        setStagePick({ kind: 'actor', id: actor.instanceId });
         setSelectedActorId(actor.instanceId);
         const targetBlk = ev.activeBlock || actor.blocks?.[0] || null;
         setSelectedBlockId(targetBlk?.id || null);
@@ -1887,7 +1940,6 @@ export default function App() {
           pointerId: e.pointerId,
           type: 'actor',
           actorId: actor.instanceId,
-          blockId: targetBlk?.id || null,
           offsetX: pt.x - ev.x,
           offsetY: pt.y - ev.y,
         };
@@ -1897,6 +1949,7 @@ export default function App() {
 
     if (grabProp(true)) return;
     setSelectedPropId(null);
+    setStagePick(null);
   };
 
   const handleCanvasPointerMove = (e) => {
@@ -1930,25 +1983,7 @@ export default function App() {
     } else if (drag.type === 'actor') {
       const nx = Math.max(45, Math.min(STAGE_WIDTH - 45, pt.x - drag.offsetX));
       const ny = Math.max(260, Math.min(STAGE_HEIGHT - 14, pt.y - drag.offsetY));
-      setProject((prev) => ({
-        ...prev,
-        actors: prev.actors.map((a) => {
-          if (a.instanceId !== drag.actorId) return a;
-          const updatedBlocks = (a.blocks || []).map((b) => {
-            if (b.id !== drag.blockId) return b;
-            const wasStationary =
-              Math.abs((b.toX ?? b.fromX) - b.fromX) < 4 &&
-              Math.abs((b.toY ?? b.fromY) - b.fromY) < 4;
-            return {
-              ...b,
-              fromX: nx,
-              fromY: ny,
-              ...(wasStationary ? { toX: nx, toY: ny } : {}),
-            };
-          });
-          return { ...a, x: nx, y: ny, blocks: updatedBlocks };
-        }),
-      }));
+      setProject((prev) => storyEdit.putActor(prev, drag.actorId, currentTimeRef.current, nx, ny));
     }
   };
 
@@ -1973,6 +2008,10 @@ export default function App() {
     setProject(opened);
     setLoadCount((n) => n + 1);
     setSelectedPropId(null);
+    setStagePick(null);
+    setStoryKey(null);
+    setStoryTarget(null);
+    setLastLine(null);
     setSelectedSceneClipId(opened.sceneClips?.[0]?.id || null);
     const first = opened.actors?.[0];
     setSelectedActorId(first?.instanceId || null);
@@ -1984,27 +2023,33 @@ export default function App() {
     if (opts.autoPlay) ensureUnlockedAudioCtx();
     if (!(await leaveProject())) return;
     openProject(copyOfTemplate(tpl));
-    if (opts.openTimeline) {
-      setMobilePanel('timeline');
-    }
+    setMobilePanel((now) => (now === 'preview' && !opts.openTimeline ? now : 'story'));
     if (opts.autoPlay) {
       setTimeout(() => setIsPlaying(true), 60);
     }
     showToast(`খোলা হয়েছে: ${tpl.title}`);
   };
 
-  // Picked from a list that was opened from the phone's timeline: go back there
-  const fromTimelineRef = useRef(false);
-  const backToTimeline = () => {
-    if (!fromTimelineRef.current) return false;
-    fromTimelineRef.current = false;
-    setMobilePanel('timeline');
-    return true;
+  // Picked from a list that was opened from the phone's story or timeline: go back there
+  const listFromRef = useRef(null); // 'story' | 'timeline'
+  const backFromList = () => {
+    const from = listFromRef.current;
+    listFromRef.current = null;
+    if (from) setMobilePanel(from);
+    return from;
+  };
+  const openList = (what, from = 'story') => {
+    // A computer has no story panel to go back to
+    listFromRef.current = from === 'story' && !phone ? null : from;
+    setStoryKey(null);
+    setLeftTab(what);
+    setMobilePanel('assets');
   };
 
   const handleAddCharacterToScene = (charMeta, dropAt = 0) => {
     if (!project) return;
-    const startAt = backToTimeline() ? dropAt || currentTimeRef.current : dropAt;
+    const from = backFromList();
+    const startAt = from ? dropAt || currentTimeRef.current : dropAt;
     const scene = sceneMap[project.sceneId];
     const blkStart = Math.max(0, Math.min(MAX_VIDEO_DURATION - 2, Number(startAt) || 0));
     const groundY = scene?.groundY || 440;
@@ -2012,6 +2057,9 @@ export default function App() {
     const spawnX = Math.min(820, 240 + (count % 5) * 130);
     const instanceId = `actor-${Date.now().toString(36)}`;
     const blockId = `blk-${Date.now().toString(36)}`;
+    // In the phone's story people simply stand there until they get something to say or do
+    const toStory = from === 'story' || Boolean(charMeta.offstage);
+    const here = getScenes(project).filter((c) => c.startTime <= currentTimeRef.current + 0.01).pop();
 
     const newActor = {
       instanceId,
@@ -2022,13 +2070,14 @@ export default function App() {
       scale: charMeta.defaultScale || 1.0,
       flipX: count % 2 === 1,
       colors: { ...(charMeta.defaultColors || {}) },
+      ...(charMeta.offstage ? { offstage: true } : {}),
       ...(charMeta.isCustom
         ? {
             customCharMeta: charMeta,
             mouthOverlay: { ...(charMeta.mouthOverlay || { enabled: true, x: 0, y: 0, scale: 1 }) },
           }
         : {}),
-      blocks: [
+      blocks: toStory ? (charMeta.offstage ? [] : storyEdit.joinIn(project, here?.id, { x: spawnX, y: groundY })) : [
         {
           id: blockId,
           action: 'wave',
@@ -2045,22 +2094,24 @@ export default function App() {
       ],
     };
 
+    history.mark();
     setProject((prev) => ({
       ...prev,
-      duration: Math.min(
-        MAX_VIDEO_DURATION,
-        Math.max(Number(prev.duration) || 12, Math.ceil(blkStart + 5))
-      ),
+      ...(toStory ? {} : { duration: Math.min(MAX_VIDEO_DURATION, Math.max(Number(prev.duration) || 12, Math.ceil(blkStart + 5))) }),
       actors: [...(prev.actors || []), newActor],
     }));
     setSelectedActorId(instanceId);
-    setSelectedBlockId(blockId);
+    setSelectedBlockId(toStory ? null : blockId);
     setInspectorTab('character');
-    showToast(`${charMeta.name} মঞ্চে এসেছে`);
+    showToast(charMeta.offstage ? 'কথক এসেছে, শুধু গলা শোনা যাবে' : toStory ? `${charMeta.name} এসেছে। মঞ্চে টেনে জায়গায় বসান` : `${charMeta.name} মঞ্চে এসেছে`);
   };
 
   const handleAddPropToScene = (propMeta) => {
     const instanceId = `prop-${Date.now().toString(36)}`;
+    // On a phone a thing belongs to the scene that is on the stage
+    const home = phone && getScenes(project).length > 1 ? getActiveSceneClipAtTime(project, currentTimeRef.current) : null;
+    if (phone) backFromList();
+    history.mark();
     setProject((prev) => ({
       ...prev,
       props: [
@@ -2068,13 +2119,18 @@ export default function App() {
         {
           instanceId,
           propId: propMeta.id,
-          x: 480,
+          x: middleOfView(),
           y: ITEMS[propMeta.id]?.stage || ITEMS[propMeta.id]?.animal ? 440 : 425,
           scale: propMeta.defaultScale || 1,
+          ...(home ? { inScene: home.id, startTime: home.startTime, endTime: Number((home.startTime + home.duration).toFixed(2)) } : {}),
         },
       ],
     }));
     setSelectedPropId(instanceId);
+    if (phone) {
+      setStagePick({ kind: 'prop', id: instanceId });
+      showToast('মঞ্চে এসেছে। আঙুল দিয়ে টেনে জায়গায় বসান');
+    }
   };
 
   const selectedProp = (project?.props || []).find((p) => p.instanceId === selectedPropId);
@@ -2718,8 +2774,9 @@ export default function App() {
     setIsRecordingMic(false);
     setLiveMicFrame({ viseme: 'closed', level: 0 });
     try {
-      const result = await micRecorderRef.current.stop();
+      const recorder = micRecorderRef.current;
       micRecorderRef.current = null;
+      const result = await recorder.stop();
       await attachAnalyzedVoiceToSelectedBlock(result, 1.0);
     } catch (err) {
       showToast('রেকর্ডিং পড়া যায়নি। আবার চেষ্টা করুন।', 'error');
@@ -2792,17 +2849,17 @@ export default function App() {
       setSelectedBlockId(project.actors[0].blocks?.[0]?.id || null);
     }
     setInspectorTab('character');
-    setMobilePanel('character');
+    setInspectorPart('voice');
+    if (!phone) setMobilePanel('character');
     setVoiceTab('ai');
     setOrKeyModalOpen(true);
   };
 
   /** The timeline's buttons on a phone lead straight to the right place in the other panels. */
   const openFromTimeline = (what, actorId) => {
-    if (what === 'scenes' || what === 'characters') {
-      fromTimelineRef.current = true;
-      setLeftTab(what);
-      setMobilePanel('assets');
+    if (what === 'scenes' || what === 'new-scene' || what === 'characters') {
+      if (what !== 'characters') setSceneIntent({ add: what === 'new-scene', after: null });
+      openList(what === 'characters' ? what : 'scenes', 'timeline');
       return;
     }
     if (what === 'scene') {
@@ -2828,9 +2885,359 @@ export default function App() {
       setSelectedBlockId(actor.blocks?.[0]?.id || null);
     }
     setInspectorTab('character');
+    setInspectorPart({ action: 'action', actor: 'look' }[what] || 'voice');
     setMobilePanel('character');
-    const card = { action: '.action-card', actor: '.identity-card' }[what] || '.voice-card';
-    setTimeout(() => document.querySelector(card)?.scrollIntoView({ block: 'start' }), 80);
+  };
+
+  // -------------------------------------------------------------------------
+  // The phone's story: every step takes the newest project, also when two follow at once
+  // -------------------------------------------------------------------------
+  const showLine = (proj, key) => {
+    const { actorId, id } = parseKey(key);
+    const block = proj.actors.find((a) => a.instanceId === actorId)?.blocks.find((b) => b.id === id);
+    if (!block) return null;
+    setSelectedActorId(actorId);
+    setSelectedBlockId(id);
+    setInspectorTab('character');
+    setCurrentTime(Math.min(block.startTime + 0.05, (Number(proj.duration) || 12) - 0.05));
+    return block;
+  };
+
+  const applyStory = (next, key = null) => {
+    if (!next) return false;
+    stopAllAudio();
+    setIsPlaying(false);
+    history.mark();
+    projectRef.current = next;
+    setProject(next);
+    if (key) showLine(next, key);
+    return true;
+  };
+
+  const findStoryLine = (key) => storyEdit.storyOf(projectRef.current).flatMap((s) => s.lines).find((l) => l.key === key);
+
+  const playStoryLine = (key) => {
+    const block = showLine(projectRef.current, key);
+    if (!block) return;
+    ensureUnlockedAudioCtx();
+    stopAllAudio();
+    setCurrentTime(block.startTime);
+    playUntilRef.current = block.startTime + block.duration;
+    setIsPlaying(true);
+  };
+
+  /** Makes the voice of one line, one after the other. Without `asked` it is only a helpful extra. */
+  const speakStoryLine = (key, { asked = false } = {}) => {
+    const source = storyVoiceSources[0];
+    if (!source) {
+      if (asked && currentUser?.permissions?.canAiVoice === false) showToast('অ্যাডমিন আপনার অ্যাকাউন্টে ভয়েস ফিচার সীমাবদ্ধ করেছেন।', 'error');
+      else if (asked) setOrKeyModalOpen(true);
+      return;
+    }
+    const wanted = findStoryLine(key);
+    if (!wanted?.block.dialogue?.trim() || (!asked && wanted.block.voiceClip)) return;
+    ensureUnlockedAudioCtx();
+    const storyId = projectRef.current.id;
+    setVoicingKeys((keys) => new Set(keys).add(key));
+    voiceQueueRef.current = voiceQueueRef.current.then(async () => {
+      const line = projectRef.current?.id === storyId && findStoryLine(key);
+      const text = line && line.block.dialogue.trim();
+      if (text && (asked || !line.block.voiceClip)) {
+        const said = { name: line.actor.name, characterId: line.actor.characterId, text };
+        const everyone = projectRef.current.actors.filter((a) => a.blocks?.some((b) => b.dialogue)).map((a) => ({ name: a.name, characterId: a.characterId, text: '' }));
+        const { clips, error } = await speakLines({ lines: [said], everyone, known: knownVoices(projectRef.current), source, characters: catalog.characters });
+        const clip = clips.get(lineKey(said.name, text));
+        const now = projectRef.current?.id === storyId && findStoryLine(key);
+        // The words may have changed in the meantime
+        if (clip && now && now.block.dialogue.trim() === text) {
+          const next = storyEdit.changeLine(projectRef.current, key, { voiceClip: clip });
+          if (next) {
+            if (asked) history.mark();
+            else history.ignoreNext();
+            projectRef.current = next;
+            setProject(next);
+            if (asked) playStoryLine(key);
+          }
+        }
+        if (error) showToast(error.message, 'error');
+      }
+      setVoicingKeys((keys) => {
+        const left = new Set(keys);
+        left.delete(key);
+        return left;
+      });
+    }).catch(() => setVoicingKeys(new Set()));
+  };
+
+  const addStoryLine = (line) => {
+    const actor = projectRef.current.actors.find((a) => a.instanceId === line.actorId);
+    if (actor?.locked) {
+      showToast(`${actor.name} লক করা। টাইমলাইনে নামে চেপে লক খুলুন।`, 'error');
+      return false;
+    }
+    const made = storyEdit.addLine(projectRef.current, { ...line, ...(storyTarget || {}) });
+    if (!made) {
+      showToast('ভিডিও সর্বোচ্চ ২০ মিনিট, আর জায়গা নেই', 'error');
+      return false;
+    }
+    let next = made.project;
+    if (MOVABLE_ACTIONS.has(line.action)) next = storyEdit.sendTo(next, made.key, walkGoal(next, made.key)) || next;
+    applyStory(next, made.key);
+    setLastLine(made.key);
+    if (storyTarget?.afterKey) setStoryTarget({ afterKey: made.key });
+    if (line.voiceClip || !line.text) playStoryLine(made.key);
+    else speakStoryLine(made.key);
+    return true;
+  };
+
+  /** Where someone walks to when nothing was chosen: across the stage. */
+  const walkGoal = (proj, key) => {
+    const { actorId, id } = parseKey(key);
+    const block = proj.actors.find((a) => a.instanceId === actorId).blocks.find((b) => b.id === id);
+    return block.fromX > 480 ? Math.max(110, block.fromX - 320) : Math.min(850, block.fromX + 320);
+  };
+
+  const addStoryScene = (sceneId) => {
+    const made = storyEdit.addScene(projectRef.current, sceneId, sceneIntent.after);
+    if (!made) {
+      showToast('ভিডিও সর্বোচ্চ ২০ মিনিট, আর দৃশ্য যোগ করা যাবে না', 'error');
+      return;
+    }
+    applyStory(made.project);
+    setSelectedSceneClipId(made.id);
+    setCurrentTime(made.project.sceneClips.find((c) => c.id === made.id).startTime + 0.02);
+    setStoryTarget(made.project.sceneClips.at(-1).id === made.id ? null : { sceneId: made.id });
+    if (!backFromList()) setMobilePanel('story');
+    showToast('নতুন দৃশ্য এসেছে। এবার কে কী বলবে লিখুন');
+  };
+
+  const showStoryScene = (scene) => {
+    stopAllAudio();
+    setIsPlaying(false);
+    setSelectedSceneClipId(scene.id);
+    setCurrentTime(scene.startTime + 0.02);
+  };
+
+  const recordForStory = async (what) => {
+    if (micRecorderRef.current) return;
+    if (currentUser?.permissions?.canAiVoice === false) {
+      showToast('অ্যাডমিন আপনার অ্যাকাউন্টে ভয়েস ফিচার সীমাবদ্ধ করেছেন।', 'error');
+      return;
+    }
+    stopAllAudio();
+    setIsPlaying(false);
+    try {
+      micRecorderRef.current = await createLiveMicRecorder({ onLiveFrame: setLiveMicFrame });
+      if (what.actorId) setSelectedActorId(what.actorId);
+      setRecordFor(what);
+      setIsRecordingMic(true);
+    } catch {
+      showToast('মাইক চালু হয়নি। ব্রাউজারে মাইকের অনুমতি দিন।', 'error');
+    }
+  };
+
+  const endStoryRecording = async (keep) => {
+    const recorder = micRecorderRef.current;
+    const what = recordFor;
+    micRecorderRef.current = null;
+    setRecordFor(null);
+    setIsRecordingMic(false);
+    setLiveMicFrame({ viseme: 'closed', level: 0 });
+    if (!recorder) return;
+    if (!keep) {
+      recorder.cancel();
+      return;
+    }
+    try {
+      const heard = await recorder.stop();
+      if (heard.duration < 0.3) throw new Error('short');
+      const saved = await uploadVoiceClip({ ...heard, blob: undefined, pitchRate: 1, transcript: '', actorName: '' });
+      const voiceClip = {
+        id: saved.id, mode: 'recorded-audio', audioUrl: saved.audioUrl, duration: heard.duration,
+        fps: heard.fps || 25, pitchRate: 1, lipSyncEnvelope: heard.lipSyncEnvelope,
+      };
+      if (what.compose) addStoryLine({ actorId: what.actorId, action: 'talk', voiceClip });
+      else if (applyStory(storyEdit.changeLine(projectRef.current, what.key, { voiceClip }), what.key)) playStoryLine(what.key);
+    } catch {
+      showToast('রেকর্ডিং পাওয়া যায়নি। আবার বলুন, একটু জোরে।', 'error');
+    }
+  };
+
+  const storyDoes = {
+    open: (key) => {
+      setStoryKey(key);
+      setStoryTarget(null);
+      if (!key) return;
+      stopAllAudio();
+      setIsPlaying(false);
+      showLine(projectRef.current, key);
+    },
+    speaker: (actor) => {
+      setSelectedActorId(actor.instanceId);
+      setSelectedBlockId(null);
+    },
+    add: addStoryLine,
+    aim: (target) => {
+      setStoryTarget(target);
+      if (target) setStoryFocus(Date.now());
+    },
+    addAfter: (key) => {
+      setStoryKey(null);
+      setStoryTarget({ afterKey: key });
+      setStoryFocus(Date.now());
+    },
+    rewrite: (key, dialogue) => {
+      const line = findStoryLine(key);
+      if (!line) return;
+      // A made voice says the old words; a recorded one is the user's own business
+      const old = line.block.voiceClip && line.block.voiceClip.mode !== 'recorded-audio';
+      const next = storyEdit.changeLine(projectRef.current, key, { dialogue, ...(old ? { voiceClip: null } : {}) });
+      if (!next) return;
+      projectRef.current = next;
+      setProject(next);
+    },
+    speakIfSilent: (key) => speakStoryLine(key),
+    speak: (key) => speakStoryLine(key, { asked: true }),
+    playLine: playStoryLine,
+    record: recordForStory,
+    recordDone: () => endStoryRecording(true),
+    recordCancel: () => endStoryRecording(false),
+    act: (key, action) => {
+      const line = findStoryLine(key);
+      if (!line || line.block.action === action) return;
+      let next = storyEdit.changeLine(projectRef.current, key, { action });
+      const [walked, walks] = [MOVABLE_ACTIONS.has(line.block.action), MOVABLE_ACTIONS.has(action)];
+      if (next && walks !== walked) next = storyEdit.sendTo(next, key, walks ? walkGoal(next, key) : line.block.fromX) || next;
+      if (applyStory(next, key)) playStoryLine(key);
+    },
+    send: (key, x) => {
+      if (applyStory(storyEdit.sendTo(projectRef.current, key, x), key)) playStoryLine(key);
+    },
+    give: (key, actorId) => {
+      const made = storyEdit.giveLine(projectRef.current, key, actorId);
+      if (!made) {
+        showToast('ওই সময়ে সে আরেকটা কথা বলছে', 'error');
+        return;
+      }
+      applyStory(made.project, made.key);
+      setStoryKey(made.key);
+      speakStoryLine(made.key);
+    },
+    move: (key, dir) => applyStory(storyEdit.moveLine(projectRef.current, key, dir), key),
+    more: (key) => {
+      showLine(projectRef.current, key);
+      setInspectorPart('action');
+      setMobilePanel('character');
+    },
+    remove: (key) => {
+      if (!applyStory(storyEdit.removeLine(projectRef.current, key))) return;
+      setStoryKey(null);
+      showToast('মুছে ফেলা হয়েছে। ফেরাতে উপরের ↶ চাপুন');
+    },
+    showScene: showStoryScene,
+    changeScene: (scene) => {
+      showStoryScene(scene);
+      setSceneIntent({ add: false, after: null });
+      openList('scenes');
+    },
+    newScene: (after) => {
+      setSceneIntent({ add: true, after: after?.id || null });
+      openList('scenes');
+    },
+    dressScene: (scene) => {
+      showStoryScene(scene);
+      setInspectorTab('scene');
+      setMobilePanel('scene');
+    },
+    setTime: (scene, timeOfDay) => {
+      const p = projectRef.current;
+      const scenes = getScenes(p);
+      applyStory({ ...p, ...(scenes[0].id === scene.id ? { timeOfDay } : {}), sceneClips: scenes.map((c) => ({ ...c, timeOfDay: c.id === scene.id ? timeOfDay : c.timeOfDay || p.timeOfDay || 'day' })) });
+    },
+    dropScene: (scene) => {
+      if (!applyStory(storyEdit.removeScene(projectRef.current, scene.id))) return;
+      setStoryTarget(null);
+      setCurrentTime(0);
+      showToast('দৃশ্যটা মুছে ফেলা হয়েছে। ফেরাতে উপরের ↶ চাপুন');
+    },
+    setPresent: (scene, actor, here) => {
+      if (applyStory(storyEdit.setInScene(projectRef.current, actor.instanceId, scene.id, here))) showStoryScene(scene);
+      else showToast(`${actor.name} এই দৃশ্যে কিছু বলে বা করে, তাই বাদ দেওয়া যাবে না`, 'error');
+    },
+    newCharacter: () => openList('characters'),
+    cutTail: () => applyStory(storyEdit.fitToStory(projectRef.current)) && showToast('শেষের খালি অংশ কেটে দেওয়া হয়েছে'),
+  };
+
+  // The list is long: it is drawn again when the story changes, not with every picture that plays
+  const storyDoesRef = useRef(storyDoes);
+  storyDoesRef.current = storyDoes;
+  const steadyDoes = useMemo(() => Object.fromEntries(Object.keys(storyDoesRef.current).map((k) => [k, (...args) => storyDoesRef.current[k](...args)])), []);
+
+  const openStory = (focus = false) => {
+    setMobilePanel('story');
+    if (focus) {
+      setStoryKey(null);
+      setStoryFocus(Date.now());
+    }
+  };
+
+  const togglePreview = () => {
+    if (mobilePanel === 'preview') setMobilePanel(panelBeforePreviewRef.current);
+    else {
+      panelBeforePreviewRef.current = mobilePanel;
+      setMobilePanel('preview');
+    }
+  };
+
+  const storyActions = useMemo(() => catalog.actions.map((a) => a.id).filter((id) => id !== 'hide' && id !== 'idle'), [catalog.actions]);
+
+  // What the + button of the phone offers
+  const addItems = [
+    { icon: '💬', name: 'সংলাপ', about: 'কে কী বলবে', go: () => (project.actors?.length ? openStory(true) : openList('characters')) },
+    { icon: '🧑‍🌾', name: 'চরিত্র', about: '১০০ জন থেকে', go: () => openList('characters') },
+    { icon: '🏞️', name: 'দৃশ্য', about: 'গ্রাম, শহর, নদী', go: () => (setSceneIntent({ add: true, after: null }), openList('scenes')) },
+    { icon: '🪑', name: 'জিনিস', about: 'গরু, চেয়ার, গাছ', go: () => openList('props') },
+    { icon: '🖼️', name: 'নিজের চরিত্র', about: 'ছবি থেকে বানান', go: () => ((listFromRef.current = 'story'), openCharacterImporterGuarded()) },
+    { icon: '🪄', name: 'গল্প থেকে কার্টুন', about: 'লেখা পেস্ট করুন', go: () => openAiStory() },
+    { icon: '🎬', name: 'রেডি গল্প', about: 'খুলে বদলে নিন', go: () => openList('templates', null) },
+    { icon: '📄', name: 'নতুন গল্প', about: 'খালি থেকে শুরু', go: () => openNewStory() },
+  ];
+
+  // The buttons on the stage for what was tapped there
+  const pickedOnStage =
+    phone && stagePick && !isPlaying && !isExporting && !isRecordingMic
+      ? (stagePick.kind === 'actor' ? project?.actors : project?.props)?.find((x) => x.instanceId === stagePick.id)
+      : null;
+  const resizePicked = (step) => {
+    const [min, max, field, usual] = stagePick.kind === 'actor' ? [0.65, 1.35, 'actors', 1] : [0.4, 2.5, 'props', 1];
+    setProject((p) => ({
+      ...p,
+      [field]: p[field].map((x) => (x.instanceId === stagePick.id ? { ...x, scale: Number(Math.min(max, Math.max(min, (x.scale || usual) + step)).toFixed(2)) } : x)),
+    }));
+  };
+  const flipPicked = () => {
+    const field = stagePick.kind === 'actor' ? 'actors' : 'props';
+    history.mark();
+    setProject((p) => ({ ...p, [field]: p[field].map((x) => (x.instanceId === stagePick.id ? { ...x, flipX: !x.flipX } : x)) }));
+  };
+  const deletePicked = () => {
+    if (stagePick.kind === 'actor') {
+      if (pickedOnStage?.locked) {
+        showToast('এই ট্র্যাক লক করা', 'error');
+        return;
+      }
+      history.mark();
+      setProject((p) => ({ ...p, actors: p.actors.filter((x) => x.instanceId !== stagePick.id) }));
+      setSelectedActorId(null);
+      setSelectedBlockId(null);
+      setStoryKey(null);
+    } else {
+      history.mark();
+      setProject((p) => ({ ...p, props: p.props.filter((x) => x.instanceId !== stagePick.id) }));
+      setSelectedPropId(null);
+    }
+    setStagePick(null);
+    showToast('মুছে ফেলা হয়েছে। ফেরাতে উপরের ↶ চাপুন');
   };
 
   const closeGuide = () => {
@@ -2848,29 +3255,29 @@ export default function App() {
       text: 'গ্রাম, শহর, স্কুল... পছন্দের দৃশ্যে চাপুন।',
       done: ownStory && Boolean(project?.sceneClips?.length),
       open: guideTo(() => {
-        setLeftTab('scenes');
-        setMobilePanel('assets');
+        setSceneIntent({ add: false, after: null });
+        openList('scenes');
       }),
     },
     {
       title: 'চরিত্র আনুন',
-      text: '"মঞ্চে আনুন" চাপুন, তারপর আঙুল দিয়ে টেনে জায়গায় বসান।',
+      text: phone ? 'যাকে চান তার ছবিতে চাপুন, তারপর আঙুল দিয়ে টেনে জায়গায় বসান।' : '"মঞ্চে আনুন" চাপুন, তারপর টেনে জায়গায় বসান।',
       done: ownStory && Boolean(project?.actors?.length),
-      open: guideTo(() => {
-        setLeftTab('characters');
-        setMobilePanel('assets');
-      }),
+      open: guideTo(() => openList('characters')),
     },
     {
       title: 'সংলাপ ও ভয়েস দিন',
-      text: 'কী বলবে লিখে "ভয়েস তৈরি করুন" চাপুন, অথবা নিজের গলা রেকর্ড করুন।',
+      text: phone ? 'কে বলবে বাছুন, তারপর লিখুন বা মাইকে বলুন। একটার পর একটা নিজে বসবে।' : 'কী বলবে লিখে "ভয়েস তৈরি করুন" চাপুন, অথবা নিজের গলা রেকর্ড করুন।',
       done: ownStory && Boolean(project?.actors?.some((a) => a.blocks?.some((b) => b.voiceClip))),
       open: guideTo(() => {
         const actor = selectedActor || project?.actors?.[0];
         if (!actor) {
-          setLeftTab('characters');
-          setMobilePanel('assets');
+          openList('characters');
           showToast('আগে একটা চরিত্র আনুন');
+          return;
+        }
+        if (phone) {
+          openStory(true);
           return;
         }
         if (!selectedActor) {
@@ -2928,7 +3335,7 @@ export default function App() {
     voicingRef.current = abort;
     setVoicingAll({ ready: 0, total: lines.length });
     const { clips, error } = await speakLines({
-      lines, source, characters: catalog.characters, signal: abort.signal,
+      lines, source, known: knownVoices(project), characters: catalog.characters, signal: abort.signal,
       onProgress: (ready, total) => setVoicingAll({ ready, total }),
     });
     voicingRef.current = null;
@@ -2959,7 +3366,7 @@ export default function App() {
   };
 
   /** Opens an empty story. Returns false when the user stays with the old one. */
-  const handleCreateStory = async ({ title, sceneId, duration }) => {
+  const handleCreateStory = async ({ title, sceneId, duration, autoLength }) => {
     if (!(await leaveProject())) return false;
     openProject({
       id: newProjectId(),
@@ -2970,6 +3377,7 @@ export default function App() {
       sceneId,
       timeOfDay: 'day',
       duration,
+      ...(autoLength ? { autoLength } : {}),
       showSubtitles: true,
       ...savedFrame(),
       sceneSettings: { ...DEFAULT_SCENE_SETTINGS },
@@ -2978,8 +3386,7 @@ export default function App() {
       actors: [],
     });
     storedRef.current = null; // a new story is kept from the start
-    setLeftTab('characters');
-    setMobilePanel('assets');
+    openList('characters');
     setNewStoryOpen(false);
     showToast('নতুন গল্প তৈরি। এবার একটা চরিত্র বেছে নিন');
     return true;
@@ -3020,8 +3427,36 @@ export default function App() {
   // -------------------------------------------------------------------------
   // Video Export (.webm / .mp4 Canvas + Mixed AI Audio Tracks up to 20 Minutes)
   // -------------------------------------------------------------------------
-  const handleExportVideo = async () => {
+  const browserVoiceLines = useMemo(() => (project?.actors || []).flatMap((a) => a.blocks || []).filter((b) => b.voiceClip?.mode === 'browser-tts').length, [project]);
+  const emptyEnd = useMemo(() => (project ? storyEdit.emptyTail(project) : 0), [project]);
+  const videoProblems = [
+    !(project?.actors || []).some((a) => (a.blocks || []).some(storyEdit.isLine)) && { text: 'গল্পে এখনো কেউ কিছু বলে না বা করে না।' },
+    emptyEnd >= 4 && {
+      text: `শেষে ${Math.round(emptyEnd).toLocaleString('bn-BD')} সেকেন্ড কিছু হয় না, শুধু দৃশ্য দেখা যাবে।`,
+      label: 'খালি অংশ কেটে দিন',
+      fix: () => applyStory(storyEdit.fitToStory(projectRef.current)),
+    },
+    missingVoices > 0 && {
+      text: `${missingVoices.toLocaleString('bn-BD')}টি সংলাপে কণ্ঠ নেই, ভিডিওতে শুধু লেখা দেখা যাবে।`,
+      label: 'সব কণ্ঠ বানান',
+      fix: () => (setBeforeVideo(false), handleVoiceAll()),
+    },
+    browserVoiceLines > 0 && {
+      text: `${browserVoiceLines.toLocaleString('bn-BD')}টি সংলাপে ব্রাউজারের ফ্রি ভয়েস। এটা শুধু এখানে শোনা যায়, ভিডিওতে যায় না। মাইকে নিজে বলুন, অথবা ভয়েসের key বসান।`,
+      label: 'ভয়েসের key বসান',
+      fix: () => (setBeforeVideo(false), openVoiceKeys()),
+    },
+  ].filter(Boolean);
+
+  const handleExportVideo = () => {
+    if (!project || isExporting) return;
+    if (phone && videoProblems.length > 0) setBeforeVideo(true);
+    else makeVideo();
+  };
+
+  const makeVideo = async () => {
     const canvas = canvasRef.current;
+    setBeforeVideo(false);
     if (!canvas || !project || isExporting) return;
     if (currentUser?.permissions?.canExport === false) {
       showToast('অ্যাডমিন আপনার অ্যাকাউন্টে ভিডিও এক্সপোর্ট সীমাবদ্ধ করেছেন।', 'error');
@@ -3071,6 +3506,8 @@ export default function App() {
       // Pick hardware-accelerated mobile-friendly codec first on phones, high-quality VP9 on desktop, MP4 fallback on Safari
       const candidates = isMobileDevice
         ? [
+            // Facebook, WhatsApp and the gallery know MP4 best
+            ...(localStorage.getItem(NO_MP4) ? [] : ['video/mp4;codecs=avc1.640028,mp4a.40.2', 'video/mp4;codecs=avc1.42E01E,mp4a.40.2']),
             'video/webm;codecs=vp8,opus',
             'video/webm',
             'video/mp4',
@@ -3095,6 +3532,10 @@ export default function App() {
         if (ev.data && ev.data.size > 0) chunks.push(ev.data);
       };
 
+      let broken = false;
+      recorder.onerror = () => {
+        broken = true;
+      };
       recorder.onstop = () => {
         try {
           exportSoundscapeRef.current?.stop();
@@ -3106,6 +3547,16 @@ export default function App() {
         const finalMime = recorder.mimeType || mimeType || 'video/webm';
         const ext = finalMime.includes('mp4') ? 'mp4' : 'webm';
         const blob = new Blob(chunks, { type: finalMime });
+        setIsExporting(false);
+        exportRecorderRef.current = null;
+        if (broken || blob.size < 2000) {
+          stopAllAudio();
+          setIsPlaying(false);
+          // This phone promises MP4 but cannot make it: from now on the other kind
+          if (ext === 'mp4') localStorage.setItem(NO_MP4, '1');
+          showToast(ext === 'mp4' ? 'ভিডিও মাঝপথে থেমে গেছে। আবার "ভিডিও বানান" চাপুন, এবার হবে।' : 'ভিডিও তৈরি হয়নি। আবার চেষ্টা করুন।', 'error');
+          return;
+        }
         const url = URL.createObjectURL(blob);
         const a = document.createElement('a');
         a.href = url;
@@ -3118,9 +3569,8 @@ export default function App() {
         a.download = `${safeName}.${ext}`;
         a.click();
         setTimeout(() => URL.revokeObjectURL(url), 5000);
-        setIsExporting(false);
-        exportRecorderRef.current = null;
-        showToast(`✅ ভিডিও তৈরি হয়ে ডাউনলোড হয়েছে (.${ext})`);
+        if (isMobileDevice) setVideoReady({ blob, name: a.download, title: project.title });
+        else showToast(`✅ ভিডিও তৈরি হয়ে ডাউনলোড হয়েছে (.${ext})`);
       };
 
       exportRecorderRef.current = recorder;
@@ -3233,7 +3683,12 @@ export default function App() {
 
   // ---------------- Multi-Scene Timeline Helpers ----------------
   const handleSelectSceneCard = (sceneId) => {
-    backToTimeline();
+    if (phone && sceneIntent.add) {
+      addStoryScene(sceneId);
+      return;
+    }
+    backFromList();
+    history.mark();
     setProject((prev) => {
       const clips = getNormalizedSceneClips(prev);
       const target =
@@ -3275,13 +3730,18 @@ export default function App() {
     setProject({ ...next.project, sceneId: next.project.sceneClips[0].sceneId });
     setSelectedSceneClipId(clip.id);
     setCurrentTime(clip.startTime);
-    backToTimeline();
+    backFromList();
     showToast('দৃশ্য টাইমলাইনে যোগ হয়েছে');
   };
 
   const handleTimelineEdit = (next) => {
     history.mark();
-    setProject(next);
+    // Pulled longer by hand: from now on the length does not follow the story
+    const pulled = next?.autoLength && next.duration > project.duration && storyEdit.emptyTail(next) > 1.5;
+    // A scene cut in two: its things stay in both halves
+    const more = next && getScenes(next).length > getScenes(project).length && next.props?.some((p) => p.inScene);
+    const tied = !next ? next : more ? { ...next, props: next.props.map((p) => ({ ...p, inScene: undefined })) } : storyEdit.tieProps(next);
+    setProject(pulled ? { ...tied, autoLength: false } : tied);
   };
 
   const handleUndoRedo = (step) => {
@@ -3292,6 +3752,7 @@ export default function App() {
 
   const handleTogglePlay = () => {
     ensureUnlockedAudioCtx();
+    playUntilRef.current = null;
     if (isPlaying) {
       stopAllAudio();
     } else if (currentTimeRef.current >= (Number(project.duration) || 12) - 0.05) {
@@ -3487,7 +3948,7 @@ export default function App() {
           setAccessDeniedInfo(null);
           setCurrentUser(usr);
           // Auto-open Admin Panel immediately when tusharmehmed1@gmail.com logs in!
-          if (usr?.isAdmin) {
+          if (usr?.isAdmin && !phone) {
             setAdminModalOpen(true);
           }
         }}
@@ -3585,8 +4046,15 @@ export default function App() {
             <FolderOpen size={15} /> আমার গল্প ({savedProjects.length})
           </button>
 
+          <button type="button" className="btn-secondary btn-step" aria-label="আগের অবস্থায় ফিরুন" disabled={!history.canUndo || isExporting} onClick={() => handleUndoRedo(history.undo)}>
+            <Undo2 size={18} />
+          </button>
+          <button type="button" className="btn-secondary btn-step" aria-label="আবার করুন" disabled={!history.canRedo || isExporting} onClick={() => handleUndoRedo(history.redo)}>
+            <Redo2 size={18} />
+          </button>
+
           <button
-            className="btn-secondary btn-save-hdr"
+            className={`btn-secondary btn-save-hdr ${saveState === 'failed' ? 'is-failed' : ''}`}
             onClick={handleSaveProject}
             title="বদলগুলো নিজে নিজেই এই ডিভাইসে সেভ হয়"
             aria-label="সেভ"
@@ -3776,7 +4244,17 @@ export default function App() {
             {leftTab === 'scenes' && (
               <div className="asset-list">
                 <div className="panel-section-head">
-                  <div className="row-between">
+                  {phone && (
+                    <div className="scene-intent" role="radiogroup" aria-label="দৃশ্যে চাপলে কী হবে">
+                      <button type="button" role="radio" aria-checked={sceneIntent.add} className={sceneIntent.add ? 'on' : ''} onClick={() => setSceneIntent({ add: true, after: null })}>
+                        <Plus size={16} /> নতুন দৃশ্য যোগ
+                      </button>
+                      <button type="button" role="radio" aria-checked={!sceneIntent.add} className={sceneIntent.add ? '' : 'on'} onClick={() => setSceneIntent({ add: false, after: null })}>
+                        <RefreshCw size={15} /> এখনকারটা বদলান
+                      </button>
+                    </div>
+                  )}
+                  <div className="row-between desk-only">
                     <h4>{catalog.scenes.length}টি দৃশ্য</h4>
                     <button
                       className="btn-secondary btn-xs"
@@ -3808,7 +4286,7 @@ export default function App() {
                     ))}
                   </div>
                 </div>
-                <p className="drag-hint">🎬 ছবিতে চাপলে এখনকার দৃশ্য বদলাবে। “টাইমলাইনে” চাপলে নতুন দৃশ্য যোগ হবে।</p>
+                <p className="drag-hint desk-only">🎬 ছবিতে চাপলে এখনকার দৃশ্য বদলাবে। “টাইমলাইনে” চাপলে নতুন দৃশ্য যোগ হবে।</p>
                 {filteredScenes.map((sc) => (
                   <div
                     key={sc.id}
@@ -3830,7 +4308,7 @@ export default function App() {
                       </div>
                       <span className="cat-tag">{CATEGORY_NAMES[sc.category] || sc.category}</span>
                     </div>
-                    <div className="scene-card-actions">
+                    <div className="scene-card-actions desk-only">
                       <button
                         type="button"
                         className="btn-secondary btn-xs btn-full"
@@ -3908,12 +4386,27 @@ export default function App() {
 
                 {charSearch && filteredCharacters.length === 0 && <p className="list-empty">এই নামে কোনো চরিত্র নেই।</p>}
 
+                {phone && !charSearch && genderFilter === 'all' && !project.actors?.some(storyEdit.isVoiceOnly) && (
+                  <button
+                    type="button"
+                    className="narrator-card"
+                    onClick={() => handleAddCharacterToScene({ ...characterMap[NARRATOR_CARD.id], ...NARRATOR_CARD })}
+                  >
+                    <span aria-hidden="true">🎙️</span>
+                    <span><b>কথক</b><small>গল্প বলবে, শুধু গলা শোনা যাবে</small></span>
+                    <Plus size={20} />
+                  </button>
+                )}
                 <div className="char-grid">
                   {filteredCharacters.map((ch) => (
                     <div
                       key={ch.id}
                       className={`char-card ${ch.isCustom ? 'is-custom' : ''}`}
                       onPointerDown={startAssetDrag('character', ch.id, ch.name)}
+                      onClick={(e) => {
+                        // On a phone the whole card is the button
+                        if (phone && !justDraggedRef.current && !e.target.closest('button')) handleAddCharacterToScene(ch);
+                      }}
                     >
                       {ch.isCustom && (
                         <div className="custom-char-card-top">
@@ -3998,7 +4491,7 @@ export default function App() {
                         aria-label="শুরু"
                         value={selectedProp.startTime ?? 0}
                         onChange={(e) =>
-                          updateSelectedProp({ startTime: Math.max(0, Number(e.target.value) || 0) })
+                          updateSelectedProp({ inScene: undefined, startTime: Math.max(0, Number(e.target.value) || 0) })
                         }
                       />
                       <span>থেকে</span>
@@ -4010,7 +4503,7 @@ export default function App() {
                         aria-label="শেষ"
                         value={selectedProp.endTime ?? project?.duration ?? 12}
                         onChange={(e) =>
-                          updateSelectedProp({ endTime: Math.max(0.1, Number(e.target.value) || 0.1) })
+                          updateSelectedProp({ inScene: undefined, endTime: Math.max(0.1, Number(e.target.value) || 0.1) })
                         }
                       />
                     </div>
@@ -4021,6 +4514,7 @@ export default function App() {
                         onClick={() => {
                           const clip = getActiveSceneClipAtTime(project, currentTimeRef.current);
                           updateSelectedProp({
+                            inScene: clip.id,
                             startTime: clip.startTime,
                             endTime: Number((clip.startTime + clip.duration).toFixed(2)),
                           });
@@ -4031,7 +4525,7 @@ export default function App() {
                       <button
                         type="button"
                         className="btn-secondary btn-xs"
-                        onClick={() => updateSelectedProp({ startTime: undefined, endTime: undefined })}
+                        onClick={() => updateSelectedProp({ inScene: undefined, startTime: undefined, endTime: undefined })}
                       >
                         পুরো ভিডিওতে
                       </button>
@@ -4131,12 +4625,23 @@ export default function App() {
               onPointerCancel={handleCanvasPointerUp}
             />
           </div>
+            {pickedOnStage && (
+              <StageTools
+                narrow={videoFrame.w <= videoFrame.h}
+                name={pickedOnStage.name || propsMap[pickedOnStage.propId]?.name || 'জিনিস'}
+                onSmaller={() => resizePicked(-0.07)}
+                onBigger={() => resizePicked(0.07)}
+                onFlip={stagePick.kind === 'prop' && HAS_LETTERS.has(pickedOnStage.propId) ? null : flipPicked}
+                onDelete={deletePicked}
+                onClose={() => setStagePick(null)}
+              />
+            )}
           </div>
 
           <div className="stage-transport-bar">
             <div className="transport-left">
               <button
-                className="icon-btn"
+                className="icon-btn from-start-btn"
                 title="শুরু থেকে"
                 aria-label="শুরু থেকে"
                 onClick={() => {
@@ -4191,7 +4696,15 @@ export default function App() {
                 />
                 <span>শব্দ</span>
               </label>
-              {mobilePanel !== 'preview' && (
+              <button
+                type="button"
+                className="icon-btn stage-big-btn"
+                aria-label={mobilePanel === 'preview' ? 'সম্পাদনায় ফিরুন' : 'বড় পর্দায় দেখুন'}
+                onClick={togglePreview}
+              >
+                {mobilePanel === 'preview' ? <Minimize2 size={18} /> : <Maximize2 size={18} />}
+              </button>
+              {mobilePanel === 'timeline' && (
                 <button
                   type="button"
                   className="icon-btn mobile-stage-size-btn"
@@ -4199,13 +4712,13 @@ export default function App() {
                   aria-label={mobileStageCompact ? 'পর্দা বড় করুন' : 'পর্দা ছোট করুন'}
                   onClick={() => setMobileStageCompact((c) => !c)}
                 >
-                  {mobileStageCompact ? <Maximize2 size={15} /> : <Minimize2 size={15} />}
+                  {mobileStageCompact ? <ChevronDown size={18} /> : <ChevronUp size={18} />}
                 </button>
               )}
             </div>
           </div>
 
-          {(voicingAll || missingVoices > 0) && currentUser?.permissions?.canAiVoice !== false && (
+          {(voicingAll || (missingVoices > 0 && !(phone && (voicingKeys.size > 0 || storyVoiceSources.length === 0)))) && currentUser?.permissions?.canAiVoice !== false && (
             <div className="voice-all-bar">
               {voicingAll ? (
                 <>
@@ -4283,6 +4796,27 @@ export default function App() {
           {inspectorTab === 'scene' ? (
             /* ================= SCENE CUSTOMIZER PANEL ================= */
             <div className="inspector-scroll">
+              {phone && (
+                <section className="inspector-card sc-first">
+                  <button
+                    type="button"
+                    className="btn-primary btn-full"
+                    onClick={() => {
+                      setSceneIntent({ add: false, after: null });
+                      openList('scenes', null);
+                    }}
+                  >
+                    <ImageIcon size={17} /> অন্য দৃশ্য বসান
+                  </button>
+                  <div className="ps-chips">
+                    {[['day', '☀️ দিন'], ['sunset', '🌇 বিকেল'], ['night', '🌙 রাত']].map(([id, label]) => (
+                      <button key={id} type="button" className={effectiveTimeOfDay === id ? 'on' : ''} onClick={() => handleSetTimeOfDay(id)}>
+                        {label}
+                      </button>
+                    ))}
+                  </div>
+                </section>
+              )}
               <section className="inspector-card">
                 <div className="inspector-card-head">
                   <h5>
@@ -4365,7 +4899,7 @@ export default function App() {
                 </div>
               </section>
 
-              <section className="inspector-card">
+              <section className="inspector-card sc-weather">
                 <div className="inspector-card-head">
                   <h5>
                     <CloudRain size={15} className="accent-icon" /> আবহাওয়া
@@ -4401,7 +4935,7 @@ export default function App() {
                 </div>
               </section>
 
-              <section className="inspector-card">
+              <section className="inspector-card sc-camera">
                 <div className="inspector-card-head">
                   <h5>ক্যামেরা</h5>
                   <button
@@ -4541,7 +5075,7 @@ export default function App() {
             </div>
           ) : (
             /* ================= CHARACTER & VOICE INSPECTOR ================= */
-            <div className="inspector-scroll">
+            <div className={`inspector-scroll part-${inspectorPart}`}>
               {/* Quick Stage Character & Timeline Block Switcher (Great for Mobile & Desktop) */}
               <div className="quick-switcher-bar">
                 <div className="quick-actor-pills">
@@ -4613,6 +5147,24 @@ export default function App() {
                   </div>
                 )}
               </div>
+
+              {phone && (
+                <div className="part-tabs" role="tablist" aria-label="কী বদলাবেন">
+                  {[['voice', '💬 সংলাপ'], ['action', '🏃 কাজ'], ['look', '👕 চেহারা']].map(([id, label]) => (
+                    <button key={id} type="button" role="tab" aria-selected={inspectorPart === id} className={inspectorPart === id ? 'on' : ''} onClick={() => setInspectorPart(id)}>
+                      {label}
+                    </button>
+                  ))}
+                </div>
+              )}
+              {phone && !selectedBlock && inspectorPart !== 'look' && (
+                <div className="no-block">
+                  <p>{selectedActor.name} এখনো কিছু বলে না বা করে না।</p>
+                  <button type="button" className="btn-primary btn-full" onClick={() => openStory(true)}>
+                    <MessageSquare size={17} /> কী বলবে লিখুন
+                  </button>
+                </div>
+              )}
 
               {/* 1. Character Identity & Dress Color Customization */}
               <section className="inspector-card identity-card">
@@ -5448,57 +6000,59 @@ export default function App() {
         onOpen={openFromTimeline}
       />
 
-      {/* MOBILE & TABLET BOTTOM STUDIO NAVIGATION */}
-      <nav className="mobile-bottom-nav" aria-label="স্টুডিওর মেনু" onClick={() => (fromTimelineRef.current = false)}>
-        <button
-          type="button"
-          className={mobilePanel === 'assets' ? 'active' : ''}
-          onClick={() => setMobilePanel('assets')}
-        >
-          <Sparkles size={18} />
-          <span>তালিকা</span>
-        </button>
-        <button
-          type="button"
-          className={mobilePanel === 'timeline' ? 'active' : ''}
-          onClick={() => setMobilePanel('timeline')}
-        >
-          <Clock size={18} />
-          <span>টাইমলাইন</span>
-        </button>
-        <button
-          type="button"
-          className={mobilePanel === 'character' ? 'active' : ''}
-          onClick={() => {
-            setInspectorTab('character');
-            setMobilePanel('character');
-          }}
-        >
-          <Users size={18} />
-          <span>চরিত্র</span>
-        </button>
-        <button
-          type="button"
-          className={mobilePanel === 'scene' ? 'active' : ''}
-          onClick={() => {
-            setInspectorTab('scene');
-            setMobilePanel('scene');
-          }}
-        >
-          <Sliders size={18} />
-          <span>দৃশ্য</span>
-        </button>
-        <button
-          type="button"
-          className={mobilePanel === 'preview' ? 'active' : ''}
-          onClick={() =>
-            setMobilePanel((prev) => (prev === 'preview' ? 'character' : 'preview'))
-          }
-        >
-          <Maximize2 size={18} />
-          <span>বড় পর্দা</span>
-        </button>
+      {phone && mobilePanel === 'story' && (
+        <PhoneStory
+          key={loadCount}
+          project={project}
+          sceneMap={sceneMap}
+          characterMap={characterMap}
+          actions={storyActions}
+          speakerId={selectedActorId}
+          openKey={storyKey}
+          target={storyTarget}
+          voicingKeys={voicingKeys}
+          recordFor={recordFor}
+          micLevel={recordFor ? liveMicFrame.level : 0}
+          disabled={isExporting}
+          lastKey={lastLine}
+          focusAt={storyFocus}
+          does={steadyDoes}
+        />
+      )}
+
+      {/* The phone's main menu */}
+      <nav className="mobile-bottom-nav" aria-label="স্টুডিওর মেনু" onClick={() => (listFromRef.current = null)}>
+        {[
+          ['story', MessageSquare, 'গল্প'],
+          ['timeline', Clock, 'টাইমলাইন'],
+          ['add', Plus, 'যোগ করুন'],
+          ['character', Users, 'চরিত্র'],
+          ['scene', Sliders, 'দৃশ্য'],
+        ].map(([id, Icon, label]) => (
+          <button
+            key={id}
+            type="button"
+            className={`${id === 'add' ? 'nav-add' : ''} ${mobilePanel === id || (id === 'add' && mobilePanel === 'assets') ? 'active' : ''}`}
+            aria-haspopup={id === 'add' ? 'dialog' : undefined}
+            disabled={id === 'add' && isExporting}
+            onClick={() => {
+              if (id === 'add') {
+                setAddOpen(true);
+                return;
+              }
+              if (id === 'character' || id === 'scene') setInspectorTab(id);
+              setMobilePanel(id);
+            }}
+          >
+            <Icon size={id === 'add' ? 24 : 20} />
+            <span>{label}</span>
+          </button>
+        ))}
       </nav>
+
+      {addOpen && <AddSheet items={addItems} onClose={() => setAddOpen(false)} />}
+      {beforeVideo && <BeforeVideo problems={videoProblems} onMake={makeVideo} onClose={() => setBeforeVideo(false)} />}
+      {videoReady && <VideoReady video={videoReady} onClose={() => setVideoReady(null)} onError={(msg) => showToast(msg, 'error')} />}
 
       {moreOpen && (
         <>
@@ -5639,6 +6193,7 @@ export default function App() {
       {newStoryOpen && (
         <NewStoryModal
           scenes={catalog.scenes}
+          phone={phone}
           onCreate={handleCreateStory}
           onAi={openAiStory}
           onClose={() => setNewStoryOpen(false)}
@@ -5684,7 +6239,8 @@ export default function App() {
                   style={{ marginBottom: 14 }}
                   onClick={() => {
                     setInspectorTab('character');
-                    setMobilePanel('character');
+                    setInspectorPart('voice');
+                    setMobilePanel(phone ? 'story' : 'character');
                     setVoiceTab('ai');
                     setOrKeyModalOpen(false);
                   }}

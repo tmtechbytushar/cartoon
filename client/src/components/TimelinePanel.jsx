@@ -110,7 +110,7 @@ const TOUCH_HELP = [
 
 /** Same width as the phone layout in styles.css. */
 const PHONE = '(max-width: 1024px)';
-function usePhone() {
+export function usePhone() {
   const [phone, setPhone] = useState(() => window.matchMedia(PHONE).matches);
   useEffect(() => {
     const query = window.matchMedia(PHONE);
@@ -202,7 +202,7 @@ const ActionBlock = memo(function ActionBlock({ block, actorId, left, width, px,
     >
       <div className="block-handle left" onPointerDown={(e) => onStart(e, key, 'start')} />
       <div className="block-content">
-        <span className="block-action-tag">{ACTION_NAMES[block.action] || block.action}</span>
+        <span className="block-action-tag">{block.action === 'hide' && (block.dialogue || block.voiceClip) ? 'শুধু গলা' : ACTION_NAMES[block.action] || block.action}</span>
         {block.voiceClip && (
           <span className="block-badge voice">{isTTS ? <Volume2 size={11} /> : <Mic size={11} />}</span>
         )}
@@ -900,7 +900,7 @@ const TimelinePanel = memo(function TimelinePanel({
     }
     return (
       <>
-        <ToolButton icon={ImageIcon} label="দৃশ্য যোগ" className="tl-tool main" onClick={() => onOpen('scenes')} disabled={disabled} />
+        <ToolButton icon={ImageIcon} label="দৃশ্য যোগ" className="tl-tool main" onClick={() => onOpen('new-scene')} disabled={disabled} />
         <ToolButton icon={UserPlus} label="চরিত্র যোগ" className="tl-tool main" onClick={() => onOpen('characters')} disabled={disabled} />
         <ToolButton
           icon={MessageSquare}

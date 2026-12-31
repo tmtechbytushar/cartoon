@@ -22,10 +22,25 @@ export function linesOf(project) {
   return [...lines.values()];
 }
 
+// "মা (ফোনে)" is মা, only not seen: she keeps her voice
+const self = (name) => name.replace(/ \((ফোনে|আড়াল থেকে)\)$/, '');
+
+/** The made voices people already have in a story: name -> { voiceId, pitch }. */
+export function knownVoices(project) {
+  const known = new Map();
+  (project?.actors || []).forEach((a) =>
+    (a.blocks || []).forEach(({ voiceClip: c }) => {
+      const voiceId = c?.mode === 'browser-tts' ? c.voiceURI : c?.mode === 'ai-voice' ? c.voiceId : null;
+      if (!voiceId || known.has(self(a.name))) return;
+      const played = c.mode === 'ai-voice' ? Number(c.pitchRate) || 1 : 1;
+      known.set(self(a.name), { voiceId, pitch: played !== 1 ? played : Number(c.ttsPitch) || 1 });
+    })
+  );
+  return known;
+}
+
 /** Who speaks with which voice: by gender, a different one for everybody while there are enough. */
-export function castVoices(lines, voices, characters) {
-  // "মা (ফোনে)" is মা, only not seen: she keeps her voice
-  const self = (name) => name.replace(/ \((ফোনে|আড়াল থেকে)\)$/, '');
+export function castVoices(lines, voices, characters, known = new Map()) {
   const people = [...new Map(lines.map((l) => [self(l.name), { ...l, name: self(l.name) }])).values()];
   const used = new Map(); // voice id -> how many speak with it
   const cast = new Map();
@@ -38,8 +53,15 @@ export function castVoices(lines, voices, characters) {
   const least = (list) => [...list].sort((a, b) => (used.get(a.id) || 0) - (used.get(b.id) || 0))[0];
   const men = voices.filter((v) => v.gender === 'male');
 
+  // Whoever has a voice in this story keeps it
+  for (const [name, { voiceId, pitch }] of known) {
+    const voice = voices.find((v) => v.id === voiceId);
+    if (!voice) continue;
+    used.set(voice.id, (used.get(voice.id) || 0) + 1);
+    cast.set(name, { voice, pitch });
+  }
   // The narrator first: a calm voice nobody else needs
-  if (people.some((p) => p.name === NARRATOR)) give(NARRATOR, men.find((v) => /kian/i.test(v.label)) || men.at(-1) || voices[0], 1);
+  if (!cast.has(NARRATOR) && people.some((p) => p.name === NARRATOR)) give(NARRATOR, men.find((v) => /kian/i.test(v.label)) || men.at(-1) || voices[0], 1);
   for (const p of people) {
     if (cast.has(p.name)) continue;
     const who = characters.find((c) => c.id === p.characterId);
@@ -60,10 +82,11 @@ const pause = (ms, signal) =>
 /**
  * Speaks all lines with source.make(text, voice, pitch). Never throws: what could not be made is
  * missing in `clips`, and `error` tells why. `signal` stops it and keeps what is ready.
+ * `everyone` are all lines of the story when only some are spoken, `known` the voices already in it.
  */
-export async function speakLines({ lines, source, characters, signal, onProgress, wait = pause }) {
+export async function speakLines({ lines, everyone = lines, known, source, characters, signal, onProgress, wait = pause }) {
   const clips = new Map();
-  const cast = castVoices(lines, source.voices, characters);
+  const cast = castVoices(everyone, source.voices, characters, known);
   let next = 0;
   let error = null;
   const worker = async () => {

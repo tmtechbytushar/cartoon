@@ -67,7 +67,7 @@ const hasSpeech = (b) => Boolean(b.voiceClip || (b.dialogue || '').trim());
 const cutTail = (b, end) => ({ ...b, duration: r2(end - b.startTime) });
 
 /** After scenes moved: silent actions give way to what follows, spoken ones push it along. */
-function settle(blocks) {
+export function settle(blocks) {
   const out = [];
   for (const b of [...blocks].sort(byStart)) {
     const prev = out[out.length - 1];
@@ -432,7 +432,8 @@ export function duplicateClips(project, keys, opts = {}) {
 
 /** A longer video lets the last scene run on; a shorter one just ends earlier. */
 export function setLength(project, seconds) {
-  return { ...project, duration: clamp(Number(seconds) || 12, 5, MAX_DURATION) };
+  // From now on the length is chosen, not taken from the story
+  return { ...project, ...(project.autoLength ? { autoLength: false } : {}), duration: clamp(Number(seconds) || 12, 5, MAX_DURATION) };
 }
 
 /** Every time a dragged edge can stick to. */
