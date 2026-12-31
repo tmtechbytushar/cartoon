@@ -620,11 +620,6 @@ export const INDOOR = {
       if (k.extra) {
         // Hanging ladles, spice shelf
         line(g, '#7d8692', 4, [[280, 226], [388, 226]]);
-        [[292, '#c0c8cf'], [316, '#c98a4e'], [340, '#c0c8cf'], [364, '#c98a4e']].forEach(([x, c], i) => {
-          line(g, c, 3.4, [[x, 230], [x, 272]]);
-          if (i % 2) rect(g, c, x - 6, 268, 12, 22, 5);
-          else path(g, c, `M${x - 10} 272 L${x + 10} 272 Q${x + 9} 288 ${x} 288 Q${x - 9} 288 ${x - 10} 272 Z`);
-        });
         rect(g, '#a9683c', 726, 262, 190, 6, 2);
         ['#d8453f', '#e8a83c', '#7a9a4a', '#8d5a34', '#f0dca0', '#c86a3c', '#5f8f6a'].forEach((c, i) => {
           rect(g, 'rgba(232,244,248,0.95)', 732 + i * 26, 236, 19, 26, 3);

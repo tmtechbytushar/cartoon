@@ -1,6 +1,6 @@
 // More indoor scenes for stories. Same parts as scenesOutdoor.js.
 
-import { paintBackdrop, paintGround, paintRug, rng } from './sceneArt.js';
+import { openWindow, paintBackdrop, paintGround, paintRug, rng } from './sceneArt.js';
 import {
   W, H, lg, glow, rect, poly, line, oval, path, shadow, text, board, leaves, potted, frame, landscape, shelf, clockFace,
   clockHands, hangingLamp, lampLight, counter, panelDoor, shutterWindow, treeline, mudHouse, trunk,
@@ -136,10 +136,9 @@ export const INDOOR2 = {
       for (let i = 0; i < 8; i++) oval(g, 'rgba(60,84,62,0.16)', r() * W, 330 + r() * 60, 50 + r() * 50, 16 + r() * 20);
       rect(g, lg(g, 0, 0, 0, 110, 'rgba(10,10,24,0.5)', 'rgba(10,10,24,0)'), 0, 0, W, 110);
       // High barred window with a beam of light
-      const sky = { day: ['#8fcdf2', '#e3f4fb'], sunset: ['#f0785f', '#ffd9a0'], night: ['#16224a', '#48609a'] }[k.tod];
       rect(g, '#3c3e47', 392, 60, 132, 92, 3);
-      rect(g, lg(g, 0, 68, 0, 144, ...sky), 400, 68, 116, 76);
-      if (k.night) oval(g, '#fbf4d4', 482, 90, 11);
+      openWindow(g, 400, 68, 116, 76);
+      rect(g, lg(g, 0, 68, 0, 84, 'rgba(10,10,24,0.5)', 'rgba(10,10,24,0)'), 400, 68, 116, 16);
       bars(g, 406, 66, 98, 80, 19);
       rect(g, '#8a8c95', 386, 150, 144, 9, 2);
       path(g, lg(g, 0, 140, 0, 470, k.night ? 'rgba(170,196,255,0.3)' : 'rgba(255,240,196,0.36)', 'rgba(255,240,196,0)'), 'M400 70 L516 70 L672 500 L330 500 Z');
@@ -169,10 +168,6 @@ export const INDOOR2 = {
         oval(g, '#5b636d', 446, 424, 23, 5);
         oval(g, '#c8d0d6', 446, 422, 22, 5);
         oval(g, '#99a3ab', 446, 422, 15, 3);
-        // Light bulb
-        line(g, '#22242c', 2, [[250, 0], [250, 74]]);
-        rect(g, '#22242c', 246, 72, 8, 9, 2);
-        oval(g, '#fff0b8', 250, 88, 8, 9);
       }
       // Steel door
       rect(g, '#2b3038', 734, 74, 200, 330, 3);
@@ -380,11 +375,9 @@ export const INDOOR2 = {
       paintGround(g, 392, 'dirt', 'day');
       rect(g, 'rgba(60,30,10,0.3)', 0, 390, W, 6);
       // Window looking out on the garden
-      const sky = { day: ['#8fd0f0', '#e6f6ee'], sunset: ['#f0886f', '#ffdca4'], night: ['#121c40', '#33487a'] }[k.tod];
       rect(g, '#6b4022', 526, 124, 132, 126, 2);
-      rect(g, lg(g, 0, 132, 0, 242, ...sky), 534, 132, 116, 110);
-      if (k.night) oval(g, '#fbf4d4', 628, 152, 8);
-      leaves(g, [[550, 236, 20], [584, 242, 22], [622, 236, 22]], k.night ? 'gloom' : 'green', 5, 40);
+      openWindow(g, 534, 132, 116, 110);
+      rect(g, lg(g, 0, 132, 0, 146, 'rgba(20,8,20,0.45)', 'rgba(20,8,20,0)'), 534, 132, 116, 14);
       for (let i = 0; i < 5; i++) rect(g, '#8d5a34', 550 + i * 21, 130, 4.4, 114);
       [[482, 0], [658, 1]].forEach(([x]) => {
         rect(g, lg(g, 0, 122, 0, 252, '#2f8f86', '#1f6a66'), x, 122, 44, 130, 1);
@@ -408,10 +401,6 @@ export const INDOOR2 = {
       if (k.extra) {
         // Cloth rack
         line(g, '#6b4022', 5, [[34, 398], [34, 248]], [[98, 398], [98, 248]], [[30, 254], [102, 254]], [[30, 306], [102, 306]], [[30, 376], [102, 376]]);
-        [['#2f7f9e', 38, 252, 26, 60], ['#e0a336', 68, 252, 24, 48], ['#d95f7a', 40, 304, 30, 62], ['#f3efe4', 74, 304, 20, 46]].forEach(([c, x, y, w, h]) => {
-          rect(g, lg(g, x, 0, x + w, 0, c, c), x, y, w, h, 2);
-          rect(g, 'rgba(40,16,50,0.18)', x + w * 0.6, y, 4, h);
-        });
         // Tin trunk with a lantern
         shadow(g, 594, 410, 66, 8);
         rect(g, lg(g, 0, 352, 0, 408, '#3f8f9c', '#235a68'), 536, 352, 116, 56, 3);
