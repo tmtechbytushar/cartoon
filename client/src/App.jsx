@@ -688,6 +688,15 @@ export default function App() {
       lastCheck = Date.now();
       const data = await fetchUserNotifications().catch(() => null);
       if (cancelled || !data) return;
+      if (data.denied) {
+        // Written down first: the studio closes now
+        await keepProjectRef.current?.();
+        stopAllAudio();
+        setIsPlaying(false);
+        setAccessDeniedInfo(data.denied);
+        setCurrentUser(null);
+        return;
+      }
 
       if (data.user) {
         if (data.user.status === 'blocked' && !data.user.isAdmin) {
@@ -1389,7 +1398,9 @@ export default function App() {
       ctx.stroke();
       ctx.restore();
     }
-    if (!isPlaying && selectedActor && selectedBlock) {
+    // Marks for editing never belong in the video, whose first picture is taken before it plays
+    const editing = !isPlaying && !isExporting;
+    if (editing && selectedActor && selectedBlock) {
       const isMoveAction = MOVABLE_ACTIONS.has(selectedBlock.action);
       if (isMoveAction) {
         const fx = selectedBlock.fromX ?? selectedActor.x;
@@ -1435,7 +1446,7 @@ export default function App() {
     allProps
       .filter((p) => p.propId?.startsWith('wooden-'))
       .forEach((prop) => {
-        renderProp(ctx, prop, propsMap, !isPlaying && selectedPropId === prop.instanceId, animT);
+        renderProp(ctx, prop, propsMap, editing && selectedPropId === prop.instanceId, animT);
       });
 
     // 4. Lifelike Rigged Characters
@@ -1445,7 +1456,7 @@ export default function App() {
     });
     evaluatedActors.sort((a, b) => a.evalState.y - b.evalState.y);
     const drawProp = (prop) =>
-      renderProp(ctx, prop, propsMap, !isPlaying && selectedPropId === prop.instanceId, animT);
+      renderProp(ctx, prop, propsMap, editing && selectedPropId === prop.instanceId, animT);
     // Everything standing on the ground is drawn from far to near: traffic, things, people
     const waiting = allProps
       .filter((p) => !p.propId?.startsWith('wooden-') && standsOnGround(p))
@@ -1544,7 +1555,7 @@ export default function App() {
     allProps
       .filter((p) => !p.propId?.startsWith('wooden-') && !standsOnGround(p))
       .forEach((prop) => {
-        renderProp(ctx, prop, propsMap, !isPlaying && selectedPropId === prop.instanceId, animT);
+        renderProp(ctx, prop, propsMap, editing && selectedPropId === prop.instanceId, animT);
       });
 
     // 5. Foreground Parallax Layer, Weather & Mood Tint
@@ -1780,7 +1791,7 @@ export default function App() {
   };
 
   const handleCanvasPointerDown = (e) => {
-    if (!project || isPlaying) return;
+    if (!project || isPlaying || isExporting) return;
     if (e.button !== undefined && e.button !== 0) return;
     const isTouch = e.pointerType === 'touch';
     const pt = getCanvasCoords(e);
@@ -1793,6 +1804,7 @@ export default function App() {
 
     if (
       selectedActor &&
+      !selectedActor.locked &&
       selectedBlock &&
       MOVABLE_ACTIONS.has(selectedBlock.action)
     ) {
@@ -1844,9 +1856,14 @@ export default function App() {
     };
     if (grabProp(false)) return;
 
-    for (let i = (project.actors || []).length - 1; i >= 0; i--) {
-      const actor = project.actors[i];
-      const ev = evaluateActorAtTime(actor, currentTimeRef.current);
+    // Only people who can be seen, the one in front first
+    const people = (project.actors || [])
+      .filter((a) => !a.hidden)
+      .map((actor) => ({ actor, ev: evaluateActorAtTime(actor, currentTimeRef.current) }))
+      .filter(({ ev }) => ev.action !== 'hide')
+      .sort((a, b) => a.ev.y - b.ev.y)
+      .reverse();
+    for (const { actor, ev } of people) {
       const scale = actor.scale || 1;
       const hitW = (isTouch ? 54 : 42) * scale;
       const hitH = (isTouch ? 168 : 154) * scale;
@@ -1864,6 +1881,7 @@ export default function App() {
         setSelectedBlockId(targetBlk?.id || null);
         setInspectorTab('character');
         setMobilePanel((prev) => (prev === 'scene' ? 'character' : prev));
+        if (actor.locked) return;
 
         dragStateRef.current = {
           pointerId: e.pointerId,
@@ -2185,6 +2203,11 @@ export default function App() {
 
   const handleDeleteSelectedActor = () => {
     if (!selectedActor) return;
+    if (selectedActor.locked) {
+      showToast('এই ট্র্যাক লক করা', 'error');
+      return;
+    }
+    history.mark();
     const remaining = project.actors.filter((a) => a.instanceId !== selectedActor.instanceId);
     setProject((prev) => ({ ...prev, actors: remaining }));
     setSelectedActorId(remaining[0]?.instanceId || null);

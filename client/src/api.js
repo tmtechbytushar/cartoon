@@ -460,8 +460,10 @@ export async function fetchUserNotifications() {
   const res = await fetch(`${API_BASE}/notifications`, {
     headers: authHeaders(),
   });
-  if (!res.ok) return { notifications: [], unreadCount: 0 };
-  return res.json();
+  const data = await res.json().catch(() => null);
+  if (data?.blocked || data?.maintenance) return { denied: data };
+  // Nothing known is not the same as no messages
+  return res.ok ? data : null;
 }
 
 export async function markNotificationsRead() {
@@ -601,6 +603,37 @@ export async function fetchOpenRouterModels(rawApiKey) {
   return await fetchOpenRouterModelsDirectBrowser(apiKey);
 }
 
+const blobToDataUrl = (blob) =>
+  new Promise((resolve, reject) => {
+    const r = new FileReader();
+    r.onload = () => resolve(r.result);
+    r.onerror = () => reject(r.error);
+    r.readAsDataURL(blob);
+  });
+
+/** The sound in an answer that came as a stream of events, as raw 16 bit samples. */
+function pcmFromStream(text) {
+  const parts = [];
+  for (const row of text.split('\n')) {
+    if (!row.startsWith('data:') || row.includes('[DONE]')) continue;
+    let choice;
+    try {
+      choice = JSON.parse(row.slice(5)).choices?.[0];
+    } catch {
+      continue;
+    }
+    const b64 = choice?.delta?.audio?.data || choice?.message?.audio?.data;
+    if (b64) parts.push(Uint8Array.from(atob(b64), (c) => c.charCodeAt(0)));
+  }
+  const all = new Uint8Array(parts.reduce((n, p) => n + p.length, 0));
+  let at = 0;
+  parts.forEach((p) => {
+    all.set(p, at);
+    at += p.length;
+  });
+  return all;
+}
+
 export async function generateOpenRouterTTS(payload) {
   const apiKey = sanitizeApiKey(payload?.apiKey);
   if (!apiKey) throw new Error('OpenRouter API key দিন');
@@ -659,12 +692,7 @@ export async function generateOpenRouterTTS(payload) {
 
     const rawBlob = await sp.blob();
     const blob = await normalizeAudioBlob(rawBlob, sp.headers.get('content-type') || '');
-    const base64 = await new Promise((resolve, reject) => {
-      const r = new FileReader();
-      r.onloadend = () => resolve(r.result);
-      r.onerror = reject;
-      r.readAsDataURL(blob);
-    });
+    const base64 = await blobToDataUrl(blob);
 
     return {
       ok: true,
@@ -675,6 +703,34 @@ export async function generateOpenRouterTTS(payload) {
       audioUrl: base64,
       audioBase64: base64,
     };
+  }
+
+  // Models that talk: they answer with sound in small pieces
+  const line = (payload.text || payload.prompt || '').trim();
+  if (payload.voiceCapability === 'audio' && line) {
+    const res = await fetch('https://openrouter.ai/api/v1/chat/completions', {
+      method: 'POST',
+      headers,
+      body: JSON.stringify({
+        model: payload.modelId,
+        modalities: ['text', 'audio'],
+        audio: { voice: payload.voice && payload.voice !== 'auto' ? payload.voice : 'alloy', format: 'pcm16' },
+        stream: true,
+        messages: [
+          { role: 'system', content: 'Read the exact line provided by the user aloud naturally and expressively as the character. Do not add extra commentary.' },
+          { role: 'user', content: line },
+        ],
+      }),
+    });
+    if (!res.ok) {
+      if (res.status === 402) throw new Error('OpenRouter-এ ক্রেডিট নেই। FREE লেখা মডেল বাছাই করুন।');
+      if (res.status === 429) throw new Error('মডেলটা এখন ব্যস্ত। একটু পরে আবার চেষ্টা করুন।');
+      throw new Error(`OpenRouter Error (${res.status}): ${(await res.text()).slice(0, 140)}`);
+    }
+    const pcm = pcmFromStream(await res.text());
+    if (pcm.length === 0) throw new Error('মডেলটা কোনো শব্দ দেয়নি। অন্য ভয়েস মডেল বাছুন।');
+    const sound = await blobToDataUrl(wrapPcm16ToWavBlob(pcm));
+    return { ok: true, mode: 'openrouter-audio', modelId: payload.modelId, dialogue: line, mimeType: 'audio/wav', audioUrl: sound, audioBase64: sound };
   }
 
   // Free Prompt-to-Dialogue LLM direct browser fallback
@@ -708,11 +764,11 @@ export async function generateOpenRouterTTS(payload) {
     throw new Error(`OpenRouter Error (${chatResp.status}): ${txt.slice(0, 140)}`);
   }
   const chatJson = await chatResp.json();
-  const line = chatJson?.choices?.[0]?.message?.content?.trim() || topic;
+  const written = chatJson?.choices?.[0]?.message?.content?.trim() || topic;
   return {
     ok: true,
     mode: 'openrouter-script-tts',
     modelId: payload.modelId,
-    dialogue: line.replace(/^["']|["']$/g, ''),
+    dialogue: written.replace(/^["']|["']$/g, ''),
   };
 }

@@ -907,7 +907,12 @@ app.post('/api/v1/notifications/register-token', requireAuth, (req, res) => {
   if (user) {
     if (!Array.isArray(user.fcmTokens)) user.fcmTokens = [];
     // The same device reports in on every visit: nothing to write then
-    if (user.fcmTokens.includes(token)) return res.json({ ok: true, registered: true });
+    // Someone else may have used this device before: their messages must not come here any more
+    const others = db.users.filter((u) => u.id !== user.id && Array.isArray(u.fcmTokens) && u.fcmTokens.includes(token));
+    if (user.fcmTokens.includes(token) && others.length === 0) return res.json({ ok: true, registered: true });
+    others.forEach((u) => {
+      u.fcmTokens = u.fcmTokens.filter((t) => t !== token);
+    });
     user.fcmTokens = [token, ...user.fcmTokens.filter((t) => t !== token)].slice(0, 5);
     saveDb(db);
   }
@@ -1062,8 +1067,16 @@ app.delete('/api/v1/admin/users/:id', requireAdmin, (req, res) => {
 
   db.users = db.users.filter((u) => u.id !== target.id);
   db.projects = db.projects.filter((p) => p.ownerId !== target.id);
-  db.customCharacters = db.customCharacters.filter((c) => c.ownerId !== target.id);
+  const theirs = (x) => x.ownerId === target.id;
+  const pictures = db.customCharacters.filter(theirs).flatMap((c) => [c.imageUrl, c.talkImageUrl]);
+  const sounds = db.voices.filter(theirs).map((v) => v.filename);
+  db.customCharacters = db.customCharacters.filter((c) => !theirs(c));
+  db.voices = db.voices.filter((v) => !theirs(v));
+  delete getStorageUsage(db)[target.id];
   saveDb(db);
+  // Their pictures and recordings go too, or they would stay open to anyone with the address
+  pictures.forEach(removeUploadedCharFile);
+  sounds.filter(Boolean).forEach((name) => fs.rmSync(path.join(UPLOADS_DIR, path.basename(name)), { force: true }));
   res.json({ ok: true, deletedId: target.id });
 });
 
@@ -1245,7 +1258,9 @@ app.post('/api/v1/admin/notifications/send', requireAdmin, async (req, res) => {
   let targetUsers = db.users;
   let targetLabel = 'All Users';
 
-  if (target === 'user' && targetUserId) {
+  if (target === 'user') {
+    // Without a name it must not go to everybody instead
+    if (!targetUserId) return res.status(400).json({ error: 'কাকে পাঠাবেন, সেই ইউজার বাছুন।' });
     const found = db.users.find((u) => u.id === targetUserId || u.email === targetUserId);
     if (!found) return res.status(404).json({ error: 'Target user পাওয়া যায়নি।' });
     targetUsers = [found];
@@ -1318,7 +1333,7 @@ app.get('/api/v1/docs', (req, res) => {
       { method: 'POST', path: '/api/v1/custom-characters', summary: 'Import a custom character (Full PNG/JPG/WebP sprite, Rigged Head-on-Body, or JSON preset) with lip-sync config' },
       { method: 'DELETE', path: '/api/v1/custom-characters/:id', summary: 'Delete an imported custom character' },
       { method: 'GET', path: '/api/v1/scenes', summary: `List all ${SCENES.length} animated 2D background scenes` },
-      { method: 'GET', path: '/api/v1/characters', summary: 'List all 10 customizable male & female characters' },
+      { method: 'GET', path: '/api/v1/characters', summary: `List all ${CHARACTERS.length} customizable characters` },
       { method: 'GET', path: '/api/v1/templates', summary: 'List pre-built default animations ready for instant customization' },
       { method: 'GET', path: '/api/v1/projects', summary: 'List user saved animation projects' },
       { method: 'GET', path: '/api/v1/projects/:id', summary: 'Fetch full portable JSON timeline & stage state for a project' },
@@ -1366,7 +1381,7 @@ app.get('/api/v1/scenes/:id', (req, res) => {
 
 app.get('/api/v1/characters', (req, res) => {
   const { gender } = req.query;
-  if (gender) {
+  if (typeof gender === 'string' && gender) {
     return res.json(CHARACTERS.filter((c) => c.gender.toLowerCase() === gender.toLowerCase()));
   }
   res.json(CHARACTERS);
@@ -1471,9 +1486,13 @@ app.post('/api/v1/custom-characters', requireAuth, uploadRateLimit, (req, res) =
 
     const id = `custom-char-${crypto.randomUUID().slice(0, 8)}`;
     const primaryUrl = saveCharacterImageDataUrl(imageDataUrl, id);
-    const talkUrl = talkImageDataUrl
-      ? saveCharacterImageDataUrl(talkImageDataUrl, `${id}-talk`)
-      : null;
+    let talkUrl = null;
+    try {
+      if (talkImageDataUrl) talkUrl = saveCharacterImageDataUrl(talkImageDataUrl, `${id}-talk`);
+    } catch (err) {
+      removeUploadedCharFile(primaryUrl);
+      throw err;
+    }
 
     const normGender = gender === 'female' ? 'female' : 'male';
     const record = {
@@ -2369,10 +2388,12 @@ if (fs.existsSync(CLIENT_DIST)) {
   );
   app.get('*', (req, res, next) => {
     if (req.path.startsWith('/api') || req.path.startsWith('/uploads')) return next();
-    // Any other address opens the studio too, but must not count as a page of its own
+    // Any other address opens the studio too, but search engines must see that it is no page of its own
     res.setHeader('Cache-Control', 'no-cache');
     res.setHeader('X-Robots-Tag', 'noindex');
-    res.sendFile(path.join(CLIENT_DIST, 'index.html'));
+    // A missing file is not answered with a page
+    if (path.extname(req.path)) return res.sendStatus(404);
+    return res.status(404).sendFile(path.join(CLIENT_DIST, 'index.html'));
   });
 }
 
