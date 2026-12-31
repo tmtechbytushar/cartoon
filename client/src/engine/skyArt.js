@@ -7,7 +7,7 @@ import { W, H, lg, glow, oval } from './sceneKit.js';
 const TAU = Math.PI * 2;
 const { sin, cos, PI } = Math;
 
-const SKY = {
+export const SKY = {
   day: ['#2a83d6', '#5aacea', '#a3d8f4', '#dcf2f6', '#fff4de'],
   sunset: ['#3b3f82', '#7d4f94', '#d3698a', '#fb9c6c', '#ffdc9c'],
   night: ['#080f30', '#12225a', '#254083', '#4467a8', '#6b8cc0'],
@@ -213,11 +213,12 @@ const GLOOM = {
 };
 const CW = 340;
 const CH = 176;
+export { CW as CLOUD_W, CH as CLOUD_H };
 const BASE = 142;
 const FRONT_TOP = 48;
 
 /** One heaped cloud in two halves, so that the front can roll a little over the back. */
-function cloud(kind, tod, gloom, res, front) {
+export function cloud(kind, tod, gloom, res, front) {
   return sprite(`cloud3|${gloom}|${tod}|${kind}|${front}|${res}`, CW, CH, res, (g) => {
     const c = (gloom ? GLOOM : CLOUD)[tod];
     const q = rng(kind * 17 + 3);

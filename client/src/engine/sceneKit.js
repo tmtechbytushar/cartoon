@@ -1,7 +1,7 @@
 // Building blocks for the scenes: houses, shops, furniture, plants, signs.
 // Everything is in stage units and sized for people about 150 units tall.
 
-import { rng, sprite } from './sceneArt.js';
+import { collect, rng, sprite } from './sceneArt.js';
 
 export const W = 960;
 export const H = 540;
@@ -305,6 +305,7 @@ export function tuft(g, x, y, s = 1, tone = 'green', seed = 1) {
 
 export function potted(g, x, y, s = 1, flower = null) {
   shadow(g, x, y, 20 * s);
+  if (s >= 1 && collect('plants', { x, y, s, flower })) return;
   leaves(g, [[x - 9 * s, y - 40 * s, 13 * s], [x + 9 * s, y - 42 * s, 13 * s], [x, y - 52 * s, 13 * s]], 'green', Math.round(x), 60);
   if (flower)
     [[-13, -47], [-3, -59], [9, -52], [15, -40], [-6, -38], [4, -44]].forEach(([dx, dy]) => {
@@ -759,6 +760,7 @@ export function floorLamp(g, x, y, shade = '#f1c77a') {
 }
 
 export function hangingLamp(g, x, len, col = '#d9622b') {
+  if (collect('lamps', { x, len, col })) return;
   line(g, '#3a2630', 2, [[x, 0], [x, len]]);
   path(g, lg(g, x - 26, 0, x + 26, 0, '#8e3617', col, '#ffb27a'), `M${x - 6} ${len} L${x + 6} ${len} Q${x + 25} ${len + 6} ${x + 27} ${len + 25} L${x - 27} ${len + 25} Q${x - 25} ${len + 6} ${x - 6} ${len} Z`);
   oval(g, '#fff1b8', x, len + 25, 13, 5);

@@ -388,32 +388,93 @@ export function paintGround(ctx, y, kind, tod = 'day', bottom = H) {
     const r = rng(y + kind.length * 17);
     const depth = () => Math.pow(r(), 0.8);
 
+    // A point of the floor: across at the front of the room, and how far down
+    const at = (x, py) => 480 + (x - 480) * (0.62 + py / VANISH);
+    const plate = (x0, x1, a, b, fill) => {
+      g.fillStyle = fill;
+      g.beginPath();
+      g.moveTo(at(x0, a), a);
+      g.lineTo(at(x1, a), a);
+      g.lineTo(at(x1, b), b);
+      g.lineTo(at(x0, b), b);
+      g.fill();
+    };
     if (kind === 'wood') {
-      perspectiveLines(g, h, 'rgba(40,15,3,0.34)', 52, 1.3);
-      for (let i = 0; i < 85; i++) {
-        const v = depth();
-        const py = v * h;
-        const lane = Math.floor(r() * 40) - 10;
-        const k = 0.62 + py / VANISH;
-        const x = 480 + (lane * 52 - W - 480 + W) * k;
-        g.fillStyle = r() > 0.5 ? 'rgba(255,205,140,0.09)' : 'rgba(50,18,2,0.11)';
-        const bh = 8 + v * 26;
-        g.beginPath();
-        g.moveTo(x, py);
-        g.lineTo(x + 52 * k, py);
-        g.lineTo(x + 52 * (k + bh / VANISH), Math.min(h, py + bh));
-        g.lineTo(x, Math.min(h, py + bh));
-        g.fill();
+      for (let x = 480 - 52 * 22; x < W + 700; x += 52) {
+        let a = -r() * h * 0.5;
+        while (a < h) {
+          const b = a + h * (0.42 + r() * 0.5);
+          const [p, q] = [Math.max(0, a), Math.min(h, b)];
+          if (q > 0) {
+            plate(x, x + 52, p, q, r() > 0.5 ? `rgba(255,206,142,${(0.03 + r() * 0.13).toFixed(3)})` : `rgba(56,20,4,${(0.02 + r() * 0.13).toFixed(3)})`);
+            // Grain follows the board
+            for (let i = 0; i < 6; i++) {
+              const gx = x + 4 + r() * 44;
+              const [u, v] = [p + (q - p) * r() * 0.4, p + (q - p) * (0.6 + r() * 0.4)];
+              g.strokeStyle = i % 3 ? 'rgba(60,24,6,0.15)' : 'rgba(255,220,168,0.16)';
+              g.lineWidth = 0.7 + (v / h) * 0.9;
+              g.beginPath();
+              g.moveTo(at(gx, u), u);
+              g.quadraticCurveTo(at(gx + 5 - r() * 10, (u + v) / 2), (u + v) / 2, at(gx, v), v);
+              g.stroke();
+            }
+            if (r() > 0.72) {
+              const [kx, ky] = [x + 14 + r() * 24, p + (q - p) * (0.3 + r() * 0.4)];
+              const s = 1 + ky / h;
+              ['rgba(60,24,6,0.18)', 'rgba(60,24,6,0.3)'].forEach((c, i) => {
+                g.fillStyle = c;
+                g.beginPath();
+                g.ellipse(at(kx, ky), ky, (5 - i * 2.6) * s, (2.4 - i * 1.2) * s, 0, 0, Math.PI * 2);
+                g.fill();
+              });
+            }
+            if (b < h) {
+              g.fillStyle = 'rgba(40,15,3,0.42)';
+              g.fillRect(at(x, b), b - 0.7, at(x + 52, b) - at(x, b), 1.4);
+              g.fillStyle = 'rgba(255,224,176,0.22)';
+              g.fillRect(at(x, b), b + 0.7, at(x + 52, b) - at(x, b), 1);
+            }
+          }
+          a = b;
+        }
+      }
+      perspectiveLines(g, h, 'rgba(40,15,3,0.4)', 52, 1.5);
+      g.save();
+      g.translate(1.5, 0);
+      perspectiveLines(g, h, 'rgba(255,220,170,0.17)', 52, 1);
+      g.restore();
+      // Polish: the light of the room lies on the boards
+      for (let i = 0; i < 5; i++) {
+        const x = 120 + i * 180 + r() * 80;
+        g.fillStyle = linear(g, x - 70, 0, x + 70, 0, [[0, 'rgba(255,236,204,0)'], [0.5, 'rgba(255,236,204,0.1)'], [1, 'rgba(255,236,204,0)']]);
+        g.fillRect(x - 70, 0, 140, h);
       }
     } else if (kind === 'tile' || kind === 'marble' || kind === 'gloss') {
-      const line = kind === 'gloss' ? 'rgba(125,190,255,0.12)' : night ? 'rgba(148,163,184,0.18)' : 'rgba(71,85,105,0.2)';
-      perspectiveLines(g, h, line, 84, 1.1);
+      const line = kind === 'gloss' ? 'rgba(125,190,255,0.12)' : night ? 'rgba(148,163,184,0.18)' : 'rgba(71,85,105,0.24)';
+      const rows = [0];
+      for (let v = 0.06; v < 1; v = v * 1.55 + 0.05) rows.push(v * h);
+      rows.push(h);
+      // No two tiles have quite the same tone
+      if (kind !== 'gloss')
+        rows.slice(1).forEach((b, n) => {
+          for (let x = 480 - 84 * 14; x < W + 700; x += 84) plate(x, x + 84, rows[n], b, r() > 0.5 ? `rgba(255,255,255,${(r() * 0.17).toFixed(3)})` : `rgba(70,60,80,${(r() * 0.07).toFixed(3)})`);
+        });
+      perspectiveLines(g, h, line, 84, 1.3);
+      g.strokeStyle = line;
       g.beginPath();
-      for (let v = 0.06; v < 1; v = v * 1.55 + 0.05) {
-        g.moveTo(0, v * h);
-        g.lineTo(W, v * h);
-      }
+      rows.slice(1, -1).forEach((y) => {
+        g.moveTo(0, y);
+        g.lineTo(W, y);
+      });
       g.stroke();
+      if (kind !== 'gloss') {
+        g.save();
+        g.translate(1.3, 0);
+        perspectiveLines(g, h, 'rgba(255,255,255,0.32)', 84, 1);
+        g.restore();
+        g.fillStyle = 'rgba(255,255,255,0.4)';
+        rows.slice(1, -1).forEach((y) => g.fillRect(0, y + 1, W, 1));
+      }
       // Soft vertical reflections
       for (let i = 0; i < 7; i++) {
         const x = r() * W;
@@ -422,12 +483,16 @@ export function paintGround(ctx, y, kind, tod = 'day', bottom = H) {
       }
       if (kind === 'marble') {
         g.strokeStyle = 'rgba(100,116,139,0.16)';
-        for (let i = 0; i < 14; i++) {
+        for (let i = 0; i < 34; i++) {
           const x = r() * W;
           const py = r() * h;
+          const l = 50 + r() * 90;
+          g.lineWidth = 0.6 + r() * 1.6;
           g.beginPath();
           g.moveTo(x, py);
-          g.bezierCurveTo(x + 30, py + 14, x + 60, py - 12, x + 110, py + 12);
+          g.bezierCurveTo(x + l * 0.3, py + 12, x + l * 0.5, py - 10, x + l, py + 10);
+          g.moveTo(x + l * 0.5, py);
+          g.quadraticCurveTo(x + l * 0.6, py + 9, x + l * 0.8, py + 17);
           g.stroke();
         }
       }
@@ -577,43 +642,86 @@ const PANEL = {
 /** Light, cornice, skirting and an optional panelled lower wall. */
 export function paintWall(ctx, floorY, tod = 'day', panel = null, panelH = 92) {
   const night = tod === 'night';
-  const img = sprite(`wall|${floorY}|${tod}|${panel}|${panelH}`, W, floorY, 1, (g) => {
-    // Fine plaster grain
+  const img = sprite(`wall2|${floorY}|${tod}|${panel}|${panelH}`, W, floorY, 2, (g) => {
+    // Plaster: soft clouds of tone, then a fine grain
     const r = rng(floorY);
-    for (let i = 0; i < 900; i++) {
-      g.fillStyle = i % 2 ? 'rgba(255,255,255,0.05)' : 'rgba(60,40,30,0.035)';
-      g.fillRect(r() * W, r() * floorY, 2 + r() * 5, 1);
+    for (let i = 0; i < 26; i++) {
+      const [x, y, q] = [r() * W, r() * floorY, 60 + r() * 110];
+      const c = i % 2 ? '255,255,255' : '70,40,40';
+      g.fillStyle = radial(g, x, y, 0, q, [[0, `rgba(${c},${i % 2 ? 0.08 : 0.035})`], [1, `rgba(${c},0)`]]);
+      g.fillRect(x - q, y - q, q * 2, q * 2);
+    }
+    for (let i = 0; i < 1700; i++) {
+      g.fillStyle = i % 2 ? 'rgba(255,255,255,0.06)' : 'rgba(60,40,30,0.04)';
+      g.fillRect(r() * W, r() * floorY, 1 + r() * 5, 0.8);
     }
     if (panel) {
       const [mid, dark, light] = PANEL[panel];
       const top = floorY - panelH;
       g.fillStyle = linear(g, 0, top, 0, floorY, [[0, mid], [1, dark]]);
       g.fillRect(0, top, W, panelH);
-      for (let x = 14; x < W; x += 96) {
-        g.strokeStyle = dark;
-        g.lineWidth = 2;
-        g.strokeRect(x, top + 18, 78, panelH - 40);
-        g.strokeStyle = light;
-        g.lineWidth = 1;
+      if (panel === 'wood') {
+        g.strokeStyle = 'rgba(50,22,8,0.16)';
+        g.lineWidth = 0.9;
         g.beginPath();
-        g.moveTo(x + 2, floorY - 23);
-        g.lineTo(x + 77, floorY - 23);
-        g.lineTo(x + 77, top + 20);
+        for (let i = 0; i < 260; i++) {
+          const x = r() * W;
+          const y = top + r() * panelH;
+          g.moveTo(x, y);
+          g.quadraticCurveTo(x + (r() - 0.5) * 4, y + 9, x + (r() - 0.5) * 3, y + 18 + r() * 22);
+        }
+        g.stroke();
+      }
+      for (let x = 14; x < W; x += 96) {
+        const [px, py, pw, ph] = [x, top + 18, 78, panelH - 40];
+        // Sunk panel with a raised middle
+        g.fillStyle = linear(g, 0, py, 0, py + ph, [[0, 'rgba(20,10,10,0.2)'], [1, 'rgba(255,255,255,0.08)']]);
+        g.fillRect(px, py, pw, ph);
+        g.fillStyle = linear(g, 0, py, 0, py + ph, [[0, light], [0.12, mid], [1, dark]]);
+        g.globalAlpha = 0.55;
+        g.fillRect(px + 7, py + 7, pw - 14, ph - 14);
+        g.globalAlpha = 1;
+        g.lineWidth = 1.6;
+        g.strokeStyle = dark;
+        g.beginPath();
+        g.moveTo(px, py + ph);
+        g.lineTo(px, py);
+        g.lineTo(px + pw, py);
+        g.stroke();
+        g.strokeStyle = light;
+        g.beginPath();
+        g.moveTo(px, py + ph);
+        g.lineTo(px + pw, py + ph);
+        g.lineTo(px + pw, py);
+        g.moveTo(px + 7, py + ph - 7);
+        g.lineTo(px + 7, py + 7);
+        g.lineTo(px + pw - 7, py + 7);
         g.stroke();
       }
       g.fillStyle = light;
       g.fillRect(0, top - 5, W, 6);
-      g.fillStyle = 'rgba(20,10,5,0.28)';
-      g.fillRect(0, top + 1, W, 4);
+      g.fillStyle = 'rgba(255,255,255,0.5)';
+      g.fillRect(0, top - 5, W, 1.4);
+      g.fillStyle = linear(g, 0, top + 1, 0, top + 9, [[0, 'rgba(20,10,5,0.34)'], [1, 'rgba(20,10,5,0)']]);
+      g.fillRect(0, top + 1, W, 8);
     }
+    // Skirting board with its own shadow line
     const trim = panel && panel !== 'wood' ? PANEL[panel][2] : panel ? PANEL.wood[0] : '#efe9de';
     g.fillStyle = trim;
     g.fillRect(0, floorY - 13, W, 13);
-    g.fillStyle = 'rgba(255,255,255,0.4)';
-    g.fillRect(0, floorY - 13, W, 1.6);
-    // Cornice
-    g.fillStyle = linear(g, 0, 0, 0, 17, [[0, 'rgba(255,255,255,0.75)'], [0.7, 'rgba(255,255,255,0.45)'], [0.75, 'rgba(60,40,30,0.24)'], [1, 'rgba(60,40,30,0)']]);
-    g.fillRect(0, 0, W, 17);
+    g.fillStyle = linear(g, 0, floorY - 13, 0, floorY, [[0, 'rgba(255,255,255,0.45)'], [0.16, 'rgba(255,255,255,0)'], [0.7, 'rgba(40,24,20,0)'], [1, 'rgba(40,24,20,0.36)']]);
+    g.fillRect(0, floorY - 13, W, 13);
+    g.fillStyle = linear(g, 0, floorY - 20, 0, floorY - 13, [[0, 'rgba(40,24,20,0)'], [1, 'rgba(40,24,20,0.2)']]);
+    g.fillRect(0, floorY - 20, W, 7);
+    // Cornice in three steps
+    [[0, 9, 0.8], [9, 5, 0.55], [14, 3, 0.35]].forEach(([y, h, a]) => {
+      g.fillStyle = `rgba(255,255,255,${a})`;
+      g.fillRect(0, y, W, h);
+      g.fillStyle = 'rgba(60,40,30,0.2)';
+      g.fillRect(0, y + h - 1, W, 1);
+    });
+    g.fillStyle = linear(g, 0, 17, 0, 46, [[0, 'rgba(50,30,40,0.24)'], [1, 'rgba(50,30,40,0)']]);
+    g.fillRect(0, 17, W, 29);
     // Room light and darker corners
     if (night) {
       g.fillStyle = 'rgba(15,20,48,0.3)';
@@ -624,79 +732,47 @@ export function paintWall(ctx, floorY, tod = 'day', panel = null, panelH = 92) {
     }
     g.fillRect(0, 0, W, floorY);
     [[0, 170], [W, W - 170]].forEach(([a, b]) => {
-      g.fillStyle = linear(g, a, 0, b, 0, [[0, 'rgba(40,25,50,0.24)'], [1, 'rgba(40,25,50,0)']]);
+      g.fillStyle = linear(g, a, 0, b, 0, [[0, 'rgba(40,25,50,0.22)'], [1, 'rgba(40,25,50,0)']]);
       g.fillRect(Math.min(a, b), 0, 170, floorY);
     });
   });
   ctx.drawImage(img, 0, 0, W, floorY);
 }
 
-/** Window with a view, reveal, glass shine, sill and optional curtains. */
+// Things in a room that are left out of the still picture, because they move:
+// windows { x, y, w, h, city, curtain }, plants { x, y, s, flower } and lamps { x, len, col }
+let room = null;
+export function collectRoom(paint) {
+  room = { windows: [], plants: [], lamps: [] };
+  try {
+    paint();
+    return room;
+  } finally {
+    room = null;
+  }
+}
+/** Put a thing on the list. False when nobody is collecting: then it has to be painted here and now. */
+export const collect = (kind, item) => !!room?.[kind].push(item);
+/** A hole in the wall, for windows that a scene builds itself. */
+export function openWindow(g, x, y, w, h, city = false) {
+  collect('windows', { x, y, w, h, city, curtain: null });
+  g.clearRect(x, y, w, h);
+}
+
+/** Window frame with glass shine, sill and curtain rail. The glass stays open: roomLife.js draws what is behind it. */
 export function paintWindow(ctx, x, y, w, h, tod = 'day', opts = {}) {
-  const { curtain = null, frame = '#f5efe4', cols = 2, city = false, floorY = 0 } = opts;
+  const { curtain = null, frame = '#f5efe4', cols = 2, city = false } = opts;
+  collect('windows', { x, y, w, h, city, curtain });
   const pad = 34;
-  const img = sprite(`win|${w}|${h}|${tod}|${curtain}|${frame}|${cols}|${city}`, w + pad * 2, h + pad * 2, 1.5, (g) => {
+  const img = sprite(`win2|${w}|${h}|${!!curtain}|${frame}|${cols}|${city}`, w + pad * 2, h + pad * 2, 2, (g) => {
     g.translate(pad, pad);
     g.save();
     g.beginPath();
     g.rect(0, 0, w, h);
     g.clip();
-    const sky = { day: ['#5db4ee', '#d8f0fb'], sunset: ['#f0785f', '#ffd9a0'], night: ['#0b1430', '#25375f'] }[tod] || ['#5db4ee', '#d8f0fb'];
-    g.fillStyle = linear(g, 0, 0, 0, h, [[0, sky[0]], [0.85, sky[1]]]);
-    g.fillRect(0, 0, w, h);
-    const r = rng(w + h);
-    if (tod === 'night') {
-      g.fillStyle = '#f4efcf';
-      g.beginPath();
-      g.arc(w * 0.76, h * 0.26, 12, 0, Math.PI * 2);
-      g.fill();
-      g.fillStyle = 'rgba(255,255,255,0.7)';
-      for (let i = 0; i < 24; i++) g.fillRect(r() * w, r() * h * 0.6, 1.3, 1.3);
-    } else {
-      g.fillStyle = 'rgba(255,255,255,0.8)';
-      g.beginPath();
-      [[0.2, 0.26, 11], [0.28, 0.22, 14], [0.37, 0.27, 10], [0.68, 0.16, 8], [0.74, 0.14, 10], [0.8, 0.17, 7]].forEach(([u, v, q]) => {
-        g.moveTo(w * u + q, h * v);
-        g.arc(w * u, h * v, q, 0, Math.PI * 2);
-      });
-      g.fill();
-    }
-    if (city) {
-      [[0, LAND[tod]?.[0] || '#a9cfd2'], [1, tod === 'night' ? '#16213c' : tod === 'sunset' ? '#8f6170' : '#7391aa']].forEach(([layer, col]) => {
-        for (let bx = -10; bx < w; ) {
-          const bw = 22 + r() * 34;
-          const bh = h * (0.28 + r() * (layer ? 0.32 : 0.5));
-          g.fillStyle = col;
-          g.fillRect(bx, h - bh, bw, bh);
-          if (layer) {
-            for (let wy = h - bh + 7; wy < h - 5; wy += 10) {
-              for (let wx = bx + 5; wx < bx + bw - 5; wx += 9) {
-                g.fillStyle = tod === 'night' ? (r() > 0.45 ? '#ffe08a' : '#22304f') : 'rgba(255,255,255,0.32)';
-                g.fillRect(wx, wy, 4.5, 5.5);
-              }
-            }
-          }
-          bx += bw + (layer ? 6 : -3);
-        }
-      });
-    } else {
-      const land = LAND[tod] || LAND.day;
-      [[0.72, 9, land[1], 14], [0.86, 12, land[2], 17]].forEach(([v, step, col, q]) => {
-        g.fillStyle = col;
-        g.beginPath();
-        for (let px = -8; px < w + 14; px += step) {
-          const py = h * v - r() * 10;
-          const k = q * (0.6 + r() * 0.6);
-          g.moveTo(px + k, py);
-          g.arc(px, py, k, 0, Math.PI * 2);
-        }
-        g.rect(0, h * v, w, h);
-        g.fill();
-      });
-    }
     // Glass shine
-    g.fillStyle = 'rgba(255,255,255,0.13)';
-    [[0.1, 0.16], [0.32, 0.05]].forEach(([u, k]) => {
+    [[0.1, 0.16, 0.15], [0.32, 0.05, 0.12], [0.62, 0.09, 0.08]].forEach(([u, k, a]) => {
+      g.fillStyle = `rgba(255,255,255,${a})`;
       g.beginPath();
       g.moveTo(w * (u + 0.22), 0);
       g.lineTo(w * (u + 0.22 + k), 0);
@@ -704,79 +780,72 @@ export function paintWindow(ctx, x, y, w, h, tod = 'day', opts = {}) {
       g.lineTo(w * (u - 0.06), h);
       g.fill();
     });
-    g.fillStyle = linear(g, 0, 0, 0, 20, [[0, 'rgba(10,15,35,0.38)'], [1, 'rgba(10,15,35,0)']]);
-    g.fillRect(0, 0, w, 20);
+    // Depth of the wall
+    g.fillStyle = linear(g, 0, 0, 0, 22, [[0, 'rgba(10,15,35,0.42)'], [1, 'rgba(10,15,35,0)']]);
+    g.fillRect(0, 0, w, 22);
+    g.fillStyle = linear(g, 0, 0, 14, 0, [[0, 'rgba(10,15,35,0.26)'], [1, 'rgba(10,15,35,0)']]);
+    g.fillRect(0, 0, 14, h);
     g.restore();
-    // Frame
+    // Frame: shadow on the wall, body, lit and shaded edges
+    g.strokeStyle = 'rgba(30,18,10,0.16)';
+    g.lineWidth = 16;
+    g.strokeRect(0, 3, w + 2, h + 2);
     g.strokeStyle = 'rgba(30,18,10,0.3)';
     g.lineWidth = 12;
     g.strokeRect(-1, 1, w + 2, h + 2);
+    const bars = (dx, dy) => {
+      g.beginPath();
+      for (let i = 1; i < cols; i++) {
+        g.moveTo((w * i) / cols + dx, 0);
+        g.lineTo((w * i) / cols + dx, h);
+      }
+      if (h > 110 && !city) {
+        g.moveTo(0, h * 0.42 + dy);
+        g.lineTo(w, h * 0.42 + dy);
+      }
+      g.stroke();
+    };
+    g.strokeStyle = 'rgba(20,14,30,0.26)';
+    g.lineWidth = 5;
+    bars(1.8, 1.8);
     g.strokeStyle = frame;
     g.lineWidth = 9;
     g.strokeRect(-2, -2, w + 4, h + 4);
     g.lineWidth = 5;
-    g.beginPath();
-    for (let i = 1; i < cols; i++) {
-      g.moveTo((w * i) / cols, 0);
-      g.lineTo((w * i) / cols, h);
-    }
-    if (h > 110 && !city) {
-      g.moveTo(0, h * 0.42);
-      g.lineTo(w, h * 0.42);
-    }
-    g.stroke();
-    g.strokeStyle = 'rgba(255,255,255,0.4)';
+    bars(0, 0);
+    g.strokeStyle = 'rgba(255,255,255,0.5)';
     g.lineWidth = 1.2;
+    bars(-1.6, -1.6);
     g.strokeRect(-6, -6, w + 12, h + 12);
+    g.strokeStyle = 'rgba(30,18,10,0.3)';
+    g.strokeRect(1.6, 1.6, w - 3.2, h - 3.2);
+    // Sill
     g.fillStyle = frame;
     g.fillRect(-13, h + 5, w + 26, 9);
-    g.fillStyle = 'rgba(25,15,8,0.25)';
-    g.fillRect(-11, h + 14, w + 22, 4);
+    g.fillStyle = 'rgba(255,255,255,0.45)';
+    g.fillRect(-13, h + 5, w + 26, 2);
+    g.fillStyle = linear(g, 0, h + 14, 0, h + 24, [[0, 'rgba(25,15,8,0.3)'], [1, 'rgba(25,15,8,0)']]);
+    g.fillRect(-11, h + 14, w + 22, 10);
     if (curtain) {
-      const drape = (cx, dir) => {
-        const cw = Math.min(48, w * 0.3);
-        g.save();
-        g.translate(cx, -10);
-        g.scale(dir, 1);
-        g.beginPath();
-        g.moveTo(-22, 0);
-        g.lineTo(cw, 0);
-        g.bezierCurveTo(cw - 2, h * 0.4, cw * 0.35, h * 0.58, cw * 0.12, h * 0.66);
-        g.quadraticCurveTo(cw * 0.42, h * 0.86, cw * 0.4, h + 22);
-        g.lineTo(-22, h + 22);
-        g.fillStyle = curtain;
-        g.fill();
-        g.clip();
-        for (let i = -20; i < cw; i += 11) {
-          g.fillStyle = linear(g, i, 0, i + 11, 0, [[0, 'rgba(255,255,255,0.26)'], [0.45, 'rgba(255,255,255,0)'], [1, 'rgba(25,5,30,0.34)']]);
-          g.fillRect(i, 0, 11, h + 24);
-        }
-        g.fillStyle = 'rgba(255,240,200,0.75)';
-        g.fillRect(-22, h * 0.63, cw * 0.4 + 22, 5);
-        g.restore();
-      };
-      drape(0, 1);
-      drape(w, -1);
-      g.strokeStyle = '#7b5230';
-      g.lineWidth = 5;
       g.lineCap = 'round';
-      g.beginPath();
-      g.moveTo(-28, -13);
-      g.lineTo(w + 28, -13);
-      g.stroke();
+      [['rgba(30,14,10,0.28)', 5, 4], ['#7b5230', 5.4, 0], ['rgba(255,220,170,0.5)', 1.4, -1.4]].forEach(([c, lw, d]) => {
+        g.strokeStyle = c;
+        g.lineWidth = lw;
+        g.beginPath();
+        g.moveTo(-28, -13 + d);
+        g.lineTo(w + 28, -13 + d);
+        g.stroke();
+      });
+      [-29, w + 29].forEach((x0) => {
+        g.fillStyle = radial(g, x0 + 1, -15, 0.5, 6, [[0, '#d9a868'], [1, '#6a4322']]);
+        g.beginPath();
+        g.arc(x0, -13, 5, 0, Math.PI * 2);
+        g.fill();
+      });
     }
   });
+  ctx.clearRect(x, y, w, h);
   ctx.drawImage(img, x - pad, y - pad, w + pad * 2, h + pad * 2);
-  // Daylight falling on the floor
-  if (floorY && tod !== 'night') {
-    ctx.fillStyle = tod === 'sunset' ? 'rgba(255,176,96,0.2)' : 'rgba(255,250,220,0.2)';
-    ctx.beginPath();
-    ctx.moveTo(x - 30, floorY + 14);
-    ctx.lineTo(x + w - 30, floorY + 14);
-    ctx.lineTo(x + w - 95, floorY + 84);
-    ctx.lineTo(x - 125, floorY + 84);
-    ctx.fill();
-  }
 }
 
 /* -------------------------- Volume, water and grade ------------------------ */

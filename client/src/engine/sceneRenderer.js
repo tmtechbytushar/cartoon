@@ -1,7 +1,7 @@
 // Scene entry points: background, road vehicles, weather, colour mood and props.
 
 import { paintGrade } from './sceneArt.js';
-import { drawScene, isIndoor } from './scenes.js';
+import { drawScene, hasView, isIndoor } from './scenes.js';
 import { lg, oval, path, line, rect, glow, smoke } from './sceneKit.js';
 import { airSpecks, windTuft } from './sceneLife.js';
 import { drawProBench, drawProChair, drawProTable } from './furniture.js';
@@ -171,7 +171,7 @@ export function renderSceneForegroundAndAtmosphere(
   if (cfg.extraDetails !== false && cfg.weather === 'clear') airSpecks(ctx, id, timeOfDay, t, isIndoor(id));
 
   // 2. Weather & Particle Atmosphere
-  if (cfg.weather === 'rain') {
+  if (cfg.weather === 'rain' && !hasView(id)) {
     ctx.save();
     if (!isIndoor(id)) {
       // Overcast light: dulls the sun and the blue sky, most at the top

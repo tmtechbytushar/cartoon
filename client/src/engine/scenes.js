@@ -1,9 +1,10 @@
 // Draws one scene: sky, cached far picture, live middle, cached place, live front.
 
-import { sceneLayer, sprite, tintLayer, paintBananaStem, paintBananaTree, paintPalmStem, paintPalmCrown } from './sceneArt.js';
+import { collectRoom, sceneLayer, sprite, tintLayer, paintBananaStem, paintBananaTree, paintPalmStem, paintPalmCrown } from './sceneArt.js';
 import { W, H, setShade, bigTree, collectTufts } from './sceneKit.js';
 import { drawClouds, drawSky } from './skyArt.js';
 import { cloudShadows, fallingLeaves, liveTufts, lightShafts } from './sceneLife.js';
+import { ROOMS, curtains, lamps, plants, rainOutside, sunbeams, windowView } from './roomLife.js';
 import { isPhone } from './stageScale.js';
 import { OUTDOOR } from './scenesOutdoor.js';
 import { OUTDOOR2 } from './scenesOutdoor2.js';
@@ -15,6 +16,9 @@ import { INDOOR3 } from './scenesIndoor3.js';
 const INDOOR = { ...INDOOR1, ...INDOOR2, ...INDOOR3 };
 const SCENES = { ...OUTDOOR, ...OUTDOOR2, ...OUTDOOR3, ...INDOOR };
 export const isIndoor = (id) => id in INDOOR;
+/** Rooms that show the rain outside, where it must not fall on the floor. */
+const rainsOutside = new Set(Object.keys(INDOOR).filter((id) => INDOOR[id].far));
+export const hasView = (id) => rainsOutside.has(id);
 
 /**
  * A tree in parts: the stem leans with the wind while the leaves swing around it, each half in its own time.
@@ -142,11 +146,24 @@ export function drawScene(ctx, id, tod, t, cfg, vehicle) {
   }
   if (s.far) ctx.drawImage(sceneLayer(`far|${key}`, res, tod, false, (g) => s.far(g, k)), 0, 0, W, H);
   s.mid?.(ctx, k);
+  if (indoor && s.far && cfg.weather === 'rain') rainOutside(ctx, 0, 0, W, H * 0.76, t);
   const near = sceneLayer(`near|${key}`, res, tod, indoor, (g) => {
     // Grass at the front is left out of the picture, it moves in the wind
-    g.canvas.tufts = collectTufts(() => s.near(g, k));
+    const paint = () => {
+      g.canvas.tufts = collectTufts(() => s.near(g, k));
+    };
+    // In a room the windows, plants and lamps are left out too
+    g.canvas.room = indoor ? collectRoom(paint) : paint();
   }, s.lights && ((g) => s.lights(g, k)));
+  const { room } = near;
+  if (room?.windows.length) rainsOutside.add(id);
+  room?.windows.forEach((w) => windowView(ctx, w, k, res));
   ctx.drawImage(near, 0, 0, W, H);
+  if (room) {
+    room.windows.forEach((w) => curtains(ctx, w, k, res));
+    plants(ctx, room.plants, k, res);
+    lamps(ctx, room.lamps, k);
+  }
   const open = !flat && !s.space && !indoor;
   if (open) {
     cloudShadows(ctx, id, tod, t, cfg.cloudSpeed ?? 1);
@@ -155,6 +172,10 @@ export function drawScene(ctx, id, tod, t, cfg, vehicle) {
   // Where the road runs behind the furniture, the traffic comes first
   cfg.traffic?.();
   s.live?.(ctx, k);
+  if (room) {
+    if (k.extra) ROOMS[id]?.live(ctx, k);
+    sunbeams(ctx, room.windows, k);
+  }
   if (open && k.extra) {
     fallingLeaves(ctx, trees, tod, t);
     if (!s.spooky) lightShafts(ctx, k.sun, tod, t);
