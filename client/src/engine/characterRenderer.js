@@ -191,6 +191,8 @@ export function evaluateActorAtTime(actor, currentTime) {
     if (from.action !== 'hide' && !gap) state.wasFlip = facing(from, actor);
   }
   if (state.activeBlock) state.speed = blockSpeed(state.activeBlock);
+  // A narrator is only heard
+  if (actor.offstage) state.action = 'hide';
   return state;
 }
 

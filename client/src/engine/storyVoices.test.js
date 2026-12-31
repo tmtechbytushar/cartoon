@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createRequire } from 'node:module';
 import { buildStory } from './storyBuilder.js';
-import { addVoices, castVoices, lineKey, linesOf, silentLines, speakLines } from './storyVoices.js';
+import { addVoices, castVoices, knownVoices, lineKey, linesOf, silentLines, speakLines } from './storyVoices.js';
 
 const S = createRequire(import.meta.url)('../../../server/seedData.js');
 const catalog = { scenes: S.SCENES, characters: S.CHARACTERS, actions: S.ACTIONS, props: S.PROPS_CATALOG };
@@ -76,4 +76,12 @@ test('voices added to a finished story make the room they need', async () => {
   const last = next.sceneClips.at(-1);
   assert.ok(Math.abs(last.startTime + last.duration - next.duration) < 0.05);
   assert.equal(addVoices(next, clips).duration, next.duration, 'a second time changes nothing');
+});
+
+test('whoever has a voice in the story keeps it for new lines', () => {
+  const voices = [{ id: 'm1', gender: 'male', label: 'A' }, { id: 'm2', gender: 'male', label: 'B' }];
+  const clip = { mode: 'ai-voice', voiceId: 'm2', ttsPitch: 1.1, pitchRate: 1 };
+  const known = knownVoices({ actors: [{ name: 'রহিম', blocks: [{ voiceClip: null }, { voiceClip: clip }] }] });
+  const cast = castVoices([{ name: 'রহিম', characterId: 'rahim', text: 'ক' }, { name: 'সাজিদ', characterId: 'sajid', text: 'খ' }], voices, S.CHARACTERS, known);
+  assert.deepEqual([cast.get('রহিম').voice.id, cast.get('রহিম').pitch, cast.get('সাজিদ').voice.id], ['m2', 1.1, 'm1']);
 });

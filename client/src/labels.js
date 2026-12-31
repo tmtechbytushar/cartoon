@@ -31,6 +31,13 @@ export const ACTION_NAMES = {
   hide: 'পর্দার বাইরে',
 };
 
+/** A picture for every action, for the small buttons on a phone. */
+export const ACTION_EMOJI = {
+  idle: '🧍', walk: '🚶', run: '🏃', talk: '💬', wave: '👋', sit: '🪑', 'sit-talk': '🛋️', happy: '😊', angry: '😠', sad: '😔',
+  teach: '☝️', dance: '💃', jump: '🤸', laugh: '😂', cry: '😭', phone: '📱', 'drink-tea': '🍵', clap: '👏', think: '🤔', salute: '🤲',
+  shocked: '😲', sleep: '😴', sneak: '🤫', pickup: '👇', give: '🤝', scared: '😨', drive: '🚲', ride: '🛺', hide: '🚪',
+};
+
 const EXPRESSION_NAMES = {
   auto: 'নিজে থেকে (কাজ অনুযায়ী)',
   neutral: 'স্বাভাবিক',
