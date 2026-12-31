@@ -1,4 +1,4 @@
-import React, { useEffect } from 'react';
+import React, { useEffect, useRef } from 'react';
 import { usePlayheadTime } from '../engine/playhead';
 
 export function PlayheadText({ format, duration }) {
@@ -33,16 +33,19 @@ export function PlayheadScrubber({ duration, onSeek }) {
 export function TimelinePlayhead({ totalDuration, isPlaying, zoomLevel, scrollRef, innerRef, onPointerDown }) {
   const time = usePlayheadTime();
 
-  // Keep playhead in view during zoomed playback
+  // Keep playhead in view during zoomed playback, and when the time is changed elsewhere
+  const lastTime = useRef(time);
   useEffect(() => {
-    if (!isPlaying || zoomLevel <= 1) return;
+    const moved = lastTime.current !== time;
+    lastTime.current = time;
+    if (!moved || zoomLevel <= 1) return;
     const scroller = scrollRef.current;
     const inner = innerRef.current;
     if (!scroller || !inner) return;
     const playX = (time / Math.max(1, totalDuration)) * inner.offsetWidth;
     const viewLeft = scroller.scrollLeft;
     const viewW = scroller.clientWidth;
-    if (playX > viewLeft + viewW * 0.85 || playX < viewLeft) {
+    if (viewW && (playX > viewLeft + viewW * (isPlaying ? 0.85 : 1) || playX < viewLeft)) {
       scroller.scrollLeft = Math.max(0, playX - viewW * 0.2);
     }
   }, [time, isPlaying, zoomLevel, totalDuration, scrollRef, innerRef]);

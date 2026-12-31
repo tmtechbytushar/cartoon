@@ -487,3 +487,14 @@ export function stretchAt(project, time, extra) {
     }),
   };
 }
+
+/** The first free place of at least a second at or after `at`: { start, room }. After the last block there is no limit. */
+export function freeSpot(blocks, at) {
+  let start = Math.max(0, Number(at) || 0);
+  for (const b of [...blocks].sort((x, y) => x.startTime - y.startTime)) {
+    if (b.startTime + b.duration <= start) continue;
+    if (b.startTime - start >= 1) return { start: Number(start.toFixed(2)), room: Number((b.startTime - start).toFixed(2)) };
+    start = b.startTime + b.duration;
+  }
+  return { start: Number(start.toFixed(2)), room: Infinity };
+}
