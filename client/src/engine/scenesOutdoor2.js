@@ -1,6 +1,6 @@
 // More outdoor scenes for stories. Same parts as scenesOutdoor.js.
 
-import { paintBackdrop, paintGround, paintRipples, rng } from './sceneArt.js';
+import { paintBackdrop, paintGround, paintRidge, paintRipples, rng } from './sceneArt.js';
 import {
   W, H, lg, glow, rect, poly, line, oval, path, shadow, text, board, leaves, treeline, trunk, bamboo, tuft, potted,
   mudHouse, mudHouseLamps, haystack, clothesline, shopFront, streetLamp, streetLampLight, bird, smoke, sailBoat, bigTree,
@@ -263,15 +263,18 @@ export const OUTDOOR2 = {
     sun: [700, 86],
     far(g) {
       const r = rng(12);
-      [[250, 120, '#a9c6d6', 1], [282, 116, '#84b3b0', 2.6], [318, 104, '#5f9f7e', 4.4], [352, 84, '#478a57', 6.1]].forEach(([base, amp, c, s], i) => {
-        g.beginPath();
-        g.moveTo(0, H);
-        for (let x = 0; x <= W; x += 10) g.lineTo(x, base - amp * (0.5 + 0.34 * Math.sin(x * (0.006 + i * 0.0012) + s) + 0.16 * Math.sin(x * 0.017 + s * 3)));
-        g.lineTo(W, H);
-        g.fillStyle = lg(g, 0, base - amp, 0, base + 60, c, i < 2 ? '#d5e6e6' : '#7fba72');
-        g.fill();
+      [
+        [250, 120, 1, ['#a9c6e0', '#c9e0ee', '#8aaece'], 0, 0.6],
+        [282, 116, 2.6, ['#84b3b0', '#aed6c4', '#5f97a0'], 240, 0.5],
+        [318, 104, 4.4, ['#5f9f7e', '#93cc8a', '#3f8068'], 520, 0.42],
+        [352, 84, 6.1, ['#4c9457', '#8ac66a', '#2f7048'], 760, 0.16],
+      ].forEach(([base, amp, s, cols, woods, mist], i) => {
+        paintRidge(g, {
+          at: (x) => base - amp * (0.5 + 0.34 * Math.sin(x * (0.006 + i * 0.0012) + s) + 0.16 * Math.sin(x * 0.017 + s * 3)) - (i ? 1.2 : 5) * Math.sin(x * 0.11 + s),
+          seed: s + 2, cols, woods, mist: [base - amp * 0.5, base + 24, '236,248,250', mist],
+        });
         // Clouds resting in the valleys
-        if (i < 3) for (let j = 0; j < 9; j++) oval(g, 'rgba(255,255,255,0.3)', r() * W, base + 4 + r() * 16, 60 + r() * 90, 6 + r() * 8);
+        if (i < 3) for (let j = 0; j < 9; j++) oval(g, 'rgba(255,255,255,0.2)', r() * W, base + 4 + r() * 16, 60 + r() * 90, 6 + r() * 8);
       });
       // Jum fields on the slopes
       for (let i = 0; i < 7; i++) path(g, i % 2 ? 'rgba(214,224,120,0.7)' : 'rgba(120,184,86,0.8)', `M${60 + i * 8} ${322 + i * 8} Q${200} ${302 + i * 8} ${360 - i * 6} ${326 + i * 8} L${360 - i * 6} ${331 + i * 8} Q200 ${308 + i * 8} ${60 + i * 8} ${328 + i * 8} Z`);

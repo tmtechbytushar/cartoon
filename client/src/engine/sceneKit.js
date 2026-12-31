@@ -1,7 +1,7 @@
 // Building blocks for the scenes: houses, shops, furniture, plants, signs.
 // Everything is in stage units and sized for people about 150 units tall.
 
-import { rng } from './sceneArt.js';
+import { rng, sprite } from './sceneArt.js';
 
 export const W = 960;
 export const H = 540;
@@ -81,11 +81,11 @@ export const setShade = (fn) => {
 /* ------------------------------- Vegetation ------------------------------- */
 
 const LEAF = {
-  green: ['#1b4f33', '#2a7340', '#43964a', '#74b856', '#a9d86b'],
-  deep: ['#123a2b', '#1c5638', '#2d7645', '#4c9550', '#7bb65d'],
-  far: ['#4f8f74', '#64a581', '#7db98d', '#98cb99', '#b3daa7'],
-  gloom: ['#1a2233', '#263347', '#34465a', '#48606c', '#61797c'],
-  dry: ['#6d5a24', '#8d7a30', '#ad9a42', '#cbb95b', '#e2d684'],
+  green: ['#1b4f33', '#2a7340', '#43964a', '#74b856', '#a9d86b', '#d3ee92'],
+  deep: ['#123a2b', '#1c5638', '#2d7645', '#4c9550', '#7bb65d', '#a6d37a'],
+  far: ['#4f8f74', '#64a581', '#7db98d', '#98cb99', '#b3daa7', '#cdeabb'],
+  gloom: ['#1a2233', '#263347', '#34465a', '#48606c', '#61797c', '#7d9494'],
+  dry: ['#6d5a24', '#8d7a30', '#ad9a42', '#cbb95b', '#e2d684', '#f4ecb0'],
 };
 
 /** Mass of leaves made of clumps lit from the upper right. */
@@ -122,6 +122,51 @@ export function leaves(g, clumps, tone = 'green', seed = 1, count = 26) {
       g.fill();
     });
   }
+  // Single pointed leaves: dark ones in the gaps, bright ones where the sun falls, a few over the edge
+  [[c[0], 0.5, 0.62, -0.16, 0.22, 0.085], [c[2], 0.5, 1.08, 0, 0, 0.1], [c[4], 0.8, 0.72, 0.24, -0.26, 0.085], [c[5], 0.5, 0.5, 0.34, -0.4, 0.075]].forEach(([col, many, reach, dx, dy, size]) => {
+    g.fillStyle = col;
+    clumps.forEach(([x, y, q]) => {
+      if (q < 7) return;
+      const n = Math.round(((count * q) / 30) * many);
+      g.beginPath();
+      for (let i = 0; i < n; i++) {
+        const a = r() * TAU;
+        const d = (reach > 1 ? 0.92 + r() * 0.14 : Math.sqrt(r()) * reach) * q;
+        const px = x + dx * q + Math.cos(a) * d;
+        const py = y + dy * q + Math.sin(a) * d * 0.9;
+        const s = Math.min(6.5, q * size * (1.1 + r() * 0.9));
+        const b = r() * TAU;
+        const [ux, uy] = [Math.cos(b) * s, Math.sin(b) * s];
+        g.moveTo(px - ux, py - uy);
+        g.quadraticCurveTo(px - uy * 0.62, py + ux * 0.62, px + ux, py + uy);
+        g.quadraticCurveTo(px + uy * 0.62, py - ux * 0.62, px - ux, py - uy);
+      }
+      g.fill();
+    });
+  });
+}
+
+/** Coconut or betel-nut palm seen from far away. */
+function farPalm(g, x, y, h, c, r) {
+  const lean = (r() - 0.5) * h * 0.3;
+  g.lineCap = 'round';
+  g.strokeStyle = c[0];
+  g.lineWidth = Math.max(1, h * 0.03);
+  g.beginPath();
+  g.moveTo(x, y);
+  g.quadraticCurveTo(x + lean * 0.2, y - h * 0.6, x + lean, y - h);
+  g.stroke();
+  for (let i = 0; i < 9; i++) {
+    const a = Math.PI * (1.04 + (i / 8) * 0.92) + (r() - 0.5) * 0.2;
+    const l = h * (0.26 + r() * 0.1);
+    const [tx, ty] = [x + lean + Math.cos(a) * l, y - h + Math.sin(a) * l * 0.62 + l * 0.42];
+    g.fillStyle = c[1 + (i % 3)];
+    g.beginPath();
+    g.moveTo(x + lean, y - h);
+    g.quadraticCurveTo(x + lean + Math.cos(a) * l * 0.55, y - h + Math.sin(a) * l * 0.95, tx, ty);
+    g.quadraticCurveTo(x + lean + Math.cos(a) * l * 0.5, y - h + Math.sin(a) * l * 0.5, x + lean, y - h);
+    g.fill();
+  }
 }
 
 /** Continuous hedge or tree line along y. */
@@ -132,8 +177,20 @@ export function treeline(g, y, height, tone = 'far', seed = 3, x0 = -20, x1 = W 
     const q = height * (0.34 + r() * 0.24);
     list.push([x, y - q * (0.6 + r() * 0.7), q]);
   }
-  leaves(g, list, tone, seed + 5, 20);
-  rect(g, LEAF[tone][1], x0, y - height * 0.22, x1 - x0, height * 0.24);
+  // Palms look over the far trees here and there
+  if (tone === 'far' && height >= 30 && height <= 72) for (let x = x0 + 60 + r() * 120; x < x1 - 30; x += 90 + r() * 190) farPalm(g, x, y - height * 0.3, height * (1.25 + r() * 0.5), LEAF.far, r);
+  leaves(g, list, tone, seed + 5, 24);
+  rect(g, lg(g, 0, y - height * 0.24, 0, y, LEAF[tone][1], LEAF[tone][0]), x0, y - height * 0.22, x1 - x0, height * 0.24);
+  if (height < 16) return;
+  // Undergrowth along the foot
+  g.fillStyle = LEAF[tone][2];
+  g.beginPath();
+  for (let x = x0; x < x1; x += 5 + r() * 7) {
+    const q = height * (0.05 + r() * 0.07);
+    g.moveTo(x + q, y - height * 0.1);
+    g.ellipse(x, y - height * 0.1, q * 1.3, q, 0, 0, TAU);
+  }
+  g.fill();
 }
 
 export function trunk(g, x, y, h, w, lean = 0, col = ['#4b3020', '#7d583a', '#a37c55']) {
@@ -156,14 +213,29 @@ export function trunk(g, x, y, h, w, lean = 0, col = ['#4b3020', '#7d583a', '#a3
   g.restore();
 }
 
-export function bigTree(g, x, y, s = 1, tone = 'green', seed = 4) {
-  shadow(g, x, y + 2, 74 * s);
+const CROWN = {
+  back: [[-26, -176, 40], [28, -182, 42], [-2, -208, 32], [80, -122, 22], [-82, -118, 22]],
+  front: [[-56, -142, 36], [54, -146, 37], [0, -148, 40]],
+};
+/** part: 'trunk', or the 'back' or 'front' half of the leaves, for a tree that moves. Without it the whole tree. */
+export function bigTree(g, x, y, s = 1, tone = 'green', seed = 4, part = null) {
   g.save();
   g.translate(x, y);
   g.scale(s, s);
-  trunk(g, 0, 2, 132, 15);
-  line(g, '#5d3f29', 9, [[0, -84], [-42, -138]], [[2, -92], [44, -142]], [[0, -110], [4, -164]]);
-  leaves(g, [[-56, -142, 36], [54, -146, 37], [-26, -176, 40], [28, -182, 42], [0, -148, 40], [-2, -208, 32], [80, -122, 22], [-82, -118, 22]], tone, seed, 34);
+  if (!part || part === 'trunk') {
+    [[88, 0.09], [70, 0.12], [48, 0.14]].forEach(([q, a]) => shadow(g, 0, 2, q, q * 0.16, a));
+    // Roots
+    path(g, '#4b3020', 'M-12 -8 Q-18 0 -34 4 Q-18 6 -6 3 Z M10 -10 Q18 0 36 3 Q20 7 4 4 Z M-3 -4 Q-2 6 6 8 Q12 3 9 -4 Z');
+    trunk(g, 0, 2, 132, 15);
+    g.lineCap = 'round';
+    [['#5d3f29', 9, 0], ['rgba(190,146,100,0.45)', 2.4, 2.6]].forEach(([c, w, d]) => {
+      line(g, c, w, [[d, -84], [-42 + d, -138]], [[2 + d, -92], [44 + d, -142]], [[d, -110], [4 + d, -164]]);
+      line(g, c, w * 0.5, [[-24 + d, -114], [-58 + d, -126]], [[26 + d, -120], [66 + d, -124]]);
+    });
+    // Shade of the leaves on the trunk
+    path(g, 'rgba(22,24,30,0.32)', 'M-9 -122 L10 -122 Q9 -96 11 -76 Q0 -66 -10 -78 Z');
+  }
+  if (part !== 'trunk') leaves(g, part ? CROWN[part] : [...CROWN.back, ...CROWN.front], tone, part === 'front' ? seed + 3 : seed, 40);
   g.restore();
 }
 
@@ -200,7 +272,23 @@ export function bamboo(g, x, y, h, n = 9, seed = 2) {
   }
 }
 
+// Grass near the camera is collected instead of painted while a scene is being cached
+let kept = null;
+export function collectTufts(paint) {
+  kept = [];
+  try {
+    paint();
+    return kept;
+  } finally {
+    kept = null;
+  }
+}
+
 export function tuft(g, x, y, s = 1, tone = 'green', seed = 1) {
+  if (kept && y > 470 && s >= 0.5) {
+    kept.push([x, y, s, tone, seed + Math.round(x)]);
+    return;
+  }
   const r = rng(seed + Math.round(x));
   const c = LEAF[tone];
   for (let i = 0; i < 9; i++) {
@@ -757,9 +845,19 @@ export function bird(ctx, x, y, s, t, kind = 'hen', dir = 1) {
 }
 
 export function smoke(ctx, x, y, t, n = 5, col = '240,236,232') {
-  for (let i = 0; i < n; i++) {
-    const u = (t * 0.16 + i / n) % 1;
-    oval(ctx, `rgba(${col},${0.3 * (1 - u) * Math.min(1, u * 5)})`, x + Math.sin(u * 5 + i) * 9 + u * 26, y - u * 92, 5 + u * 17);
+  const puff = sprite(`puff|${col}`, 64, 64, 1, (g) => {
+    [[32, 32, 30, 0.5], [22, 36, 18, 0.34], [40, 26, 20, 0.4]].forEach(([a, b, q, k]) => glow(g, a, b, q, col, k));
+  });
+  const total = n * 2;
+  for (let i = 0; i < total; i++) {
+    const u = (t * 0.16 + i / total) % 1;
+    const q = 9 + u * 27;
+    ctx.save();
+    ctx.globalAlpha *= 0.62 * (1 - u) * Math.min(1, u * 5);
+    ctx.translate(x + Math.sin(u * 5 + i) * 9 + u * 26, y - u * 92);
+    ctx.rotate(u * 1.6 + i);
+    ctx.drawImage(puff, -q, -q, q * 2, q * 2);
+    ctx.restore();
   }
 }
 

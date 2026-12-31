@@ -10,6 +10,7 @@ import {
   grass, dirtRoad, water, sunGlitter, fence, signpost, flowers, gulls, butterflies, fireflies, heron, skyline, skylineLamps, tent,
   nearPavement,
 } from './scenesOutdoor.js';
+import { windCrop } from './sceneLife.js';
 
 const TAU = Math.PI * 2;
 const { sin, cos, PI } = Math;
@@ -101,6 +102,7 @@ export const OUTDOOR3 = {
       }
     },
     live(ctx, k) {
+      windCrop(ctx, k, [[400, 0.9, 21], [411, 1.05, 27]], [[118, 292], [590, 690]], ['#ffe23c', '#f7c815'], ['#6f9a38', '#86ad48']);
       k.tree('palm', 892, 402, 1.24, -1);
       k.tree('palm', 46, 400, 1.1);
       if (k.extra && !k.night)

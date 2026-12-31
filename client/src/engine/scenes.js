@@ -1,7 +1,10 @@
 // Draws one scene: sky, cached far picture, live middle, cached place, live front.
 
-import { sceneLayer, sprite, tintLayer, paintBananaTree, paintPalmTree, rng } from './sceneArt.js';
-import { W, H, setShade, lg, glow, rect, oval, leaves, shadow, bigTree } from './sceneKit.js';
+import { sceneLayer, sprite, tintLayer, paintBananaStem, paintBananaTree, paintPalmStem, paintPalmCrown } from './sceneArt.js';
+import { W, H, setShade, bigTree, collectTufts } from './sceneKit.js';
+import { drawClouds, drawSky } from './skyArt.js';
+import { cloudShadows, fallingLeaves, liveTufts, lightShafts } from './sceneLife.js';
+import { isPhone } from './stageScale.js';
 import { OUTDOOR } from './scenesOutdoor.js';
 import { OUTDOOR2 } from './scenesOutdoor2.js';
 import { INDOOR as INDOOR1 } from './scenesIndoor.js';
@@ -13,119 +16,75 @@ const INDOOR = { ...INDOOR1, ...INDOOR2, ...INDOOR3 };
 const SCENES = { ...OUTDOOR, ...OUTDOOR2, ...OUTDOOR3, ...INDOOR };
 export const isIndoor = (id) => id in INDOOR;
 
-const SKY = {
-  day: ['#3f9be0', '#86c8ee', '#dff1f2', '#fdf1da'],
-  sunset: ['#4a4a8c', '#b8628c', '#f58f6a', '#ffd694'],
-  night: ['#0a1030', '#152352', '#2c4478', '#486396'],
+/**
+ * A tree in parts: the stem leans with the wind while the leaves swing around it, each half in its own time.
+ * Every part: [how to paint it, width, height, x and y of its foot or pivot in the picture]
+ */
+const broad = (s, seed) => {
+  const leafy = (half) => (g) => bigTree(g, 0, 110 * s, s, 'green', seed, half);
+  return {
+    pivot: [0, -110 * s],
+    turn: 0.013,
+    still: [(g) => bigTree(g, 0, 0, s, 'green', seed, 'trunk'), 200 * s, 194 * s, 100 * s, 176 * s],
+    back: [leafy('back'), 232 * s, 168 * s, 116 * s, 144 * s],
+    front: [leafy('front'), 212 * s, 104 * s, 106 * s, 88 * s],
+  };
 };
-const SPOOKY = {
-  day: ['#39405f', '#5a6386', '#8a90a8', '#a9a9b8'],
-  sunset: ['#231a45', '#5b2a62', '#a83f5c', '#e07a58'],
-  night: ['#070a1c', '#10183a', '#202a56', '#3a3f70'],
+const TREES = {
+  palm: {
+    pivot: [12, -170],
+    turn: 0.032,
+    still: [(g) => paintPalmStem(g, -12), 112, 192, 74, 182],
+    back: [(g) => paintPalmCrown(g, false), 250, 220, 125, 108],
+    front: [(g) => paintPalmCrown(g, true), 250, 220, 125, 108],
+  },
+  banana: {
+    pivot: [0, 0],
+    turn: 0.012,
+    still: [paintBananaStem, 110, 16, 60, 8],
+    back: [(g) => paintBananaTree(g, -20, 0, 0.8), 140, 136, 90, 130],
+    front: [(g) => paintBananaTree(g, 14, 2, 1), 166, 164, 70, 156],
+  },
+  big: broad(1, 4),
+  small: broad(0.72, 9),
 };
-
-function drawSky(ctx, id, s, tod, res) {
-  const [sx, sy0] = s.sun || [790, 88];
-  const sy = tod === 'sunset' ? sy0 + 92 : sy0;
-  const img = sprite(`sky2|${id}|${tod}|${res}`, W, H * 0.8, res, (g) => {
-    const col = (s.spooky ? SPOOKY : SKY)[tod] || SKY.day;
-    const gr = g.createLinearGradient(0, 0, 0, 370);
-    [0, 0.38, 0.78, 1].forEach((p, i) => gr.addColorStop(p, col[i]));
-    g.fillStyle = gr;
-    g.fillRect(0, 0, W, H);
-    const r = rng(7);
-    if (tod === 'night' || s.spooky) {
-      if (tod === 'night')
-        for (let i = 0; i < 170; i++) oval(g, `rgba(230,238,255,${(0.2 + r() * 0.6).toFixed(2)})`, r() * W, r() * r() * 300, 0.4 + r() * 0.9);
-      glow(g, sx, sy, s.spooky ? 260 : 200, '196,214,255', 0.6);
-      const q = s.spooky ? 46 : 31;
-      oval(g, lg(g, sx - q, sy - q, sx + q, sy + q, '#fffdf0', '#e6dfc0'), sx, sy, q);
-      [[-0.3, -0.25, 0.2], [0.3, 0.2, 0.26], [0.18, -0.42, 0.12], [-0.38, 0.36, 0.14], [0, 0.55, 0.1]].forEach(([a, b, c]) => oval(g, 'rgba(150,142,120,0.24)', sx + a * q, sy + b * q, c * q));
-      return;
-    }
-    const sun = tod === 'sunset';
-    glow(g, sx, sy, sun ? 420 : 300, sun ? '255,196,120' : '255,248,214', 0.95);
-    if (sun) for (let i = 0; i < 9; i++) oval(g, 'rgba(255,190,140,0.12)', r() * W, 110 + r() * 170, 130 + r() * 150, 4 + r() * 6);
-    oval(g, sun ? '#fff0c8' : '#fffdf0', sx, sy, sun ? 34 : 28);
-    glow(g, sx, sy, 62, '255,255,235', 0.6);
-    // High thin clouds
-    for (let i = 0; i < 12; i++) oval(g, sun ? 'rgba(255,214,190,0.13)' : 'rgba(255,255,255,0.14)', r() * W, 30 + r() * 150, 70 + r() * 130, 2 + r() * 5, -0.06);
-  });
-  ctx.drawImage(img, 0, 0, W, H * 0.8);
-}
-
-const CLOUD = {
-  day: ['#ffffff', '#f0f6fa', '#c5d8e8'],
-  sunset: ['#ffe9d2', '#f7b79c', '#b8708c'],
-  night: ['#5c6c98', '#3f4d7a', '#28335a'],
-};
-const GLOOM = { day: ['#7f86a4', '#666d8e', '#474e70'], sunset: ['#8a5570', '#643c60', '#3a2850'], night: CLOUD.night };
-function drawClouds(ctx, id, s, tod, t, speed, res) {
-  const c = (s.spooky ? GLOOM : CLOUD)[tod];
-  // Every place gets its own arrangement
-  const r = rng(id.length * 13 + id.charCodeAt(0));
-  for (let i = 0; i < 5; i++) {
-    const kind = Math.floor(r() * 4);
-    const size = 0.5 + r() * 0.75;
-    const y = 34 + r() * 130 + (size < 0.7 ? 50 : 0);
-    const base = r() * (W + 300);
-    const img = sprite(`cloud2|${!!s.spooky}|${tod}|${kind}|${res}`, 260, 110, res, (g) => {
-      const q = rng(kind * 17 + 3);
-      const n = 6 + kind;
-      const puffs = Array.from({ length: n }, (_, j) => {
-        const u = j / (n - 1);
-        return [34 + u * 192, 84 - Math.sin(u * Math.PI) * (16 + q() * 22), 16 + Math.sin(u * Math.PI) * (15 + q() * 14)];
-      });
-      g.beginPath();
-      g.rect(0, 0, 260, 92);
-      g.clip();
-      [[c[2], 0, 3, 1], [c[1], 2, -2, 0.93], [c[0], 6, -7, 0.74]].forEach(([col, dx, dy, k]) => {
-        g.fillStyle = col;
-        g.beginPath();
-        puffs.forEach(([x, py, rad]) => {
-          g.moveTo(x + dx + rad * k, py + dy);
-          g.arc(x + dx, py + dy, rad * k, 0, Math.PI * 2);
-        });
-        g.fill();
-      });
-      // Base melts into the haze
-      g.globalCompositeOperation = 'destination-out';
-      g.fillStyle = lg(g, 0, 62, 0, 92, 'rgba(0,0,0,0)', 'rgba(0,0,0,0.85)');
-      g.fillRect(0, 60, 260, 40);
+function tree(ctx, kind, x, y, s, flip, t, tod, sharp) {
+  const name = TREES[kind] ? kind : 'small';
+  const { pivot, turn, ...parts } = TREES[name];
+  const res = Math.min(3, Math.max(0.5, Math.ceil(s * sharp * 2) / 2));
+  const put = (key) => {
+    const [paint, w, h, ox, oy] = parts[key];
+    const img = sprite(`tree3|${name}|${key}|${tod}|${res}`, w, h, res, (g) => {
+      g.save();
+      g.translate(ox, oy);
+      g.lineCap = 'round';
+      g.lineJoin = 'round';
+      paint(g);
+      g.restore();
+      tintLayer(g, tod);
     });
-    const x = ((base + t * (4 + size * 7) * speed) % (W + 340)) - 300;
-    ctx.globalAlpha = tod === 'night' ? 0.62 : 0.94;
-    ctx.drawImage(img, x, y - 46 * size, 260 * size, 110 * size);
-  }
-  ctx.globalAlpha = 1;
-}
-
-/** Tree that moves a little in the wind. */
-function tree(ctx, kind, x, y, s, flip, t, tod) {
-  const res = Math.min(2.4, Math.max(1, s * 1.7));
-  const img = sprite(`tree2|${kind}|${tod}|${res.toFixed(1)}`, 300, 330, res, (g) => {
-    g.save();
-    g.translate(150, 316);
-    if (kind === 'palm') paintPalmTree(g, -12, 0, 1, 0);
-    else if (kind === 'banana') {
-      paintBananaTree(g, -20, 0, 0.8, 0);
-      paintBananaTree(g, 14, 2, 1, 0);
-    } else if (kind === 'big') bigTree(g, 0, 0, 1, 'green', 4);
-    else bigTree(g, 0, 0, 0.72, 'green', 9);
-    g.restore();
-    tintLayer(g, tod);
-  });
-  const w = Math.sin(t * 1.3 + x * 0.02) * 0.011 + Math.sin(t * 2.9 + x) * 0.004;
+    ctx.drawImage(img, -ox, -oy, w, h);
+  };
+  // Gusts travel over the stage from left to right
+  const gust = 0.75 + 0.55 * Math.sin(t * 0.45 - x * 0.004);
+  const lean = (Math.sin(t * 1.3 + x * 0.02) * 0.012 + Math.sin(t * 2.9 + x) * 0.003) * gust;
   ctx.save();
   ctx.translate(x, y);
   ctx.scale(s * flip, s);
-  ctx.transform(1, 0, w, 1, 0, 0);
-  ctx.drawImage(img, -150, -316, 300, 330);
+  ctx.transform(1, 0, lean, 1, 0, 0);
+  put('still');
+  ctx.translate(...pivot);
+  [['back', 0], ['front', 1.1]].forEach(([key, late]) => {
+    ctx.save();
+    ctx.rotate((Math.sin(t * 1.7 + x * 0.02 - late) + 0.35 * Math.sin(t * 3.7 + x - late)) * turn * gust);
+    put(key);
+    ctx.restore();
+  });
   ctx.restore();
 }
 
 function shadeFor(tod, indoor) {
-  const m = indoor ? null : { night: [0.4, 0.46, 0.7], sunset: [1, 0.81, 0.65] }[tod];
+  const m = indoor ? null : { night: [0.48, 0.55, 0.79], sunset: [1, 0.81, 0.65] }[tod];
   if (!m) return (h) => h;
   return (h) => {
     const n = parseInt(h.slice(1), 16);
@@ -141,7 +100,8 @@ export function drawScene(ctx, id, tod, t, cfg, vehicle) {
   const indoor = id in INDOOR;
   const m = ctx.getTransform();
   // A moving camera asks for one sharpness, so that zooming does not repaint everything
-  const res = cfg.res || Math.min(2, Math.max(0.35, Math.ceil(Math.hypot(m.a, m.b) * 4) / 4));
+  const res = cfg.res || Math.min(isPhone() ? 2 : 3, Math.max(0.35, Math.ceil(Math.hypot(m.a, m.b) * 4) / 4));
+  const trees = [];
   const k = {
     t,
     tod,
@@ -154,7 +114,10 @@ export function drawScene(ctx, id, tod, t, cfg, vehicle) {
     wild: cfg.showWildlife !== false,
     sun: [s.sun?.[0] ?? 790, s.sun?.[1] ?? 88],
     shade: shadeFor(tod, indoor),
-    tree: (kind, x, y, size, flip = 1) => tree(ctx, kind, x, y, size, flip, t, tod),
+    tree: (kind, x, y, size, flip = 1) => {
+      if (kind !== 'palm' && kind !== 'banana') trees.push([x, y, kind === 'big' ? size : size * 0.72]);
+      tree(ctx, kind, x, y, size, flip, t, tod, res);
+    },
     sprite: (key, w, h, paint, x, y, lamps) => {
       const img = sprite(`${key}|${tod}|${res}`, w, h, res, (g) => {
         g.save();
@@ -174,14 +137,27 @@ export function drawScene(ctx, id, tod, t, cfg, vehicle) {
 
   if (!flat) {
     // There is no air on the moon: always a black sky, never a cloud
-    drawSky(ctx, id, s, s.space ? 'night' : tod, Math.min(1, res));
+    drawSky(ctx, id, s, s.space ? 'night' : tod, Math.min(1.5, res), t);
     if (!s.space) drawClouds(ctx, id, s, tod, t, cfg.cloudSpeed ?? 1, Math.min(1.5, res));
   }
   if (s.far) ctx.drawImage(sceneLayer(`far|${key}`, res, tod, false, (g) => s.far(g, k)), 0, 0, W, H);
   s.mid?.(ctx, k);
-  ctx.drawImage(sceneLayer(`near|${key}`, res, tod, indoor, (g) => s.near(g, k), s.lights && ((g) => s.lights(g, k))), 0, 0, W, H);
+  const near = sceneLayer(`near|${key}`, res, tod, indoor, (g) => {
+    // Grass at the front is left out of the picture, it moves in the wind
+    g.canvas.tufts = collectTufts(() => s.near(g, k));
+  }, s.lights && ((g) => s.lights(g, k)));
+  ctx.drawImage(near, 0, 0, W, H);
+  const open = !flat && !s.space && !indoor;
+  if (open) {
+    cloudShadows(ctx, id, tod, t, cfg.cloudSpeed ?? 1);
+    liveTufts(ctx, near.tufts, tod, t, res);
+  }
   // Where the road runs behind the furniture, the traffic comes first
   cfg.traffic?.();
   s.live?.(ctx, k);
+  if (open && k.extra) {
+    fallingLeaves(ctx, trees, tod, t);
+    if (!s.spooky) lightShafts(ctx, k.sun, tod, t);
+  }
   return true;
 }

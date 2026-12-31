@@ -12,6 +12,7 @@ import {
   bunting, fairyLights, bird, smoke, sailBoat, clockFace, clockHands,
 } from './sceneKit.js';
 import { drawProBench, drawProChair, drawProTable } from './furniture.js';
+import { flock, windCrop } from './sceneLife.js';
 import { drawTrain, travel } from './vehicles.js';
 
 const TAU = Math.PI * 2;
@@ -127,18 +128,7 @@ export function heron(ctx, x, y, s) {
 }
 export function gulls(ctx, k, n, y, sp = 24, col = null) {
   if (k.tod === 'night') return;
-  ctx.strokeStyle = col || (k.tod === 'sunset' ? '#5a3444' : '#4c6076');
-  ctx.lineWidth = 1.9;
-  ctx.beginPath();
-  for (let i = 0; i < n; i++) {
-    const x = ((i * 47 + (i > 3 ? 420 : 0) + k.t * sp) % (W + 160)) - 80;
-    const by = y + Math.abs((i % 4) - 1.5) * 12 + Math.sin(k.t + i) * 4;
-    const f = Math.sin(k.t * 7 + i * 1.7) * 4;
-    ctx.moveTo(x - 9, by - f);
-    ctx.quadraticCurveTo(x - 4, by - 4 - f * 0.4, x, by);
-    ctx.quadraticCurveTo(x + 4, by - 4 - f * 0.4, x + 9, by - f);
-  }
-  ctx.stroke();
+  flock(ctx, n, y, k.t, sp, col || (k.tod === 'sunset' ? '#5a3444' : '#46596f'));
 }
 export function butterflies(ctx, k, y = 380) {
   if (k.tod === 'night' || !k.wild) return;
@@ -692,7 +682,7 @@ export const OUTDOOR = {
         rect(g, '#8a6a3c', 0, b, W, 3);
         rect(g, '#6f9a44', 0, b - 1, W, 2);
       });
-      rect(g, lg(g, 0, 424, 0, H, '#7dbb52', '#3f8a42'), 0, 424, W, 116);
+      grass(g, 424, H, ['#7dbb52', '#3f8a42']);
       dirtRoad(g, 424, 494, 6);
       if (k.extra) {
         // Scarecrow
@@ -714,6 +704,7 @@ export const OUTDOOR = {
       for (let x = 0; x < W; x += 15) tuft(g, x, 546, 1.3, x % 45 ? 'green' : 'dry', x);
     },
     live(ctx, k) {
+      windCrop(ctx, k, [[361, 0.46, 13], [398, 0.72, 19], [425, 0.9, 25]], [[70, 202], [640, 762]]);
       k.tree('palm', 884, 426, 1.4, -1);
       k.tree('palm', 938, 430, 1.12);
       k.tree('round', 28, 424, 1.1);

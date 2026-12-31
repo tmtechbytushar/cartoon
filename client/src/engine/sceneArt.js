@@ -5,7 +5,7 @@
 const W = 960;
 const H = 540;
 const sprites = new Map();
-const MAX_SPRITES = 48;
+const MAX_SPRITES = 64;
 
 export function sprite(key, w, h, res, paint) {
   let c = sprites.get(key);
@@ -26,7 +26,7 @@ export function sprite(key, w, h, res, paint) {
 }
 
 /** Evening and night colour for a finished drawing, leaving its cut-out shape. */
-const TINT = { night: '#6675b2', sunset: '#ffcfa6', nightIn: '#c6b2be', sunsetIn: '#ffe2c4' };
+const TINT = { night: '#7a8bc8', sunset: '#ffcfa6', nightIn: '#c6b2be', sunsetIn: '#ffe2c4' };
 export function tintLayer(g, tod, indoor = false) {
   const col = TINT[indoor ? `${tod}In` : tod];
   if (!col) return;
@@ -102,45 +102,106 @@ const LAND = {
   sunset: ['#d9a58f', '#a9826a', '#6f7348'],
   night: ['#22334f', '#1a2c40', '#12262c'],
 };
+// Mountains from far to near: [body, sunlit side, shaded side]
+const RIDGE = {
+  day: [['#a5c9e2', '#c3deee', '#86aed0'], ['#8dbdbf', '#b0d8cc', '#6a9fae'], ['#6db089', '#9bd193', '#478a72']],
+  sunset: [['#c99aa8', '#eebfa8', '#a07898'], ['#b88a80', '#e2b08c', '#8d6878'], ['#8f8258', '#c4a868', '#665e50']],
+  night: [['#2c4166', '#3c5580', '#223456'], ['#223650', '#30486a', '#1a2a42'], ['#1a3040', '#284656', '#12242f']],
+};
+const BACK_H = 224;
+
+/** One ridge of hills with spurs, woods and mist at its foot. at(x): its height. cols: [body, sunlit side, shaded side] */
+export function paintRidge(g, { at, seed, cols: [body, lit, dark], woods = 0, mist, bottom = H }) {
+  const r = rng(Math.round(seed * 10));
+  g.save();
+  g.beginPath();
+  g.moveTo(-4, bottom);
+  for (let x = -4; x <= W + 4; x += 4) g.lineTo(x, at(x));
+  g.lineTo(W + 4, bottom);
+  g.closePath();
+  g.fillStyle = body;
+  g.fill();
+  g.clip();
+  // Spurs running down: light on the right side, shade on the left
+  for (let x = -50; x < W + 50; x += 14 + r() * 24) {
+    const top = at(x) - 1;
+    const h = 30 + r() * 70;
+    const w = 14 + r() * 28;
+    const bend = (r() - 0.5) * 22;
+    [[lit, 1, 0.24], [dark, -1, 0.2]].forEach(([col, d, a]) => {
+      g.globalAlpha = a * (0.5 + r() * 0.5);
+      g.fillStyle = col;
+      g.beginPath();
+      g.moveTo(x, top);
+      g.quadraticCurveTo(x + d * w * 0.4, top + h * 0.35, x + d * w * 1.5 + bend, top + h);
+      g.lineTo(x + d * w * 0.3 + 4 + bend, top + h * 0.94);
+      g.quadraticCurveTo(x + 3 + bend * 0.2, top + h * 0.5, x, top);
+      g.fill();
+    });
+  }
+  // Woods on the slopes
+  for (let i = 0; i < woods; i++) {
+    const x = r() * W;
+    const v = r();
+    const py = at(x) + 1 + v * v * 84;
+    const s = 1.6 + v * 2.8 + r() * 1.4;
+    [[dark, 0.34, 0, 0, 1.3], [lit, 0.42, 0.4, -0.45, 0.72]].forEach(([col, a, dx, dy, k]) => {
+      g.globalAlpha = a;
+      g.fillStyle = col;
+      g.beginPath();
+      g.ellipse(x + s * dx, py + s * dy, s * k, s * k * 0.74, 0, 0, Math.PI * 2);
+      g.fill();
+    });
+  }
+  g.globalAlpha = 1;
+  // Mist lies in the valley in front of the next ridge
+  const [from, to, rgb, strength] = mist;
+  g.fillStyle = linear(g, 0, from, 0, to, [[0, `rgba(${rgb},0)`], [1, `rgba(${rgb},${strength})`]]);
+  g.fillRect(0, from, W, bottom - from);
+  g.restore();
+}
 
 /** Hazy ridges and a tree line; `y` is where they meet the ground. */
 export function paintBackdrop(ctx, y, tod, hills = true) {
   const c = LAND[tod] || LAND.day;
-  const img = sprite(`back|${tod}|${hills}`, W, 190, 2, (g) => {
-    const ridge = (base, amp, seed, col) => {
-      g.fillStyle = col;
-      g.beginPath();
-      g.moveTo(0, 190);
-      for (let x = 0; x <= W; x += 12) {
-        g.lineTo(x, base - amp * (0.5 + 0.3 * Math.sin(x * 0.0071 + seed) + 0.2 * Math.sin(x * 0.019 + seed * 2.3)));
-      }
-      g.lineTo(W, 190);
-      g.fill();
-    };
-    if (hills) {
-      ridge(140, 110, 1.2, c[0]);
-      ridge(156, 70, 4.1, c[1]);
-    }
-    const r = rng(hills ? 5 : 11);
-    [[c[1], 160, 15], [c[2], 174, 14]].forEach(([col, base, size]) => {
-      g.fillStyle = col;
-      g.beginPath();
-      for (let x = -10; x < W + 20; x += 11) {
-        const q = size * (0.55 + r() * 0.75);
-        const py = base - r() * 12;
-        g.moveTo(x + q, py);
-        g.arc(x, py, q, 0, Math.PI * 2);
-      }
-      g.rect(0, base, W, 40);
-      g.fill();
+  const img = sprite(`back2|${tod}|${hills}`, W, BACK_H, 2, (g) => {
+    const haze = tod === 'night' ? '120,150,210' : tod === 'sunset' ? '255,214,170' : '236,248,250';
+    const ridge = (base, amp, seed, cols, rough, woods, mist) => paintRidge(g, {
+      at: (x) => base - amp * (0.5 + 0.3 * Math.sin(x * 0.0071 + seed) + 0.2 * Math.sin(x * 0.019 + seed * 2.3)) - rough * (Math.sin(x * 0.053 + seed * 3) * 0.6 + Math.sin(x * 0.121 + seed) * 0.3 + Math.sin(x * 0.29) * 0.12),
+      seed, cols, woods, mist: [base - amp * 0.62, base + 14, haze, mist], bottom: BACK_H,
     });
-    if (tod !== 'night') {
-      g.fillStyle = linear(g, 0, 90, 0, 190, [[0, 'rgba(255,255,255,0)'], [1, 'rgba(255,250,235,0.28)']]);
-      g.globalCompositeOperation = 'source-atop';
-      g.fillRect(0, 0, W, 190);
+    if (hills) {
+      const m = RIDGE[tod] || RIDGE.day;
+      ridge(166, 126, 2.7, m[0], 9, 0, 0.62);
+      ridge(174, 110, 1.2, m[1], 3.4, 260, 0.52);
+      ridge(190, 70, 4.1, m[2], 1.6, 620, 0.36);
     }
+    // Two rows of trees with a lit top
+    const r = rng(hills ? 5 : 11);
+    [[c[1], 194, 15], [c[2], 208, 14]].forEach(([col, base, size], row) => {
+      const tops = [];
+      for (let x = -10; x < W + 20; x += 9) tops.push([x, base - r() * 13, size * (0.5 + r() * 0.7)]);
+      const blobs = (fill, a, dx, dy, k) => {
+        g.globalAlpha = a;
+        g.fillStyle = fill;
+        g.beginPath();
+        tops.forEach(([x, py, q]) => {
+          g.moveTo(x + dx * q + q * k, py + dy * q);
+          g.arc(x + dx * q, py + dy * q, q * k, 0, Math.PI * 2);
+        });
+        g.fill();
+      };
+      blobs(col, 1, 0, 0, 1);
+      g.fillRect(0, base, W, 40);
+      blobs('#ffffff', 0.1, 0.24, -0.3, 0.62);
+      blobs('#ffffff', 0.1, 0.36, -0.46, 0.34);
+      blobs('#0c2c3c', 0.09, -0.3, 0.4, 0.6);
+      g.globalAlpha = 1;
+      g.fillStyle = linear(g, 0, base - 14, 0, base + 12, [[0, `rgba(${haze},0)`], [1, `rgba(${haze},${row ? 0.2 : 0.4})`]]);
+      g.fillRect(0, base - 14, W, 60);
+    });
   });
-  ctx.drawImage(img, 0, y - 186, W, 190);
+  ctx.drawImage(img, 0, y - BACK_H + 4, W, BACK_H);
 }
 
 /* ---------------------------------- Trees --------------------------------- */
@@ -165,10 +226,12 @@ function trunk(g, x, top, wTop, wBase) {
 }
 
 function groundShade(ctx, x, y, rx) {
-  ctx.fillStyle = 'rgba(12,30,24,0.22)';
-  ctx.beginPath();
-  ctx.ellipse(x - rx * 0.16, y, rx, rx * 0.13, 0, 0, Math.PI * 2);
-  ctx.fill();
+  [[1.2, 0.1], [0.8, 0.16]].forEach(([k, a]) => {
+    ctx.fillStyle = `rgba(12,30,24,${a})`;
+    ctx.beginPath();
+    ctx.ellipse(x - rx * 0.16, y, rx * k, rx * 0.13 * k, 0, 0, Math.PI * 2);
+    ctx.fill();
+  });
 }
 
 function frond(g, len, col, rib) {
@@ -198,115 +261,108 @@ function frond(g, len, col, rib) {
   g.stroke();
 }
 
-export function paintPalmTree(ctx, x, y, scale, t, flip = 1) {
-  const stem = sprite('palm-stem', 70, 190, 2, (g) => {
-    g.translate(22, 182);
-    const pt = (u) => [2 * (1 - u) * u * 18 + u * u * 24, -(2 * (1 - u) * u * 85 + u * u * 170)];
-    const hw = (u) => 8.5 - u * 3.6 + (u < 0.1 ? 4 * (1 - u / 0.1) ** 2 : 0);
-    const side = (d) => Array.from({ length: 41 }, (_, n) => [pt(n / 40)[0] + d * hw(n / 40), pt(n / 40)[1]]);
-    const outline = [...side(-1), ...side(1).reverse()];
+export function paintPalmStem(g, x) {
+  groundShade(g, x, 2, 40);
+  g.save();
+  g.translate(x, 0);
+  const pt = (u) => [2 * (1 - u) * u * 18 + u * u * 24, -(2 * (1 - u) * u * 85 + u * u * 170)];
+  const hw = (u) => 8.5 - u * 3.6 + (u < 0.1 ? 4 * (1 - u / 0.1) ** 2 : 0);
+  const side = (d) => Array.from({ length: 41 }, (_, n) => [pt(n / 40)[0] + d * hw(n / 40), pt(n / 40)[1]]);
+  const outline = [...side(-1), ...side(1).reverse()];
+  g.beginPath();
+  outline.forEach(([px, py], n) => (n ? g.lineTo(px, py) : g.moveTo(px, py)));
+  g.closePath();
+  g.fillStyle = '#8d6641';
+  g.fill();
+  g.clip();
+  // Shaded left edge, sunlit right edge, bark rings
+  [[-1, 'rgba(58,34,20,0.55)', 7], [1, 'rgba(226,184,128,0.55)', 5]].forEach(([d, col, lw]) => {
+    g.strokeStyle = col;
+    g.lineWidth = lw;
     g.beginPath();
-    outline.forEach(([px, py], n) => (n ? g.lineTo(px, py) : g.moveTo(px, py)));
-    g.closePath();
-    g.fillStyle = '#8d6641';
-    g.fill();
-    g.clip();
-    // Shaded left edge, sunlit right edge, bark rings
-    [[-1, 'rgba(58,34,20,0.55)', 7], [1, 'rgba(226,184,128,0.55)', 5]].forEach(([d, col, lw]) => {
-      g.strokeStyle = col;
-      g.lineWidth = lw;
-      g.beginPath();
-      side(d).forEach(([px, py], n) => (n ? g.lineTo(px, py) : g.moveTo(px, py)));
-      g.stroke();
-    });
-    g.strokeStyle = 'rgba(60,34,18,0.45)';
-    g.lineWidth = 1.5;
-    g.beginPath();
-    for (let n = 1; n < 24; n++) {
-      const [px, py] = pt(n / 24);
-      const w = hw(n / 24);
-      g.moveTo(px - w, py - 1);
-      g.quadraticCurveTo(px, py + 4, px + w, py - 1);
-    }
+    side(d).forEach(([px, py], n) => (n ? g.lineTo(px, py) : g.moveTo(px, py)));
     g.stroke();
   });
-  const crown = sprite('palm-crown', 250, 240, 2, (g) => {
-    g.translate(125, 128);
-    const list = [[-2.95, 0], [-0.1, 0], [-2.55, 1], [-0.5, 1], [-3.45, 0], [0.35, 0], [-2.1, 2], [-1.0, 2], [-1.55, 1]];
-    list.forEach(([a, tone]) => {
-      g.save();
-      const left = Math.cos(a) < 0;
-      if (left) g.scale(-1, 1);
-      g.rotate(left ? Math.PI - a : a);
-      frond(g, 88, ['#1f6b36', '#2f8b42', '#58ad4c'][tone], ['#2f7d3c', '#5aa84c', '#9bd069'][tone]);
-      g.restore();
-    });
-    [[-6, 7, '#7a4a16'], [6, 8, '#8f5a1f'], [0, 13, '#a86d2a']].forEach(([cx, cy, col]) => {
-      g.fillStyle = radial(g, cx + 2, cy - 2, 0.5, 7, [[0, '#d09a52'], [1, col]]);
-      g.beginPath();
-      g.arc(cx, cy, 6, 0, Math.PI * 2);
-      g.fill();
-    });
-  });
-  const sway = Math.sin(t * 1.8 + x * 0.02);
-  groundShade(ctx, x, y + 2, 40 * scale);
-  ctx.save();
-  ctx.translate(x, y);
-  ctx.scale(scale * flip, scale);
-  ctx.transform(1, 0, -sway * 0.014, 1, 0, 0);
-  ctx.drawImage(stem, -22, -182, 70, 190);
-  ctx.translate(24, -170);
-  ctx.rotate(sway * 0.035);
-  ctx.drawImage(crown, -125, -128, 250, 240);
-  ctx.restore();
+  g.strokeStyle = 'rgba(60,34,18,0.45)';
+  g.lineWidth = 1.5;
+  g.beginPath();
+  for (let n = 1; n < 24; n++) {
+    const [px, py] = pt(n / 24);
+    const w = hw(n / 24);
+    g.moveTo(px - w, py - 1);
+    g.quadraticCurveTo(px, py + 4, px + w, py - 1);
+  }
+  g.stroke();
+  g.restore();
 }
 
-export function paintBananaTree(ctx, x, y, scale, t) {
-  const img = sprite('banana', 150, 160, 2, (g) => {
-    g.translate(75, 152);
-    g.fillStyle = linear(g, -8, 0, 8, 0, [[0, '#4d6b1c'], [0.6, '#93b04a'], [1, '#c0d27c']]);
-    g.beginPath();
-    g.moveTo(-6, -76);
-    g.lineTo(-9, 2);
-    g.lineTo(9, 2);
-    g.lineTo(6, -76);
-    g.fill();
-    g.translate(0, -74);
-    [[-2.9, 0], [-0.25, 0], [-2.35, 1], [-0.8, 1], [-1.5, 2]].forEach(([a, tone]) => {
-      g.save();
-      if (Math.cos(a) < 0) {
-        g.scale(-1, 1);
-        g.rotate(Math.PI - a);
-      } else g.rotate(a);
-      g.fillStyle = linear(g, 0, -14, 0, 14, [[0, ['#5a9a2c', '#74b437', '#8fca49'][tone]], [0.5, ['#4c8a26', '#5fa02f', '#79b93c'][tone]], [1, '#33691e']]);
-      g.beginPath();
-      g.moveTo(0, 0);
-      g.bezierCurveTo(18, -20, 52, -20, 72, 14);
-      g.bezierCurveTo(50, 12, 20, 14, 0, 0);
-      g.fill();
-      g.strokeStyle = 'rgba(214,236,150,0.8)';
-      g.lineWidth = 1.5;
-      g.beginPath();
-      g.moveTo(0, 0);
-      g.quadraticCurveTo(40, -8, 72, 14);
-      g.stroke();
-      g.strokeStyle = 'rgba(30,70,15,0.3)';
-      g.lineWidth = 0.8;
-      g.beginPath();
-      for (let i = 1; i < 8; i++) {
-        g.moveTo(i * 8, -4 + i * 0.6);
-        g.lineTo(i * 8 + 6, 8 + i * 0.4);
-      }
-      g.stroke();
-      g.restore();
-    });
+/** Leaves of the palm around its heart. The front half holds the coconuts. */
+export function paintPalmCrown(g, front) {
+  const list = [[-2.95, 0], [-0.1, 0], [-2.55, 1], [-0.5, 1], [-3.45, 0], [0.35, 0], [-2.1, 2], [-1.0, 2], [-1.55, 1]];
+  list.forEach(([a, tone], i) => {
+    if (i > 4 !== front) return;
+    g.save();
+    const left = Math.cos(a) < 0;
+    if (left) g.scale(-1, 1);
+    g.rotate(left ? Math.PI - a : a);
+    frond(g, 88, ['#1f6b36', '#2f8b42', '#58ad4c'][tone], ['#2f7d3c', '#5aa84c', '#9bd069'][tone]);
+    g.restore();
   });
-  const sway = Math.sin(t * 2.1 + x) * 0.018;
-  ctx.save();
-  ctx.translate(x, y);
-  ctx.transform(scale, 0, -sway * scale, scale, 0, 0);
-  ctx.drawImage(img, -75, -152, 150, 160);
-  ctx.restore();
+  if (!front) return;
+  [[-6, 7, '#7a4a16'], [6, 8, '#8f5a1f'], [0, 13, '#a86d2a']].forEach(([cx, cy, col]) => {
+    g.fillStyle = radial(g, cx + 2, cy - 2, 0.5, 7, [[0, '#d09a52'], [1, col]]);
+    g.beginPath();
+    g.arc(cx, cy, 6, 0, Math.PI * 2);
+    g.fill();
+  });
+}
+
+export const paintBananaStem = (g) => {
+  groundShade(g, -22, 1, 22);
+  groundShade(g, 14, 3, 26);
+};
+
+export function paintBananaTree(g, x, y, scale) {
+  g.save();
+  g.translate(x, y);
+  g.scale(scale, scale);
+  g.fillStyle = linear(g, -8, 0, 8, 0, [[0, '#4d6b1c'], [0.6, '#93b04a'], [1, '#c0d27c']]);
+  g.beginPath();
+  g.moveTo(-6, -76);
+  g.lineTo(-9, 2);
+  g.lineTo(9, 2);
+  g.lineTo(6, -76);
+  g.fill();
+  g.translate(0, -74);
+  [[-2.9, 0], [-0.25, 0], [-2.35, 1], [-0.8, 1], [-1.5, 2]].forEach(([a, tone]) => {
+    g.save();
+    if (Math.cos(a) < 0) {
+      g.scale(-1, 1);
+      g.rotate(Math.PI - a);
+    } else g.rotate(a);
+    g.fillStyle = linear(g, 0, -14, 0, 14, [[0, ['#5a9a2c', '#74b437', '#8fca49'][tone]], [0.5, ['#4c8a26', '#5fa02f', '#79b93c'][tone]], [1, '#33691e']]);
+    g.beginPath();
+    g.moveTo(0, 0);
+    g.bezierCurveTo(18, -20, 52, -20, 72, 14);
+    g.bezierCurveTo(50, 12, 20, 14, 0, 0);
+    g.fill();
+    g.strokeStyle = 'rgba(214,236,150,0.8)';
+    g.lineWidth = 1.5;
+    g.beginPath();
+    g.moveTo(0, 0);
+    g.quadraticCurveTo(40, -8, 72, 14);
+    g.stroke();
+    g.strokeStyle = 'rgba(30,70,15,0.3)';
+    g.lineWidth = 0.8;
+    g.beginPath();
+    for (let i = 1; i < 8; i++) {
+      g.moveTo(i * 8, -4 + i * 0.6);
+      g.lineTo(i * 8 + 6, 8 + i * 0.4);
+    }
+    g.stroke();
+    g.restore();
+  });
+  g.restore();
 }
 
 /* ------------------------------ Ground & floors --------------------------- */
@@ -376,39 +432,73 @@ export function paintGround(ctx, y, kind, tod = 'day', bottom = H) {
         }
       }
     } else if (kind === 'grass') {
-      for (let i = 0; i < 26; i++) {
+      // Light and dark patches, stretched flat by the distance
+      for (let i = 0; i < 44; i++) {
         const py = depth() * h;
-        g.fillStyle = r() > 0.5 ? 'rgba(190,240,120,0.13)' : 'rgba(6,60,30,0.13)';
+        g.fillStyle = r() > 0.5 ? 'rgba(200,244,124,0.13)' : 'rgba(6,60,30,0.11)';
         g.beginPath();
-        g.ellipse(r() * W, py, 50 + r() * 110, 4 + (py / h) * 11, 0, 0, Math.PI * 2);
+        g.ellipse(r() * W, py, 40 + r() * 120, 3 + (py / h) * 11, 0, 0, Math.PI * 2);
         g.fill();
       }
-      const cols = night ? ['#0f4a2c', '#1c6b3c', '#2f7d45'] : ['#1c7a3a', '#38a04a', '#86d160'];
-      cols.forEach((col, ci) => {
+      // A nap of very short blades all over
+      ['rgba(22,96,44,0.34)', 'rgba(176,228,104,0.4)'].forEach((col) => {
         g.strokeStyle = col;
         g.lineCap = 'round';
-        for (let i = 0; i < 120; i++) {
-          const v = depth();
-          const s = 0.4 + v * 0.95;
-          const x = r() * W;
-          const py = v * h;
-          g.lineWidth = 0.7 + s * 0.8;
+        for (let band = 0; band < 5; band++) {
+          g.lineWidth = 0.6 + band * 0.2;
           g.beginPath();
-          [-3, -1, 1.5, 3.5].forEach((d) => {
-            g.moveTo(x + d * s, py + 2);
-            g.quadraticCurveTo(x + d * s * 1.2, py - 4 * s, x + d * s * 2.1, py - (7 + ci * 1.5) * s);
-          });
+          for (let i = 0; i < 330; i++) {
+            const v = (band + r()) / 5;
+            const x = r() * W;
+            const l = 1.6 + v * 5;
+            g.moveTo(x, v * h);
+            g.lineTo(x + (r() - 0.35) * l * 0.8, v * h - l);
+          }
           g.stroke();
         }
       });
+      const cols = night ? ['#0f4a2c', '#1c6b3c', '#2f7d45'] : ['#1c7a3a', '#38a04a', '#86d160'];
+      const bunches = [];
+      for (let i = 0; i < 390; i++) bunches.push([depth(), r() * W, i % 3]);
+      bunches.sort((a, b) => a[0] - b[0]).forEach(([v, x, ci]) => {
+        const s = 0.4 + v * 0.95;
+        const py = v * h;
+        g.fillStyle = 'rgba(8,52,28,0.16)';
+        g.beginPath();
+        g.ellipse(x, py + 1.6, 6 * s, 1.5 * s, 0, 0, Math.PI * 2);
+        g.fill();
+        g.strokeStyle = cols[ci];
+        g.lineWidth = 0.7 + s * 0.8;
+        g.beginPath();
+        [-3.4, -1.6, 0.2, 1.8, 3.6].forEach((d, n) => {
+          g.moveTo(x + d * s, py + 2);
+          g.quadraticCurveTo(x + d * s * 1.2, py - 4 * s, x + d * s * 2.1, py - (6 + ci * 1.5 + (n % 2) * 2.6) * s);
+        });
+        g.stroke();
+      });
       if (!night) {
-        const fl = ['#fff7ed', '#fde047', '#fda4af'];
-        for (let i = 0; i < 26; i++) {
+        // Small flowers with petals, growing in groups
+        const fl = ['#fff7ed', '#fde047', '#fda4af', '#d8b4fe'];
+        for (let i = 0; i < 13; i++) {
           const v = depth();
-          g.fillStyle = fl[i % 3];
-          g.beginPath();
-          g.arc(r() * W, v * h - 3, 1 + v * 1.7, 0, Math.PI * 2);
-          g.fill();
+          const x = r() * W;
+          for (let n = 0; n < 3; n++) {
+            const q = 0.8 + v * 1.1;
+            const fx = x + (r() - 0.5) * 34;
+            const fy = v * h - 4 + (r() - 0.5) * 7;
+            g.fillStyle = fl[i % 4];
+            g.beginPath();
+            for (let p = 0; p < 5; p++) {
+              const [px, py] = [fx + Math.cos(p * 1.257) * q, fy + Math.sin(p * 1.257) * q * 0.8];
+              g.moveTo(px + q * 0.8, py);
+              g.arc(px, py, q * 0.8, 0, Math.PI * 2);
+            }
+            g.fill();
+            g.fillStyle = '#e89a2b';
+            g.beginPath();
+            g.arc(fx, fy, q * 0.55, 0, Math.PI * 2);
+            g.fill();
+          }
         }
       }
     } else {
@@ -469,7 +559,7 @@ export function paintGround(ctx, y, kind, tod = 'day', bottom = H) {
       }
     }
     // Contact shade at the back edge, light in the middle, darker toward camera
-    g.fillStyle = linear(g, 0, 0, 0, h, [[0, 'rgba(10,15,30,0.3)'], [0.14, 'rgba(10,15,30,0.05)'], [0.45, 'rgba(255,248,225,0.09)'], [1, 'rgba(10,15,30,0.26)']]);
+    g.fillStyle = linear(g, 0, 0, 0, h, [[0, `rgba(10,15,30,${kind === 'grass' ? 0.1 : 0.3})`], [0.14, 'rgba(10,15,30,0.05)'], [0.45, 'rgba(255,248,225,0.09)'], [1, 'rgba(10,15,30,0.26)']]);
     g.fillRect(0, 0, W, h);
   });
   ctx.drawImage(img, 0, y, W, h);
@@ -692,26 +782,46 @@ export function paintWindow(ctx, x, y, w, h, tod = 'day', opts = {}) {
 /* -------------------------- Volume, water and grade ------------------------ */
 
 export function paintRipples(ctx, y, h, tod, t) {
-  ctx.strokeStyle = tod === 'night' ? 'rgba(191,219,254,0.2)' : tod === 'sunset' ? 'rgba(255,225,180,0.42)' : 'rgba(255,255,255,0.36)';
-  ctx.lineWidth = 1.6;
+  const tone = { night: ['191,219,254,0.22', '6,14,44,0.24'], sunset: ['255,225,180,0.46', '110,44,70,0.16'] }[tod] || ['255,255,255,0.42', '10,70,110,0.16'];
   ctx.lineCap = 'round';
-  ctx.beginPath();
-  for (let i = 0; i < 30; i++) {
-    const v = ((i * 37) % 30) / 30;
-    const len = 10 + v * 42;
-    const x = ((i * 137 + t * (5 + v * 12)) % (W + 120)) - 60;
-    const py = y + 5 + v * v * (h - 12) + Math.sin(t * 1.6 + i) * 1.4;
-    ctx.moveTo(x, py);
-    ctx.quadraticCurveTo(x + len / 2, py - 2.4, x + len, py);
+  // A dark trough under each light crest
+  [[tone[1], 2.2, 2.4], [tone[0], 0, 1.5]].forEach(([c, dy, lw]) => {
+    ctx.strokeStyle = `rgba(${c})`;
+    ctx.lineWidth = lw;
+    ctx.beginPath();
+    for (let i = 0; i < 46; i++) {
+      const v = ((i * 37) % 46) / 46;
+      const len = (10 + v * 42) * (0.8 + 0.2 * Math.sin(t * 0.8 + i * 1.9));
+      const x = ((i * 137 + t * (5 + v * 12)) % (W + 120)) - 60;
+      const py = y + 5 + v * v * (h - 12) + Math.sin(t * 1.6 + i) * 1.4 + dy * (0.4 + v);
+      ctx.moveTo(x, py);
+      ctx.bezierCurveTo(x + len * 0.3, py - 2.8, x + len * 0.6, py + 1, x + len, py - 0.6);
+    }
+    ctx.stroke();
+  });
+  // Sparkles
+  if (tod === 'night') return;
+  ctx.fillStyle = tod === 'sunset' ? '#ffe9c0' : '#ffffff';
+  for (let i = 0; i < 18; i++) {
+    const a = Math.sin(t * 2.4 + i * 2.7);
+    if (a < 0.35) continue;
+    const v = ((i * 29) % 18) / 18;
+    const [x, py, q] = [(i * 211 + 60) % W, y + 6 + v * (h - 14), (1.4 + v * 2.4) * a];
+    ctx.beginPath();
+    ctx.moveTo(x - q * 1.6, py);
+    ctx.quadraticCurveTo(x, py, x, py - q);
+    ctx.quadraticCurveTo(x, py, x + q * 1.6, py);
+    ctx.quadraticCurveTo(x, py, x, py + q);
+    ctx.quadraticCurveTo(x, py, x - q * 1.6, py);
+    ctx.fill();
   }
-  ctx.stroke();
 }
 
 /** Final light pass, drawn over characters so they sit inside the scene. */
 export function paintGrade(ctx, tod, indoor) {
   const img = sprite(`grade|${tod}|${indoor}`, W, H, 0.5, (g) => {
     if (tod === 'night') {
-      g.fillStyle = indoor ? 'rgba(40,28,60,0.1)' : 'rgba(22,34,88,0.2)';
+      g.fillStyle = indoor ? 'rgba(40,28,60,0.08)' : 'rgba(22,34,88,0.12)';
       g.fillRect(0, 0, W, H);
     } else if (tod === 'sunset') {
       g.fillStyle = linear(g, W, 0, 0, H, [[0, 'rgba(255,170,80,0.2)'], [0.6, 'rgba(255,130,90,0.08)'], [1, 'rgba(90,50,120,0.13)']]);
@@ -720,7 +830,7 @@ export function paintGrade(ctx, tod, indoor) {
       g.fillStyle = linear(g, W, 0, 200, H, [[0, 'rgba(255,246,200,0.12)'], [0.6, 'rgba(255,246,200,0)']]);
       g.fillRect(0, 0, W, H);
     }
-    const v = tod === 'night' ? 0.44 : 0.24;
+    const v = tod === 'night' ? 0.32 : 0.15;
     g.fillStyle = radial(g, 480, 262, 330, 640, [[0, 'rgba(8,10,28,0)'], [1, `rgba(8,10,28,${v})`]]);
     g.fillRect(0, 0, W, H);
   });

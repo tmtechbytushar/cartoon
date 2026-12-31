@@ -2,7 +2,8 @@
 
 import { paintGrade } from './sceneArt.js';
 import { drawScene, isIndoor } from './scenes.js';
-import { lg, oval, path, line, rect, glow, smoke, tuft } from './sceneKit.js';
+import { lg, oval, path, line, rect, glow, smoke } from './sceneKit.js';
+import { airSpecks, windTuft } from './sceneLife.js';
 import { drawProBench, drawProChair, drawProTable } from './furniture.js';
 import { drawBus, drawCng, drawMicro, drawTruck, drawTrain, travel } from './vehicles.js';
 import { HAS_LETTERS, ITEMS, drawItem, itemBox } from './items.js';
@@ -142,16 +143,12 @@ function drawForeground(ctx, id, tod, t) {
     return;
   }
   if (isIndoor(id) || PAVED.includes(id)) return;
-  const night = tod === 'night' || kind === 'dark';
+  const tone = tod === 'night' || kind === 'dark' ? 'deep' : 'green';
+  const res = Math.hypot(ctx.getTransform().a, ctx.getTransform().b);
   for (let i = 0; i < 17; i++) {
     const x = i * 60 + ((i * 37) % 23);
-    const s = Math.sin(t * 1.7 + x * 0.03) * 0.05;
-    ctx.save();
-    ctx.translate(x, 546);
-    ctx.transform(1, 0, s, 1, 0, 0);
-    ctx.globalAlpha = 0.96;
-    tuft(ctx, 0, 0, 1.15 + (i % 3) * 0.32, night ? 'deep' : 'green', i + 1);
-    ctx.restore();
+    windTuft(ctx, x - 26, 548, 0.95 + (i % 4) * 0.2, 'deep', i + 5, tod, t + 0.4, res);
+    windTuft(ctx, x, 546, 1.15 + (i % 3) * 0.32, tone, i + 1, tod, t, res);
   }
 }
 
@@ -171,6 +168,7 @@ export function renderSceneForegroundAndAtmosphere(
 
   // 1. Something close to the camera, out of the way of the characters
   if (cfg.showForeground) drawForeground(ctx, id, timeOfDay, t);
+  if (cfg.extraDetails !== false && cfg.weather === 'clear') airSpecks(ctx, id, timeOfDay, t, isIndoor(id));
 
   // 2. Weather & Particle Atmosphere
   if (cfg.weather === 'rain') {
@@ -184,24 +182,36 @@ export function renderSceneForegroundAndAtmosphere(
       ctx.fillStyle = dull;
       ctx.fillRect(0, 0, STAGE_WIDTH, STAGE_HEIGHT);
     }
-    ctx.strokeStyle = 'rgba(186, 230, 253, 0.55)';
-    ctx.lineWidth = 1.6;
-    for (let i = 0; i < 65; i++) {
-      const rx = ((i * 73 + t * 220) % (STAGE_WIDTH + 80)) - 40;
-      const ry = ((i * 97 + t * 620) % STAGE_HEIGHT);
+    // Far, middle and near drops: [how many, length, width, speed, strength]
+    ctx.lineCap = 'round';
+    [[90, 11, 0.8, 520, 0.32], [60, 19, 1.3, 700, 0.44], [26, 34, 2, 940, 0.5]].forEach(([n, len, width, speed, a], row) => {
+      ctx.strokeStyle = `rgba(206, 234, 252, ${a})`;
+      ctx.lineWidth = width;
       ctx.beginPath();
-      ctx.moveTo(rx, ry);
-      ctx.lineTo(rx - 9, ry + 22);
+      for (let i = 0; i < n; i++) {
+        const ry = ((i * 97 + row * 41 + t * speed * (0.94 + (i % 5) * 0.03)) % (STAGE_HEIGHT + 60)) - 40;
+        const rx = ((i * 173 + row * 59 - ry * 0.3 + STAGE_WIDTH * 2) % (STAGE_WIDTH + 80)) - 40;
+        ctx.moveTo(rx, ry);
+        ctx.lineTo(rx - len * 0.3, ry + len);
+      }
       ctx.stroke();
-
-      // Ground raindrop splash ripples
-      if (i < 16) {
-        const spX = (i * 63 + 30) % STAGE_WIDTH;
-        const spY = 445 + (i % 4) * 20;
-        const r = ((t * 3 + i * 0.4) % 1) * 12;
-        ctx.strokeStyle = `rgba(224, 242, 254, ${0.45 * (1 - r / 12)})`;
+    });
+    if (!isIndoor(id)) {
+      // Rings and small crowns where the drops land
+      for (let i = 0; i < 30; i++) {
+        const life = t * 1.9 + i * 0.37;
+        const u = life % 1;
+        const spX = (i * 137 + Math.floor(life) * 211) % STAGE_WIDTH;
+        const spY = 428 + ((i * 29 + Math.floor(life) * 17) % 104);
+        const q = 0.6 + (spY - 428) / 130;
+        ctx.strokeStyle = `rgba(224, 242, 254, ${0.55 * (1 - u)})`;
+        ctx.lineWidth = 1.2;
         ctx.beginPath();
-        ctx.ellipse(spX, spY, r, r * 0.32, 0, 0, Math.PI * 2);
+        ctx.ellipse(spX, spY, 2 + u * 13 * q, (2 + u * 13 * q) * 0.32, 0, 0, Math.PI * 2);
+        if (u < 0.4) [-1, 0, 1].forEach((d) => {
+          ctx.moveTo(spX + d * 3 * q, spY - 1);
+          ctx.lineTo(spX + d * (3 + u * 12) * q, spY - (4 + Math.sin(u * 7.8) * 7) * q);
+        });
         ctx.stroke();
       }
     }
