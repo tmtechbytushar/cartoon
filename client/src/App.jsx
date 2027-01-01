@@ -317,6 +317,9 @@ export default function App() {
   const [authChecking, setAuthChecking] = useState(true);
   const [accessDeniedInfo, setAccessDeniedInfo] = useState(null);
   const [adminModalOpen, setAdminModalOpen] = useState(false);
+  // The admin panel covers the studio, so nothing behind it needs drawing meanwhile
+  const studioCoveredRef = useRef(false);
+  studioCoveredRef.current = adminModalOpen && Boolean(currentUser?.isAdmin);
   const [notifMenuOpen, setNotifMenuOpen] = useState(false);
   const [notifications, setNotifications] = useState([]);
   const [unreadNotifCount, setUnreadNotifCount] = useState(0);
@@ -1796,7 +1799,7 @@ export default function App() {
           Math.min(0.25, (drawCostRef.current * 5) / 1000)
         );
         const isScrolling = now - lastTouchRef.current < 200;
-        const isVisible = canvasRef.current?.offsetParent !== null;
+        const isVisible = canvasRef.current?.offsetParent !== null && !studioCoveredRef.current;
         if (isBusy ? idleAccum >= 0.016 : isVisible && !isScrolling && idleAccum >= idleStep) {
           idleAccum = 0;
           drawFrame();

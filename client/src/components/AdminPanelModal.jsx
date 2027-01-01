@@ -54,6 +54,8 @@ function parseFirebaseSnippet(raw) {
   return out;
 }
 
+const USERS_PER_PAGE = 25;
+
 export default function AdminPanelModal({ isOpen, onClose, currentUser, onShowToast }) {
   const [tab, setTab] = useState('users'); // 'users' | 'notifications' | 'firebase' | 'settings'
   const [loading, setLoading] = useState(false);
@@ -64,6 +66,7 @@ export default function AdminPanelModal({ isOpen, onClose, currentUser, onShowTo
   const [userSearch, setUserSearch] = useState('');
   const [userFilter, setUserFilter] = useState('all'); // 'all' | 'active' | 'vip' | 'blocked'
   const [busyUserId, setBusyUserId] = useState('');
+  const [usersShown, setUsersShown] = useState(USERS_PER_PAGE);
 
   // Send Notification Form State
   const [notifTarget, setNotifTarget] = useState('all'); // 'all' | 'user'
@@ -155,6 +158,11 @@ export default function AdminPanelModal({ isOpen, onClose, currentUser, onShowTo
       );
     });
   }, [overview?.users, userSearch, userFilter]);
+
+  // Every search or filter starts from the top again
+  useEffect(() => {
+    setUsersShown(USERS_PER_PAGE);
+  }, [isOpen, userSearch, userFilter]);
 
   if (!isOpen) return null;
 
@@ -504,7 +512,7 @@ export default function AdminPanelModal({ isOpen, onClose, currentUser, onShowTo
                   <div className="dropdown-empty">No matching users found</div>
                 )}
 
-                {filteredUsers.map((u) => {
+                {filteredUsers.slice(0, usersShown).map((u) => {
                   const isBusy = busyUserId === u.id;
                   return (
                     <div
@@ -667,6 +675,12 @@ export default function AdminPanelModal({ isOpen, onClose, currentUser, onShowTo
                     </div>
                   );
                 })}
+
+                {filteredUsers.length > usersShown && (
+                  <button type="button" className="btn-secondary btn-full" onClick={() => setUsersShown((n) => n + USERS_PER_PAGE)}>
+                    আরও দেখুন ({usersShown} / {filteredUsers.length})
+                  </button>
+                )}
               </div>
             </div>
           )}
