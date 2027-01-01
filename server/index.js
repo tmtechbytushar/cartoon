@@ -41,6 +41,7 @@ const { readAdsense, adsenseForAdmin, validateAdsense, studioAd } = require('./a
 const { createPublicPages, EDITABLE_PAGES } = require('./publicPages');
 const { HOME, SHARE_IMAGE_PATTERN, readSeo, validateSeo, readShareImage, homePage, seoForAdmin } = require('./seo');
 const { createJsonStore } = require('./jsonStore');
+const androidApp = require('./androidApp');
 
 const app = express();
 app.set('trust proxy', 1);
@@ -337,7 +338,7 @@ function formatPublicUser(user) {
       canImportChar: user.permissions?.canImportChar !== false,
       canAiVoice: user.permissions?.canAiVoice !== false,
     },
-    fcmConnected: Array.isArray(user.fcmTokens) && user.fcmTokens.length > 0,
+    fcmConnected: Boolean(user.fcmTokens?.length || user.appTokens?.length),
     lastReadNotifAt: user.lastReadNotifAt || '',
     createdAt: user.createdAt,
     lastLoginAt: user.lastLoginAt,
@@ -761,12 +762,22 @@ async function getFirebaseServiceAccessToken(serviceAccount) {
   return tokenJson.access_token;
 }
 
+const sendFcm = (projectId, accessToken, message) =>
+  fetch(`https://fcm.googleapis.com/v1/projects/${encodeURIComponent(projectId)}/messages:send`, {
+    method: 'POST',
+    headers: { Authorization: `Bearer ${accessToken}`, 'Content-Type': 'application/json' },
+    body: JSON.stringify({ message }),
+  });
+
 async function dispatchFirebasePushAndSync(db, notifRecord, targetUsers) {
   const fb = db.settings?.firebase || {};
   const sa = fb.serviceAccount;
   const projectId = sa?.project_id || fb.webConfig?.projectId;
   const databaseURL = (fb.webConfig?.databaseURL || '').replace(/\/+$/, '');
 
+  const everybody = notifRecord.target === 'all';
+  const appTokens = everybody ? [] : targetUsers.flatMap((u) => u.appTokens || []);
+  let appSent = false;
   const tokens = [];
   targetUsers.forEach((u) => {
     if (Array.isArray(u.fcmTokens)) {
@@ -800,9 +811,22 @@ async function dispatchFirebasePushAndSync(db, notifRecord, targetUsers) {
         if (rtRes?.ok) rtdbSynced = true;
       }
 
+      const deadTokens = new Set();
+
+      // The Android app: one call for everybody, or the phones of one user
+      if (fb.android?.appId) {
+        const targets = everybody ? [{ topic: androidApp.TOPIC }] : appTokens.map((token) => ({ token }));
+        await Promise.all(
+          targets.map(async (to) => {
+            const resp = await sendFcm(projectId, accessToken, androidApp.noticeMessage(to, notifRecord)).catch(() => null);
+            if (resp?.ok) appSent = true;
+            else if (to.token && (resp?.status === 404 || resp?.status === 410)) deadTokens.add(to.token);
+          })
+        );
+      }
+
       // 2. Firebase Cloud Messaging HTTP v1 Web Push Dispatch to all subscribed phones/browsers
       if (tokens.length > 0) {
-        const deadTokens = new Set();
         await Promise.all(
           tokens.map(async (fcmToken) => {
             try {
@@ -853,24 +877,25 @@ async function dispatchFirebasePushAndSync(db, notifRecord, targetUsers) {
           })
         );
 
-        // Clean up expired/uninstalled browser FCM tokens automatically
-        if (deadTokens.size > 0) {
-          // Sending took a while: others may have saved in the meantime
-          const fresh = loadDb();
-          fresh.users.forEach((u) => {
-            if (Array.isArray(u.fcmTokens)) {
-              u.fcmTokens = u.fcmTokens.filter((t) => !deadTokens.has(t));
-            }
-          });
-          saveDb(fresh);
-        }
+      }
+
+      // Clean up expired/uninstalled FCM tokens automatically
+      if (deadTokens.size > 0) {
+        // Sending took a while: others may have saved in the meantime
+        const fresh = loadDb();
+        fresh.users.forEach((u) => {
+          for (const list of ['fcmTokens', 'appTokens']) {
+            if (Array.isArray(u[list])) u[list] = u[list].filter((t) => !deadTokens.has(t));
+          }
+        });
+        saveDb(fresh);
       }
     } catch (err) {
       fbError = err.message;
     }
   }
 
-  return { fcmSent, fcmFailed, totalTokens: tokens.length, rtdbSynced, fbError };
+  return { fcmSent, fcmFailed, totalTokens: tokens.length, appSent, rtdbSynced, fbError };
 }
 
 // Public Firebase Web Config for Browser FCM Push Subscription
@@ -905,15 +930,17 @@ app.post('/api/v1/notifications/register-token', requireAuth, (req, res) => {
   const db = loadDb();
   const user = db.users.find((u) => u.id === req.user.id);
   if (user) {
-    if (!Array.isArray(user.fcmTokens)) user.fcmTokens = [];
+    // The app gets its own messages, so its tokens are kept apart from the browsers'
+    const list = req.body?.platform === 'android' ? 'appTokens' : 'fcmTokens';
+    if (!Array.isArray(user[list])) user[list] = [];
     // The same device reports in on every visit: nothing to write then
     // Someone else may have used this device before: their messages must not come here any more
-    const others = db.users.filter((u) => u.id !== user.id && Array.isArray(u.fcmTokens) && u.fcmTokens.includes(token));
-    if (user.fcmTokens.includes(token) && others.length === 0) return res.json({ ok: true, registered: true });
+    const others = db.users.filter((u) => u.id !== user.id && Array.isArray(u[list]) && u[list].includes(token));
+    if (user[list].includes(token) && others.length === 0) return res.json({ ok: true, registered: true });
     others.forEach((u) => {
-      u.fcmTokens = u.fcmTokens.filter((t) => t !== token);
+      u[list] = u[list].filter((t) => t !== token);
     });
-    user.fcmTokens = [token, ...user.fcmTokens.filter((t) => t !== token)].slice(0, 5);
+    user[list] = [token, ...user[list].filter((t) => t !== token)].slice(0, 5);
     saveDb(db);
   }
   res.json({ ok: true, registered: true });
@@ -938,7 +965,14 @@ app.get('/api/v1/notifications', requireAuth, (req, res) => {
       maintenanceMode: Boolean(db.settings?.maintenanceMode),
       ad: studioAd(db.settings, formatPublicUser(req.user)),
     },
+    app: androidApp.appNews(db.settings),
   });
+});
+
+// For the app before anybody has logged in on it
+app.get('/api/v1/app/android', (req, res) => {
+  res.set('Cache-Control', 'public, max-age=300');
+  res.json({ ok: true, app: androidApp.appNews(loadDb().settings) });
 });
 
 app.post('/api/v1/notifications/mark-read', requireAuth, (req, res) => {
@@ -1016,7 +1050,9 @@ app.get('/api/v1/admin/overview', requireAdmin, (req, res) => {
       webConfig: webCfg,
       serviceAccountEmail: fb.serviceAccount?.client_email || '',
       projectId: fb.serviceAccount?.project_id || webCfg.projectId || '',
+      androidAppId: fb.android?.appId || '',
     },
+    androidApp: db.settings?.androidApp || null,
     users,
     notifications: (db.notifications || []).slice(0, 50),
   });
@@ -1176,9 +1212,37 @@ app.delete('/api/v1/admin/ai-voice', requireAdmin, (req, res) => {
   res.json({ ok: true, enabled: getTtsConfig().enabled });
 });
 
+app.put('/api/v1/admin/android-app', requireAdmin, async (req, res) => {
+  const db = loadDb();
+  // An empty link takes the offer back
+  const empty = !String(req.body?.url || '').trim();
+  const { release = null, error } = empty ? {} : androidApp.readRelease(req.body);
+  if (error) return res.status(400).json({ error });
+  const isNew = release && release.code > (db.settings.androidApp?.code || 0);
+  db.settings.androidApp = release;
+  saveDb(db);
+
+  let told = false;
+  const { push } = androidApp.appNews(db.settings);
+  if (isNew && push) {
+    try {
+      const accessToken = await getFirebaseServiceAccessToken(db.settings.firebase.serviceAccount);
+      told = (await sendFcm(push.projectId, accessToken, androidApp.updateMessage(release))).ok;
+    } catch {
+      // The apps find it on their own later
+    }
+  }
+  res.json({ ok: true, androidApp: release, told });
+});
+
 app.put('/api/v1/admin/firebase', requireAdmin, async (req, res) => {
   const db = loadDb();
-  const { webConfig, vapidKey, serviceAccountJson } = req.body || {};
+  const { webConfig, vapidKey, serviceAccountJson, googleServicesJson } = req.body || {};
+
+  const android = googleServicesJson ? androidApp.readGoogleServices(googleServicesJson) : null;
+  if (googleServicesJson && !android) {
+    return res.status(400).json({ error: `google-services.json ঠিক নেই। Firebase-এ Android অ্যাপের package name হবে ${androidApp.PACKAGE}` });
+  }
 
   if (!db.settings.firebase) db.settings.firebase = {};
 
@@ -1225,6 +1289,11 @@ app.put('/api/v1/admin/firebase', requireAdmin, async (req, res) => {
         private_key: parsedSa.private_key,
       };
     }
+  }
+
+  if (android) settings.android = android;
+  if (settings.android && settings.serviceAccount?.project_id && settings.serviceAccount.project_id !== settings.android.projectId) {
+    return res.status(400).json({ error: 'google-services.json আর Service Account একই Firebase প্রজেক্টের হতে হবে।' });
   }
 
   // Checking the account took a while: others may have saved in the meantime

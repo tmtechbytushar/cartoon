@@ -17,6 +17,7 @@ import {
   Upload,
   Volume2,
   Megaphone,
+  Smartphone,
 } from 'lucide-react';
 import {
   fetchAdminOverview,
@@ -32,6 +33,7 @@ import {
 } from '../api';
 import { AdsenseGuide, AzureGuide } from './VoiceKeyGuide';
 import SeoPanel from './SeoPanel';
+import AndroidAppPanel from './AndroidAppPanel';
 
 function parseFirebaseSnippet(raw) {
   const out = {};
@@ -86,6 +88,7 @@ export default function AdminPanelModal({ isOpen, onClose, currentUser, onShowTo
   });
   const [vapidKey, setVapidKey] = useState('');
   const [serviceAccountText, setServiceAccountText] = useState('');
+  const [googleServicesText, setGoogleServicesText] = useState('');
   const [savingFirebase, setSavingFirebase] = useState(false);
 
   // AI Voice (Azure) Key Form State
@@ -312,8 +315,10 @@ export default function AdminPanelModal({ isOpen, onClose, currentUser, onShowTo
         webConfig: webCfg,
         vapidKey,
         serviceAccountJson: serviceAccountText.trim() || null,
+        googleServicesJson: googleServicesText.trim() || null,
       });
       setServiceAccountText('');
+      setGoogleServicesText('');
       await loadDashboard();
       if (onShowToast) onShowToast(res.message || 'Firebase config saved!');
     } catch (err) {
@@ -421,6 +426,13 @@ export default function AdminPanelModal({ isOpen, onClose, currentUser, onShowTo
             onClick={() => setTab('firebase')}
           >
             <Flame size={14} /> Firebase Setup
+          </button>
+          <button
+            type="button"
+            className={`tab-pill ${tab === 'app' ? 'active' : ''}`}
+            onClick={() => setTab('app')}
+          >
+            <Smartphone size={14} /> Android অ্যাপ
           </button>
           <button
             type="button"
@@ -754,7 +766,7 @@ export default function AdminPanelModal({ isOpen, onClose, currentUser, onShowTo
                   <div className="or-connected-banner" style={{ marginTop: 10, padding: '8px 10px' }}>
                     <span className="or-ok">
                       <CheckCircle2 size={14} /> Delivered to Live Inbox! Firebase FCM Push:{' '}
-                      {lastPushReport.fcmSent}/{lastPushReport.totalTokens} devices
+                      {lastPushReport.fcmSent}/{lastPushReport.totalTokens} devices{lastPushReport.appSent ? ' • Android অ্যাপে গেছে' : ''}
                       {lastPushReport.rtdbSynced ? ' • Realtime DB Synced' : ''}
                     </span>
                   </div>
@@ -934,11 +946,54 @@ export default function AdminPanelModal({ isOpen, onClose, currentUser, onShowTo
                   onChange={(e) => setServiceAccountText(e.target.value)}
                 />
 
+                <div className="row-between" style={{ marginBottom: 4, marginTop: 10 }}>
+                  <label className="field-label" style={{ marginBottom: 0 }} htmlFor="google-services">
+                    Android অ্যাপের google-services.json (Firebase → Add app → Android → com.mehmedit.toongram)
+                  </label>
+                  <label className="btn-secondary btn-xs" style={{ cursor: 'pointer' }}>
+                    <Upload size={12} /> Upload .json
+                    <input
+                      type="file"
+                      accept=".json,application/json"
+                      hidden
+                      onChange={async (e) => {
+                        const file = e.target.files?.[0];
+                        e.target.value = '';
+                        if (file) setGoogleServicesText(await file.text());
+                      }}
+                    />
+                  </label>
+                </div>
+                {overview?.firebaseStatus?.androidAppId && (
+                  <small className="or-ok" style={{ display: 'block', marginBottom: 6 }}>
+                    ✓ Android অ্যাপ যুক্ত আছে
+                  </small>
+                )}
+                <textarea
+                  id="google-services"
+                  rows={3}
+                  className="studio-textarea"
+                  style={{ marginBottom: 10 }}
+                  placeholder='{"project_info": {...}, "client": [...]}'
+                  value={googleServicesText}
+                  onChange={(e) => setGoogleServicesText(e.target.value)}
+                />
+
                 <button type="submit" className="btn-primary btn-full" disabled={savingFirebase}>
                   {savingFirebase ? 'Verifying & Saving Firebase...' : 'Save & Connect Firebase'}
                 </button>
               </div>
             </form>
+          )}
+
+          {tab === 'app' && overview && (
+            <AndroidAppPanel
+              key={overview.androidApp?.code || 'none'}
+              release={overview.androidApp}
+              pushReady={Boolean(overview.firebaseStatus?.androidAppId && overview.firebaseStatus?.fcmServerConfigured)}
+              onSaved={loadDashboard}
+              onShowToast={onShowToast}
+            />
           )}
 
           {/* ==================== TAB 4: SITE SETTINGS & CACHE OFFLOAD ==================== */}

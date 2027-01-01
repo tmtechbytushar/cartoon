@@ -152,6 +152,46 @@ test('a damaged data file never becomes an empty one', () => {
 });
 
 // Last, because it uses up the allowance of everybody who is not signed in
+test('the phones of the app are kept apart from the browsers, one user for each', async () => {
+  const body = { token: 'phone-token-0123456789-abc', platform: 'android' };
+  await call('POST', '/api/v1/notifications/register-token', { as: 'a', body });
+  await call('POST', '/api/v1/notifications/register-token', { as: 'b', body });
+  const { users } = JSON.parse(fs.readFileSync(DB, 'utf8'));
+  assert.deepEqual(users.filter((u) => u.appTokens?.includes(body.token)).map((u) => u.id), ['b']);
+  assert.equal(users.some((u) => u.fcmTokens?.includes(body.token)), false);
+  assert.equal((await call('POST', '/api/v1/notifications/register-token', { body })).status, 401);
+});
+
+test('only an admin offers a new version of the app, and everybody hears of it', async () => {
+  const put = (as, more) => call('PUT', '/api/v1/admin/android-app', { as, body: { code: 2, name: '1.1.0', url: 'https://example.com/a.apk', notes: 'n', ...more } });
+  assert.equal((await put(undefined)).status, 401);
+  assert.equal((await put('a')).status, 403);
+  assert.equal((await put('admin', { url: 'http://example.com/a.apk' })).status, 400);
+  assert.equal((await call('GET', '/api/v1/app/android')).json.app.release, null);
+  assert.equal((await put('admin')).status, 200);
+  const open = (await call('GET', '/api/v1/app/android')).json.app;
+  assert.equal(open.release.code, 2);
+  assert.equal(open.push, null);
+  const mine = (await call('GET', '/api/v1/notifications', { as: 'a' })).json;
+  assert.deepEqual(mine.app, open);
+  assert.equal(mine.user.id, 'a');
+  assert.equal((await put('admin', { url: '' })).status, 200);
+  assert.equal((await call('GET', '/api/v1/app/android')).json.app.release, null);
+});
+
+test('google-services.json of another app is refused', async () => {
+  const save = (googleServicesJson) => call('PUT', '/api/v1/admin/firebase', { as: 'admin', body: { googleServicesJson } });
+  const of = (name) => JSON.stringify({
+    project_info: { project_id: 'toon', project_number: '12' },
+    client: [{ client_info: { mobilesdk_app_id: '1:12:android:ab', android_client_info: { package_name: name } }, api_key: [{ current_key: 'public' }] }],
+  });
+  assert.equal((await save(of('com.else'))).status, 400);
+  assert.equal((await save(of('com.mehmedit.toongram'))).status, 200);
+  assert.equal((await call('GET', '/api/v1/admin/overview', { as: 'admin' })).json.firebaseStatus.androidAppId, '1:12:android:ab');
+  // Nothing can be sent without the service account, so the app is not told to wait for it
+  assert.equal((await call('GET', '/api/v1/app/android')).json.app.push, null);
+});
+
 test('made-up tokens do not get around the request limit', async () => {
   let refused = 0;
   for (let i = 0; i < 320; i++) {
