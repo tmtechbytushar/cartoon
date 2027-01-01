@@ -1252,3 +1252,10 @@
 .popup-delete {
   color: #fda4af;
 }
+
+/* The admin panel's close button must not slide out of a narrow screen */
+@media (max-width: 640px) {
+  .admin-modal-header { flex-wrap: wrap; gap: 10px; }
+  .admin-hdr-actions { width: 100%; }
+  .admin-hdr-actions .icon-btn { margin-left: auto; }
+}

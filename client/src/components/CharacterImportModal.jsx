@@ -405,6 +405,7 @@ export default function CharacterImportModal({ isOpen, onClose, onImported }) {
         mouthOverlay: parsed.mouthOverlay || { enabled: true, x: 0, y: 0, scale: 1.0 },
         spriteHeight: parsed.spriteHeight || 150,
         headScale: parsed.headScale || 1.05,
+        defaultScale: parsed.defaultScale || 1.0,
         defaultColors: parsed.defaultColors || null,
       });
       onImported(created);

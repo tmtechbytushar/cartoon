@@ -56,7 +56,8 @@ function createJsonStore(file) {
         console.error('Could not refresh the last good copy:', err.message);
       }
     }
-    writeFileSafely(file, JSON.stringify(value, null, 2));
+    // Without indentation: it is written on every login, and a third smaller that way
+    writeFileSafely(file, JSON.stringify(value));
   }
 
   return { read, write };

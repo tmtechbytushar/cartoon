@@ -656,7 +656,8 @@ export default function App() {
         }
         setCurrentUser(usr);
         // On a phone the studio comes first; the panel is in the menu
-        if (usr?.isAdmin && !window.matchMedia('(max-width: 1024px)').matches) {
+        const backFromGoogle = new URLSearchParams(window.location.search).has('drive');
+        if (usr?.isAdmin && (backFromGoogle || !window.matchMedia('(max-width: 1024px)').matches)) {
           setAdminModalOpen(true);
         }
       })
@@ -3552,7 +3553,10 @@ export default function App() {
         const blob = new Blob(chunks, { type: finalMime });
         setIsExporting(false);
         exportRecorderRef.current = null;
-        if (broken || blob.size < 2000) {
+        // Some graphics chips promise H.264 and leave the picture out: then there is little more than the sound (16 KB/s)
+        const seconds = Math.max(1, currentTimeRef.current);
+        const noPicture = ext === 'mp4' && !localStorage.getItem(NO_MP4) && blob.size / seconds < 30_000;
+        if (broken || noPicture || blob.size < 2000) {
           stopAllAudio();
           setIsPlaying(false);
           // This phone promises MP4 but cannot make it: from now on the other kind
@@ -3648,8 +3652,10 @@ export default function App() {
         mouthOverlay: charObj.mouthOverlay,
         spriteHeight: charObj.spriteHeight,
         headScale: charObj.headScale,
+        defaultScale: charObj.defaultScale,
         defaultColors: charObj.defaultColors,
         imageDataUrl,
+        talkImageDataUrl: charObj.talkImageUrl || null,
       };
       const blob = new Blob([JSON.stringify(payload, null, 2)], { type: 'application/json' });
       const url = URL.createObjectURL(blob);

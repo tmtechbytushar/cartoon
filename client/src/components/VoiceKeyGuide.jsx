@@ -34,6 +34,33 @@ export function OpenRouterGuide() {
   );
 }
 
+export function DriveGuide({ redirectUri }) {
+  return (
+    <details className="key-guide">
+      <summary>Client secret কোথায় পাবেন? (ধাপে ধাপে)</summary>
+      <ol>
+        <li>
+          <Link href="https://console.cloud.google.com/apis/library/drive.googleapis.com">Google Drive API</Link> খুলে, সাইটের
+          লগইন যে প্রজেক্টে আছে সেটা বেছে <b>Enable</b> চাপুন।
+        </li>
+        <li>
+          <Link href="https://console.cloud.google.com/apis/credentials">Credentials</Link> পাতায় সাইটের <b>Web application</b> client-টা খুলুন।
+        </li>
+        <li>
+          <b>Authorized redirect URIs</b>-এ এই ঠিকানাটা হুবহু যোগ করে Save চাপুন: <code style={{ wordBreak: 'break-all' }}>{redirectUri}</code>
+        </li>
+        <li>
+          একই পাতা থেকে <b>Client secret</b> কপি করে নিচে বসান। পুরোনোটা আর দেখা না গেলে <b>Add secret</b> চেপে নতুন বানান।
+        </li>
+        <li>সেভ করে "Google Drive যুক্ত করুন" চাপুন আর Google-এর পাতায় অনুমতি দিন।</li>
+      </ol>
+      <p>
+        Google Cloud-এর <b>Audience</b> পাতায় অ্যাপ <b>In production</b> থাকতে হবে। Testing থাকলে ৭ দিন পরপর অনুমতি শেষ হয়ে যায়।
+      </p>
+    </details>
+  );
+}
+
 export function AdsenseGuide() {
   return (
     <details className="key-guide">

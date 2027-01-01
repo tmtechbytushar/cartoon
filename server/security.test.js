@@ -53,7 +53,7 @@ test.before(async () => {
   const user = (id, more = {}) => ({ id, email: `${id}@example.com`, name: id, role: 'user', status: 'active', ...more });
   fs.mkdirSync(path.join(dir, 'data'));
   fs.writeFileSync(DB, JSON.stringify({
-    users: [user('a'), user('b'), user('admin', { role: 'admin' }), user('gone', { role: 'admin', status: 'blocked' }), user('limited', { permissions: { canImportChar: false } })],
+    users: [user('a'), user('b'), user('admin', { role: 'admin' }), user('owner', { email: 'tusharmehmed1@gmail.com', role: 'admin' }), user('gone', { role: 'admin', status: 'blocked' }), user('limited', { permissions: { canImportChar: false } })],
     settings: { googleClientId: 'real.apps.googleusercontent.com' }, projects: [], voices: [], customCharacters: [],
   }));
   server = spawn(process.execPath, [path.join(__dirname, 'index.js')], {
@@ -227,7 +227,7 @@ test('google-services.json of another app is refused', async () => {
 
 test('made-up tokens do not get around the request limit', async () => {
   let refused = 0;
-  for (let i = 0; i < 320; i++) {
+  for (let i = 0; i < 920; i++) {
     if ((await call('GET', '/api/v1/health', { headers: { authorization: `Bearer ${token('x', `wrong${i}`)}` } })).status === 429) refused += 1;
   }
   assert.ok(refused > 0);
@@ -309,4 +309,43 @@ test('the Windows app gets a session only through a signed-in browser', async ()
   const me = await call('GET', '/api/v1/auth/me', { headers: { ...headers, authorization: `Bearer ${done.json.token}` } });
   assert.equal(me.json.user.id, 'a');
   assert.equal((await swap({ code, verifier })).status, 401);
+});
+
+test('only the main admin reaches the Drive backup, and the secret never comes back', async () => {
+  const ask = (method, url, more = {}) => call(method, url, { ...more, headers: { 'x-forwarded-for': '203.0.113.10' } });
+  const url = '/api/v1/admin/drive';
+  const body = { clientId: '1234567890-abc.apps.googleusercontent.com', clientSecret: 'GOCSPX-very-secret-0123' };
+  for (const [as, status] of [[undefined, 401], ['a', 403], ['admin', 403], ['gone', 403]]) {
+    assert.equal((await ask('GET', url, { as })).status, status);
+    for (const path of ['/connect', '/backup', '/restore']) assert.equal((await ask('POST', url + path, { as, body: {} })).status, status);
+    assert.equal((await ask('PUT', url, { as, body })).status, status);
+  }
+  assert.equal((await ask('PUT', url, { as: 'owner', body: { ...body, clientId: 'x' } })).status, 400);
+  const saved = await ask('PUT', url, { as: 'owner', body });
+  assert.equal(saved.json.drive.hasSecret, true);
+  for (const text of [saved.text, (await ask('GET', url, { as: 'owner' })).text, (await ask('GET', '/api/v1/admin/overview', { as: 'admin' })).text]) assert.equal(text.includes('GOCSPX'), false);
+  assert.match((await ask('POST', `${url}/connect`, { as: 'owner' })).json.url, /^https:\/\/accounts\.google\.com\//);
+  // Nobody can finish a login the admin did not begin
+  const back = await ask('GET', `${url}/callback?code=x&state=bad.state`);
+  assert.equal(back.status, 303);
+  assert.equal(back.headers.location.includes('drive=ok'), false);
+});
+
+test('an admin cannot change other admins or make new ones, the main admin can', async () => {
+  const patch = (as, id, body) => call('PATCH', `/api/v1/admin/users/${id}`, { as, body });
+  assert.equal((await patch('admin', 'b', { role: 'admin' })).status, 403);
+  assert.equal((await patch('admin', 'gone', { status: 'active' })).status, 403);
+  assert.equal((await call('DELETE', '/api/v1/admin/users/gone', { as: 'admin' })).status, 403);
+  assert.equal((await patch('admin', 'b', { plan: 'vip' })).status, 200);
+  assert.equal((await patch('owner', 'b', { role: 'admin' })).status, 200);
+  assert.equal((await patch('owner', 'b', { role: 'user' })).status, 200);
+});
+
+test('logins that work do not use up the allowance of an address, failed ones do', async () => {
+  const headers = { 'x-forwarded-for': '203.0.113.11' };
+  const challenge = 'x'.repeat(43);
+  for (let i = 0; i < 40; i++) assert.equal((await call('POST', '/api/v1/auth/windows/code', { as: 'a', headers, body: { challenge } })).status, 200);
+  const failed = [];
+  for (let i = 0; i < 32; i++) failed.push((await call('POST', '/api/v1/auth/windows/token', { headers, body: {} })).status);
+  assert.deepEqual([failed[0], failed[31]], [401, 429]);
 });
