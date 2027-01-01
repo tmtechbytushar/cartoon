@@ -10,6 +10,8 @@ const fs = require('fs');
 
 const SCOPE = 'https://www.googleapis.com/auth/drive.file';
 const FOLDER = 'ToonGram Backup';
+const SHEET = 'ToonGram ইউজার';
+const SHEET_TYPE = 'application/vnd.google-apps.spreadsheet';
 const KEEP = 30;
 const DAY_MS = 24 * 60 * 60 * 1000;
 const RETRY_MS = 60 * 60 * 1000;
@@ -23,6 +25,12 @@ class DriveError extends Error {}
 
 const pick = (user) => Object.fromEntries(FIELDS.filter((k) => user[k] !== undefined).map((k) => [k, user[k]]));
 const usersCopy = (users, now) => JSON.stringify({ format: FORMAT, madeAt: new Date(now).toISOString(), count: users.length, users: users.map(pick) }, null, 1);
+
+/** Names and addresses as a table. A name that begins like a formula must not run as one in the sheet. */
+function usersTable(users) {
+  const cell = (value) => `"${String(value || '').replace(/\s+/g, ' ').replace(/^[\s=+\-@]+/, '').replace(/"/g, '""')}"`;
+  return [['নাম', 'ইমেইল'], ...users.map((u) => [u.name, u.email])].map((row) => row.map(cell).join(',')).join('\r\n');
+}
 
 /** The users of a copy that the site no longer has. Nobody comes back as an admin. */
 function missingUsers(copy, current) {
@@ -65,6 +73,7 @@ function createDriveBackup({ file, secret, redirectUri, getUsers, fetchImpl = fe
       lastCount: s.lastCount || 0,
       lastError: s.lastError || '',
       folderUrl: s.folderId ? `https://drive.google.com/drive/folders/${s.folderId}` : '',
+      sheetUrl: s.sheetId ? `https://docs.google.com/spreadsheets/d/${s.sheetId}/edit` : '',
       keep: KEEP,
     };
   }
@@ -80,7 +89,7 @@ function createDriveBackup({ file, secret, redirectUri, getUsers, fetchImpl = fe
     const key = typed || (same ? old.clientSecret : '');
     if (!key) throw new DriveError('Client secret দিন।');
     access = { token: '', until: 0 };
-    write({ ...old, clientId: id, clientSecret: key, enabled: enabled !== false, ...(same ? {} : { refreshToken: '', folderId: '' }) });
+    write({ ...old, clientId: id, clientSecret: key, enabled: enabled !== false, ...(same ? {} : { refreshToken: '', folderId: '', sheetId: '' }) });
   }
 
   const sign = (body) => crypto.createHmac('sha256', secret).update(`drive-state:${body}`).digest();
@@ -141,8 +150,8 @@ function createDriveBackup({ file, secret, redirectUri, getUsers, fetchImpl = fe
     if (!String(data.scope || '').split(' ').includes(SCOPE)) throw new DriveError('Google-এর পাতায় Drive-এর অনুমতিতে টিক দিতে হবে। আবার চেষ্টা করুন।');
     if (!data.refresh_token) throw new DriveError('Google স্থায়ী অনুমতি দেয়নি। আবার চেষ্টা করুন।');
     access = { token: data.access_token, until: now() + (Number(data.expires_in) - 120) * 1000 };
-    // Maybe another Google account: its Drive has no folder yet
-    update({ refreshToken: data.refresh_token, folderId: '', lastError: '', lastTry: 0 });
+    // The folder and the sheet stay known; in another account's Drive they are not found and made anew
+    update({ refreshToken: data.refresh_token, lastError: '', lastTry: 0 });
   }
 
   async function drive(path, init = {}) {
@@ -161,16 +170,42 @@ function createDriveBackup({ file, secret, redirectUri, getUsers, fetchImpl = fe
     throw Object.assign(new DriveError(`Google Drive উত্তর দেয়নি (${res.status})। আবার চেষ্টা করুন।`), { status: res.status });
   }
 
+  async function exists(id) {
+    if (!id) return false;
+    try {
+      return !(await (await drive(`/drive/v3/files/${encodeURIComponent(id)}?fields=id,trashed`)).json()).trashed;
+    } catch (err) {
+      if (err.status === 404) return false;
+      throw err;
+    }
+  }
+
+  /** A new file: what it is called and where it goes, and its content. */
+  async function upload(meta, type, text) {
+    const edge = `toongram-${crypto.randomUUID()}`;
+    const part = (kind, body) => `--${edge}\r\nContent-Type: ${kind}\r\n\r\n${body}\r\n`;
+    const res = await drive('/upload/drive/v3/files?uploadType=multipart&fields=id', {
+      method: 'POST',
+      headers: { 'Content-Type': `multipart/related; boundary=${edge}` },
+      body: `${part('application/json; charset=UTF-8', JSON.stringify(meta))}${part(type, text)}--${edge}--`,
+    });
+    return (await res.json()).id;
+  }
+
+  /** One sheet that always shows today's users, at the same address. Google turns the table into a sheet. */
+  async function writeSheet(parent, users) {
+    const { sheetId } = read();
+    const type = 'text/csv; charset=UTF-8';
+    if (await exists(sheetId)) {
+      await drive(`/upload/drive/v3/files/${encodeURIComponent(sheetId)}?uploadType=media&fields=id`, { method: 'PATCH', headers: { 'Content-Type': type }, body: usersTable(users) });
+    } else {
+      update({ sheetId: await upload({ name: SHEET, mimeType: SHEET_TYPE, parents: [parent] }, type, usersTable(users)) });
+    }
+  }
+
   async function folder() {
     const { folderId } = read();
-    if (folderId) {
-      try {
-        const found = await (await drive(`/drive/v3/files/${encodeURIComponent(folderId)}?fields=id,trashed`)).json();
-        if (!found.trashed) return folderId;
-      } catch (err) {
-        if (err.status !== 404) throw err;
-      }
-    }
+    if (await exists(folderId)) return folderId;
     const made = await (await drive('/drive/v3/files?fields=id', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
@@ -181,7 +216,8 @@ function createDriveBackup({ file, secret, redirectUri, getUsers, fetchImpl = fe
   }
 
   async function copies(parent) {
-    const q = `'${parent}' in parents and trashed = false`;
+    // Not the sheet, nor anything the admin put there: old copies are deleted from this list
+    const q = `'${parent}' in parents and trashed = false and mimeType = 'application/json'`;
     const query = new URLSearchParams({ q, orderBy: 'createdTime desc', pageSize: '100', fields: 'files(id,name,size,createdTime)' });
     return (await (await drive(`/drive/v3/files?${query}`)).json()).files || [];
   }
@@ -194,15 +230,15 @@ function createDriveBackup({ file, secret, redirectUri, getUsers, fetchImpl = fe
       if (users.length === 0) throw new DriveError('ইউজারের তালিকা খালি, তাই ব্যাকআপ নেওয়া হয়নি।');
       const parent = await folder();
       const name = `toongram-users-${new Date(now()).toISOString().slice(0, 16).replace(/[:T]/g, '-')}.json`;
-      const edge = `toongram-${crypto.randomUUID()}`;
-      const part = (type, text) => `--${edge}\r\nContent-Type: ${type}\r\n\r\n${text}\r\n`;
-      await drive('/upload/drive/v3/files?uploadType=multipart&fields=id', {
-        method: 'POST',
-        headers: { 'Content-Type': `multipart/related; boundary=${edge}` },
-        body: `${part('application/json; charset=UTF-8', JSON.stringify({ name, parents: [parent] }))}${part('application/json', usersCopy(users, now()))}--${edge}--`,
-      });
+      await upload({ name, mimeType: 'application/json', parents: [parent] }, 'application/json', usersCopy(users, now()));
       update({ lastAt: new Date(now()).toISOString(), lastCount: users.length, lastError: '' });
-      // The copy is safe; tidying up may fail without harm
+      // The copy is safe from here on, whatever happens to the sheet
+      try {
+        await writeSheet(parent, users);
+      } catch (err) {
+        update({ lastError: `ব্যাকআপ হয়েছে, কিন্তু Google Sheet হালনাগাদ হয়নি। ${err instanceof DriveError ? err.message : ''}`.trim() });
+      }
+      // Tidying up may fail without harm
       try {
         for (const old of (await copies(parent)).slice(KEEP)) await drive(`/drive/v3/files/${encodeURIComponent(old.id)}`, { method: 'DELETE' });
       } catch {}
@@ -224,7 +260,7 @@ function createDriveBackup({ file, secret, redirectUri, getUsers, fetchImpl = fe
 
   return {
     status, saveClient, connectUrl, readState, finishConnect, backup, isDue,
-    list: async () => (read().folderId ? copies(read().folderId) : []),
+    list: async () => ((await exists(read().folderId)) ? copies(read().folderId) : []),
     readCopy: async (id) => {
       if (!/^[\w-]{10,100}$/.test(String(id || ''))) throw new DriveError('ব্যাকআপটা পাওয়া যায়নি।');
       return (await drive(`/drive/v3/files/${id}?alt=media`)).json().catch(() => null);
@@ -232,10 +268,10 @@ function createDriveBackup({ file, secret, redirectUri, getUsers, fetchImpl = fe
     async disconnect() {
       const { refreshToken } = read();
       access = { token: '', until: 0 };
-      update({ refreshToken: '', folderId: '', lastError: '' });
+      update({ refreshToken: '', folderId: '', sheetId: '', lastError: '' });
       if (refreshToken) await ask('https://oauth2.googleapis.com/revoke', { method: 'POST', body: new URLSearchParams({ token: refreshToken }) }).catch(() => {});
     },
   };
 }
 
-module.exports = { createDriveBackup, missingUsers, usersCopy, DriveError, SCOPE, KEEP };
+module.exports = { createDriveBackup, missingUsers, usersCopy, usersTable, DriveError, SCOPE, KEEP };

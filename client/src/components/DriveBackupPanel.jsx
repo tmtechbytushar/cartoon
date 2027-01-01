@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from 'react';
-import { CloudUpload, RotateCcw } from 'lucide-react';
+import { CloudUpload, RotateCcw, Table } from 'lucide-react';
 import { driveCall } from '../api';
 import { DriveGuide } from './VoiceKeyGuide';
 
@@ -65,6 +65,7 @@ export default function DriveBackupPanel({ onShowToast, onRestored }) {
         </div>
         <p className="helper-note">
           ইউজারের নাম, ইমেইল আর লগইনের তথ্য দিনে একবার আপনার নিজের Google Drive-এ জমা হয়। শেষ {bn(drive.keep)}টা কপি থাকে।
+          সাথে একটা Google Sheet-এ সবার নাম আর ইমেইল থাকে, প্রতিবার ব্যাকআপে সেটা নতুন হয়। Sheet-এ নিজে কিছু লিখলে পরের ব্যাকআপে মুছে যাবে।
         </p>
         <DriveGuide redirectUri={drive.redirectUri} />
 
@@ -93,6 +94,11 @@ export default function DriveBackupPanel({ onShowToast, onRestored }) {
             শেষ ব্যাকআপ: <b>{when(drive.lastAt)}</b>{drive.lastAt && `, ${bn(drive.lastCount)} জন ইউজার`}
             {drive.folderUrl && <> • <a href={drive.folderUrl} target="_blank" rel="noopener noreferrer">Drive-এ দেখুন</a></>}
           </p>
+          {drive.sheetUrl && (
+            <a href={drive.sheetUrl} target="_blank" rel="noopener noreferrer" className="btn-secondary btn-full" style={{ marginTop: 8 }}>
+              <Table size={14} /> নাম ও ইমেইলের Google Sheet খুলুন
+            </a>
+          )}
           {drive.lastError && !error && <div className="or-error-banner" role="alert">{drive.lastError}</div>}
           <label style={{ display: 'flex', gap: 8, alignItems: 'center', margin: '8px 0' }}>
             <input type="checkbox" checked={drive.enabled} disabled={Boolean(busy)} onChange={(e) => { const enabled = e.target.checked; run('save', async () => show((await save({ clientId: drive.clientId, clientSecret: '', enabled })).drive)); }} />

@@ -3,14 +3,14 @@ const assert = require('node:assert/strict');
 const fs = require('fs');
 const os = require('os');
 const path = require('path');
-const { createDriveBackup, missingUsers, SCOPE, KEEP } = require('./driveBackup');
+const { createDriveBackup, missingUsers, usersTable, SCOPE, KEEP } = require('./driveBackup');
 
 const CLIENT = { clientId: '1234567890-abc.apps.googleusercontent.com', clientSecret: 'GOCSPX-very-secret-0123' };
 const USERS = [{ id: 'a', googleSub: '1', email: 'a@example.com', name: 'ক', role: 'admin', fcmTokens: ['push-token'], other: 'x' }];
 
 /** A small Google: answers like the real one, and remembers the files. */
 function fakeGoogle() {
-  const g = { files: [], folders: 0, grant: 'ok', scope: SCOPE, refuse: null, calls: [] };
+  const g = { files: [], sheets: {}, folders: 0, grant: 'ok', scope: SCOPE, refuse: null, calls: [] };
   const answer = (data, status = 200) => new Response(status === 204 ? null : JSON.stringify(data), { status });
   g.fetch = async (url, init = {}) => {
     const u = new URL(url);
@@ -20,11 +20,20 @@ function fakeGoogle() {
     if (u.pathname === '/revoke') return answer({});
     if (g.refuse) return answer({ error: { errors: [{ reason: g.refuse }] } }, 403);
     if (u.pathname.startsWith('/upload/')) {
+      if (method === 'PATCH') { g.sheets[u.pathname.split('/files/')[1]] = init.body; return answer({}); }
       const text = init.body.split('\r\n\r\n')[2].split('\r\n--')[0];
+      if (init.body.includes('google-apps.spreadsheet')) {
+        if (g.noSheet) return answer({}, 500);
+        const sheet = `sheet-${g.calls.length}`;
+        g.sheets[sheet] = text;
+        return answer({ id: sheet });
+      }
       g.files.unshift({ id: `file-number-${g.calls.length}`, name: JSON.parse(init.body.split('\r\n\r\n')[1].split('\r\n')[0]).name, text });
       return answer({ id: g.files[0].id });
     }
     const id = u.pathname.split('/files/')[1];
+    if (!id && method === 'GET') assert.match(u.searchParams.get('q'), /mimeType = 'application\/json'/);
+    if (id?.startsWith('sheet-')) return g.sheets[id] ? answer({ id, trashed: false }) : answer({}, 404);
     if (!id) return method === 'POST' ? answer({ id: `folder-${++g.folders}` }) : answer({ files: g.files.map(({ text, ...f }) => f) });
     if (id.startsWith('folder-')) return answer({ id, trashed: false });
     if (method === 'DELETE') { g.files = g.files.filter((f) => f.id !== id); return answer(null, 204); }
@@ -142,4 +151,31 @@ test('only lost users come back, and never as admins', async (t) => {
   assert.deepEqual(missingUsers(copy, copy.users), []);
   assert.throws(() => missingUsers({ users: [] }, []), /ব্যাকআপ নয়/);
   await assert.rejects(backup.readCopy('../x'), /পাওয়া যায়নি/);
+});
+
+test('one sheet shows the names and addresses, and keeps its address', async (t) => {
+  const users = [{ id: 'a', email: 'a@example.com', name: 'রহিম "ক", খ' }];
+  const { backup, google } = await connected(t, users);
+  await backup.backup();
+  const url = backup.status().sheetUrl;
+  users.push({ id: 'b', email: 'b@example.com', name: '=HYPERLINK(1)' });
+  await backup.backup();
+  await backup.finishConnect('code');
+  await backup.backup();
+  assert.equal(backup.status().sheetUrl, url);
+  assert.deepEqual(Object.values(google.sheets), ['"নাম","ইমেইল"\r\n"রহিম ""ক"", খ","a@example.com"\r\n"HYPERLINK(1)","b@example.com"']);
+  // Deleted by the admin: a new one is made
+  google.sheets = {};
+  await backup.backup();
+  assert.equal(Object.keys(google.sheets).length, 1);
+  assert.equal(usersTable([]), '"নাম","ইমেইল"');
+});
+
+test('a sheet that fails does not spoil the copy, and the admin hears of it', async (t) => {
+  const { backup, google } = await connected(t);
+  google.noSheet = true;
+  assert.equal(await backup.backup(), 1);
+  assert.equal(google.files.length, 1);
+  assert.match(backup.status().lastError, /ব্যাকআপ হয়েছে/);
+  assert.equal(backup.isDue(), false);
 });
