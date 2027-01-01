@@ -45,6 +45,7 @@ const { createJsonStore } = require('./jsonStore');
 const androidApp = require('./androidApp');
 const visits = require('./visits');
 const windowsLogin = require('./windowsLogin');
+const { createDriveBackup, missingUsers, DriveError } = require('./driveBackup');
 
 const app = express();
 app.set('trust proxy', 1);
@@ -184,7 +185,8 @@ function base64DecodedBytes(value) {
 }
 
 // --- Simple in-memory rate limiter ------------------------------------------
-function rateLimit({ windowMs, max, keyFn, message }) {
+/** With `failuresOnly` a request that went well is given back, so people who share an address do not lock each other out. */
+function rateLimit({ windowMs, max, keyFn, message, failuresOnly = false }) {
   const hits = new Map();
   setInterval(() => {
     const now = Date.now();
@@ -199,9 +201,14 @@ function rateLimit({ windowMs, max, keyFn, message }) {
       hits.set(key, entry);
     }
     entry.count += 1;
-    if (entry.count > max) {
+    if (entry.count > (typeof max === 'function' ? max(req) : max)) {
       res.setHeader('Retry-After', Math.ceil((entry.reset - now) / 1000));
       return res.status(429).json({ error: message });
+    }
+    if (failuresOnly) {
+      res.on('finish', () => {
+        if (res.statusCode < 400) entry.count -= 1;
+      });
     }
     next();
   };
@@ -209,7 +216,8 @@ function rateLimit({ windowMs, max, keyFn, message }) {
 
 const apiRateLimit = rateLimit({
   windowMs: 60 * 1000,
-  max: 300,
+  // Visitors behind one mobile network share an address; each of them asks three or four times
+  max: (req) => (sessionOf(req) ? 300 : 900),
   // Behind the hosting proxy req.ip may be shared, so a signed-in user counts on their own.
   // Only a genuine session does: made-up tokens would otherwise each get a fresh allowance.
   keyFn: (req) => {
@@ -252,6 +260,7 @@ const ttsSiteRateLimit = rateLimit({
 const authRateLimit = rateLimit({
   windowMs: 15 * 60 * 1000,
   max: 30,
+  failuresOnly: true,
   keyFn: (req) => `auth:${req.ip}`,
   message: 'Too many login attempts. একটু পরে আবার চেষ্টা করুন।',
 });
@@ -1087,6 +1096,9 @@ app.get('/api/v1/admin/overview', requireAdmin, (req, res) => {
   });
 });
 
+const ONLY_OWNER = 'অ্যাডমিন বানানো, বদলানো বা সরানো শুধু মূল অ্যাডমিন পারেন।';
+const mayChange = (admin, target) => isAdminEmail(admin.email) || (target.role !== 'admin' && !isAdminEmail(target.email));
+
 app.patch('/api/v1/admin/users/:id', requireAdmin, (req, res) => {
   const db = loadDb();
   const target = db.users.find((u) => u.id === req.params.id);
@@ -1094,6 +1106,9 @@ app.patch('/api/v1/admin/users/:id', requireAdmin, (req, res) => {
 
   const isTargetSuper = isAdminEmail(target.email);
   const { status, blockReason, role, plan, permissions } = req.body || {};
+  if (!mayChange(req.user, target) || (role === 'admin' && !isAdminEmail(req.user.email))) {
+    return res.status(403).json({ error: ONLY_OWNER });
+  }
 
   if (status !== undefined) {
     if (isTargetSuper && status === 'blocked') {
@@ -1129,6 +1144,7 @@ app.delete('/api/v1/admin/users/:id', requireAdmin, (req, res) => {
   if (isAdminEmail(target.email)) {
     return res.status(400).json({ error: 'Primary Super Admin ডিলিট করা যাবে না!' });
   }
+  if (!mayChange(req.user, target)) return res.status(403).json({ error: ONLY_OWNER });
 
   db.users = db.users.filter((u) => u.id !== target.id);
   db.projects = db.projects.filter((p) => p.ownerId !== target.id);
@@ -1161,6 +1177,74 @@ app.put('/api/v1/admin/settings', requireAdmin, (req, res) => {
     },
   });
 });
+
+// ---------------------------------------------------------------------------
+// Copies of the user list in the main admin's Google Drive, see driveBackup.js
+// ---------------------------------------------------------------------------
+const DRIVE_CALLBACK = '/api/v1/admin/drive/callback';
+const driveBackup = createDriveBackup({
+  file: path.join(DATA_DIR, 'google-drive.json'),
+  secret: JWT_SECRET,
+  redirectUri: `${PUBLIC_URL}${DRIVE_CALLBACK}`,
+  getUsers: () => loadDb().users,
+});
+const driveStatus = () => driveBackup.status(getConfiguredGoogleClientId());
+
+/** All users' names and addresses go out here, so other admins may not point it at a Drive of their own. */
+const requireOwner = [requireAdmin, (req, res, next) => (isAdminEmail(req.user.email) ? next() : res.status(403).json({ error: 'এটা শুধু মূল অ্যাডমিন করতে পারেন।' }))];
+const driveRoute = (job) => async (req, res) => {
+  try {
+    res.json({ ok: true, ...(await job(req)) });
+  } catch (err) {
+    if (!(err instanceof DriveError)) console.error('Drive backup failed:', err.message);
+    res.status(err instanceof DriveError ? 400 : 500).json({ error: err instanceof DriveError ? err.message : 'কাজটা হয়নি। আবার চেষ্টা করুন।' });
+  }
+};
+
+app.get('/api/v1/admin/drive', requireOwner, (req, res) => res.json({ ok: true, drive: driveStatus() }));
+app.put('/api/v1/admin/drive', requireOwner, driveRoute((req) => {
+  driveBackup.saveClient(req.body);
+  return { drive: driveStatus() };
+}));
+app.delete('/api/v1/admin/drive', requireOwner, driveRoute(async () => {
+  await driveBackup.disconnect();
+  return { drive: driveStatus() };
+}));
+app.post('/api/v1/admin/drive/connect', requireOwner, driveRoute((req) => ({ url: driveBackup.connectUrl(req.user.id) })));
+app.post('/api/v1/admin/drive/backup', requireOwner, driveRoute(async () => ({ count: await driveBackup.backup(), drive: driveStatus() })));
+app.get('/api/v1/admin/drive/copies', requireOwner, driveRoute(async () => ({ copies: await driveBackup.list() })));
+app.post('/api/v1/admin/drive/restore', requireOwner, driveRoute(async (req) => {
+  const copy = await driveBackup.readCopy(req.body?.id);
+  const db = loadDb();
+  const back = missingUsers(copy, db.users);
+  if (back.length > 0) {
+    db.users.push(...back);
+    saveDb(db);
+  }
+  return { added: back.length };
+}));
+// Google sends the admin's browser here. It carries no session, so the signed state says who began it.
+app.get(DRIVE_CALLBACK, authRateLimit, async (req, res) => {
+  let result = 'ok';
+  try {
+    const adminId = driveBackup.readState(req.query.state);
+    const admin = loadDb().users.find((u) => u.id === adminId);
+    if (!admin || !isAdminEmail(admin.email) || typeof req.query.code !== 'string') throw new DriveError('অনুমতি দেওয়া হয়নি বা সময় শেষ। আবার চেষ্টা করুন।');
+    await driveBackup.finishConnect(req.query.code);
+  } catch (err) {
+    if (!(err instanceof DriveError)) console.error('Connecting Drive failed:', err.message);
+    result = err instanceof DriveError ? err.message : 'যুক্ত করা যায়নি। আবার চেষ্টা করুন।';
+  }
+  res.setHeader('Cache-Control', 'no-store');
+  res.redirect(303, `/?${new URLSearchParams({ drive: result })}`);
+});
+
+/** Once a day, also after the hosting has put the site to sleep for a while. */
+const driveCheck = () => {
+  if (driveBackup.isDue()) driveBackup.backup().catch((err) => console.error('Daily Drive backup failed:', err.message));
+};
+setTimeout(driveCheck, 60 * 1000).unref();
+setInterval(driveCheck, 15 * 60 * 1000).unref();
 
 app.put('/api/v1/admin/adsense', requireAdmin, (req, res) => {
   const { value, error } = validateAdsense(req.body);
@@ -2192,12 +2276,21 @@ async function handleOpenRouterModels(req, res) {
 app.post('/api/v1/openrouter/models', requireAuth, uploadRateLimit, handleOpenRouterModels);
 app.get('/api/v1/openrouter/models', requireAuth, uploadRateLimit, handleOpenRouterModels);
 
+/** Listed like every other recording, so it is removed together with its owner. */
 function saveTtsAudioWithQuota(userId, filename, buf) {
   const db = loadDb();
   const quotaMsg = quotaError(db, userId, buf.length);
   if (quotaMsg) return quotaMsg;
   fs.writeFileSync(path.join(UPLOADS_DIR, filename), buf);
   addStorageUsage(db, userId, buf.length);
+  db.voices.unshift({
+    id: path.parse(filename).name,
+    ownerId: userId,
+    storageBytes: buf.length,
+    filename,
+    audioUrl: `/uploads/audio/${filename}`,
+    createdAt: new Date().toISOString(),
+  });
   saveDb(db);
   return null;
 }

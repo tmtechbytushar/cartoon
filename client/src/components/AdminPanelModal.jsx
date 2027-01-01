@@ -1,6 +1,7 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import {
   AppWindow,
+  CloudUpload,
   X,
   ShieldCheck,
   Users,
@@ -36,6 +37,7 @@ import { AdsenseGuide, AzureGuide } from './VoiceKeyGuide';
 import SeoPanel from './SeoPanel';
 import PopupsPanel from './PopupsPanel';
 import AndroidAppPanel from './AndroidAppPanel';
+import DriveBackupPanel from './DriveBackupPanel';
 
 function parseFirebaseSnippet(raw) {
   const out = {};
@@ -58,8 +60,11 @@ function parseFirebaseSnippet(raw) {
 
 const USERS_PER_PAGE = 25;
 
+/** Google's permission page sends the admin back with the outcome in the address. */
+const driveAnswer = () => new URLSearchParams(window.location.search).get('drive');
+
 export default function AdminPanelModal({ isOpen, onClose, currentUser, onShowToast }) {
-  const [tab, setTab] = useState('users'); // 'users' | 'notifications' | 'firebase' | 'settings'
+  const [tab, setTab] = useState(() => (driveAnswer() ? 'drive' : 'users')); // 'users' | 'notifications' | 'firebase' | 'settings'
   const [loading, setLoading] = useState(false);
   const [overview, setOverview] = useState(null);
   const [errorMsg, setErrorMsg] = useState('');
@@ -145,6 +150,14 @@ export default function AdminPanelModal({ isOpen, onClose, currentUser, onShowTo
       loadDashboard();
     }
   }, [isOpen]);
+
+  useEffect(() => {
+    const answer = driveAnswer();
+    if (!answer) return;
+    window.history.replaceState(null, '', window.location.pathname);
+    if (answer === 'ok') onShowToast?.('Google Drive যুক্ত হয়েছে। এবার "এখনই ব্যাকআপ নিন" চাপুন।');
+    else onShowToast?.(answer.slice(0, 200), 'error');
+  }, []);
 
   const filteredUsers = useMemo(() => {
     const list = overview?.users || [];
@@ -261,7 +274,9 @@ export default function AdminPanelModal({ isOpen, onClose, currentUser, onShowTo
         ...prev,
         notifications: (prev?.notifications || []).filter((n) => n.id !== id),
       }));
-    } catch {}
+    } catch (err) {
+      if (onShowToast) onShowToast(err.message, 'error');
+    }
   };
 
   const handleAutoParseSnippet = (val) => {
@@ -493,6 +508,11 @@ export default function AdminPanelModal({ isOpen, onClose, currentUser, onShowTo
           >
             <Settings size={14} /> Site & Cache
           </button>
+          {currentUser?.isSuperAdmin && (
+            <button type="button" className={`tab-pill ${tab === 'drive' ? 'active' : ''}`} onClick={() => setTab('drive')}>
+              <CloudUpload size={14} /> Drive ব্যাকআপ
+            </button>
+          )}
         </div>
 
         <div className="modal-body admin-modal-body">
@@ -1026,6 +1046,8 @@ export default function AdminPanelModal({ isOpen, onClose, currentUser, onShowTo
               </div>
             </form>
           )}
+
+          {tab === 'drive' && currentUser?.isSuperAdmin && <DriveBackupPanel onShowToast={onShowToast} onRestored={loadDashboard} />}
 
           {tab === 'app' && overview && (
             <AndroidAppPanel

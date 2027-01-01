@@ -131,7 +131,7 @@ function createPublicPages({ getSettings, publicUrl, onProduction = () => true }
     const link = (href, text) => `<a href="${href}"${req.path === href ? ' aria-current="page"' : ''}>${text}</a>`;
     res.status(status).setHeader('Cache-Control', 'public, max-age=300');
     res.type('html').send(`<!DOCTYPE html>
-<html lang="bn"><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<html lang="bn"><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1"><link rel="icon" type="image/png" href="/icon-192.png">
 ${head}
 ${ads.publisherId ? `<meta name="google-adsense-account" content="ca-pub-${esc(ads.publisherId)}">` : ''}
 ${ad ? `<script async src="https://pagead2.googlesyndication.com/pagead/js/adsbygoogle.js?client=ca-pub-${esc(ads.publisherId)}" crossorigin="anonymous"></script>` : ''}
@@ -207,7 +207,7 @@ ${s.parts.map((p, n) => `<section class="scene"><img src="${p.image}" alt="${esc
   router.get('/privacy', (req, res) =>
     page(req, res, {
       title: 'গোপনীয়তা নীতি', description: 'ToonGram Studio কোন তথ্য নেয়, কেন নেয়, আর বিজ্ঞাপন ও কুকি কীভাবে কাজ করে।',
-      body: () => `<article class="text"><h1>গোপনীয়তা নীতি</h1><p class="meta">সর্বশেষ হালনাগাদ: ২৪ ডিসেম্বর ২০২৬</p>
+      body: () => `<article class="text"><h1>গোপনীয়তা নীতি</h1><p class="meta">সর্বশেষ হালনাগাদ: ২ জানুয়ারি ২০২৭</p>
 <h2>লগইন করলে যা নিই</h2><p>গল্প পড়তে লগইন লাগে না। স্টুডিও ব্যবহার করতে Google দিয়ে লগইন করলে আমরা আপনার নাম, ইমেইল, প্রোফাইল ছবি আর Google অ্যাকাউন্টের পরিচিতি নম্বর রাখি। কবে অ্যাকাউন্ট খুলেছেন আর শেষ কবে ঢুকেছেন, সেটাও থাকে। আপনার Google পাসওয়ার্ড আমরা কখনো পাই না।</p>
 <h2>যা আপনার ডিভাইসে থাকে</h2><p>আপনার প্রজেক্ট, নিজের আনা চরিত্র, রেকর্ড করা কণ্ঠ আর নিজের বসানো API key আপনার ব্রাউজারে জমা থাকে। আপনাকে লগইন রাখার তথ্যও সেখানেই থাকে। ব্রাউজারের ডেটা মুছলে এগুলো মুছে যায়।</p>
 <h2>AI কণ্ঠ</h2><p>AI কণ্ঠ বানাতে চাইলে আপনার লেখা সংলাপ সেই সেবার কাছে পাঠানো হয় যেটা আপনি বেছে নেন, যেমন Microsoft Azure, OpenRouter বা Cartesia। সংলাপে ব্যক্তিগত তথ্য না লেখাই ভালো।</p>
@@ -215,6 +215,7 @@ ${s.parts.map((p, n) => `<section class="scene"><img src="${p.image}" alt="${esc
 <h2>নোটিফিকেশন</h2><p>আপনি অনুমতি দিলে নোটিফিকেশন পাঠানোর জন্য Google Firebase-এর একটা টোকেন রাখা হয়। ব্রাউজারের সেটিংস থেকে যেকোনো সময় অনুমতি তুলে নিতে পারবেন।</p>
 <h2>বিজ্ঞাপন ও কুকি</h2><p>এই সাইটে Google AdSense-এর বিজ্ঞাপন দেখানো হতে পারে।</p><ul><li>Google-সহ তৃতীয় পক্ষের বিজ্ঞাপনদাতারা কুকি ব্যবহার করে এই সাইটে বা অন্য সাইটে আপনার আগের ভিজিটের ভিত্তিতে বিজ্ঞাপন দেখাতে পারে।</li><li>বিজ্ঞাপনের কুকি দিয়ে Google ও তার অংশীদাররা এই সাইট এবং ইন্টারনেটের অন্য সাইটে আপনার ভিজিট অনুযায়ী বিজ্ঞাপন দেখাতে পারে।</li><li><a href="https://myadcenter.google.com/" rel="noopener">Google-এর বিজ্ঞাপন সেটিংস</a> থেকে আপনার পছন্দ অনুযায়ী বিজ্ঞাপন বন্ধ করতে পারবেন। অন্য কোম্পানির জন্য <a href="https://www.aboutads.info/" rel="noopener">aboutads.info</a> দেখুন।</li><li>Google এই তথ্য কীভাবে ব্যবহার করে, তা <a href="https://policies.google.com/technologies/partner-sites" rel="noopener">Google-এর এই পাতায়</a> লেখা আছে।</li></ul>
 <h2>অন্য কাউকে তথ্য দেওয়া</h2><p>আমরা আপনার নাম বা ইমেইল বিক্রি করি না। ওপরে লেখা সেবাগুলো আর আইন অনুযায়ী বাধ্য হলে ছাড়া কারও সাথে ভাগ করি না।</p>
+<h2>ব্যাকআপ</h2><p>তথ্য হারিয়ে গেলে ফেরত আনার জন্য লগইনের তথ্যের একটা কপি সাইটের মালিকের নিজের Google Drive-এ রাখা হতে পারে। সেখানে শুধু শেষ কিছু দিনের কপি থাকে।</p>
 <h2>তথ্য মুছে ফেলা</h2><p>আপনার অ্যাকাউন্টের তথ্য দেখতে বা মুছে ফেলতে চাইলে আমাদের জানান।${readAdsense(getSettings()).contactEmail ? ' ঠিকানা আছে <a href="/contact">যোগাযোগ</a> পাতায়।' : ''}</p></article>`,
     })
   );

@@ -107,9 +107,15 @@ export async function createWindowsCode(challenge) {
 export async function fetchCurrentUser() {
   const token = getStoredAuthToken();
   if (!token) return null;
-  const res = await fetch(`${API_BASE}/auth/me`, {
-    headers: authHeaders(),
-  });
+  const ask = () => fetch(`${API_BASE}/auth/me`, { headers: authHeaders() }).catch(() => null);
+  let res = await ask();
+  // A short break in the connection or a busy server must not look like being logged out
+  for (const wait of [800, 2500]) {
+    if (res && (res.status < 500 || res.status === 503) && res.status !== 429) break;
+    await new Promise((r) => setTimeout(r, wait));
+    res = await ask();
+  }
+  if (!res) return null;
   if (res.status === 401) {
     clearStoredAuthToken();
     return null;
@@ -563,6 +569,18 @@ async function popupRequest(path, method, body) {
 }
 export const adminSavePopups = async (popups) => (await popupRequest('', 'PUT', { popups })).popups;
 export const adminSavePopupImage = async (image) => (await popupRequest('/image', 'POST', { image })).image;
+
+/** Everything about the Google Drive copies goes through one address. */
+export async function driveCall(method, path = '', body) {
+  const res = await fetch(`${API_BASE}/admin/drive${path}`, {
+    method,
+    headers: authHeaders(body ? { 'Content-Type': 'application/json' } : {}),
+    ...(body ? { body: JSON.stringify(body) } : {}),
+  });
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok) throw new Error(data.error || 'কাজটা হয়নি। আবার চেষ্টা করুন।');
+  return data;
+}
 
 export async function adminSaveAdsense(payload) {
   const res = await fetch(`${API_BASE}/admin/adsense`, {

@@ -23,7 +23,10 @@ function loadGoogleIdentityScript() {
     script.async = true;
     script.defer = true;
     script.onload = () => resolve(window.google);
-    script.onerror = () => reject(new Error('Could not connect to accounts.google.com'));
+    script.onerror = () => {
+      script.remove(); // or the next try would wait for it forever
+      reject(new Error('Google-এ পৌঁছানো যাচ্ছে না। ইন্টারনেট দেখে পাতাটি আবার খুলুন।'));
+    };
     document.head.appendChild(script);
   });
 }

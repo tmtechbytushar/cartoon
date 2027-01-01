@@ -23,7 +23,10 @@ function loadScriptOnce(src) {
       s.dataset.loaded = '1';
       resolve();
     };
-    s.onerror = () => reject(new Error(`Failed to load ${src}`));
+    s.onerror = () => {
+      s.remove(); // or the next try would wait for it forever
+      reject(new Error(`Failed to load ${src}`));
+    };
     document.head.appendChild(s);
   });
 }
