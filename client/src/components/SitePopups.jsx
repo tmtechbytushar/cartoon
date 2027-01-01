@@ -4,6 +4,8 @@ import { deviceOf, isQuiet, remember } from '../engine/popupRules';
 import PopupView from './PopupView';
 
 const SEEN = 'toongram_popups_seen';
+// The visitor sees the site first
+const WAIT_MS = 5800;
 const readSeen = () => {
   try {
     const seen = JSON.parse(localStorage.getItem(SEEN)) || {};
@@ -21,15 +23,15 @@ export default function SitePopups() {
 
   useEffect(() => {
     let gone = false;
-    fetchPopups()
+    const timer = setTimeout(() => fetchPopups()
       .then((all) => {
         const device = deviceOf(navigator.userAgent, navigator.maxTouchPoints);
         const seen = readSeen();
         if (!gone) setQueue(all.filter((p) => device.includes(p.audience) && !isQuiet(p, seen[p.id])));
       })
       // The studio works without them
-      .catch(() => {});
-    return () => { gone = true; };
+      .catch(() => {}), WAIT_MS);
+    return () => { gone = true; clearTimeout(timer); };
   }, []);
 
   const now = queue[0];
