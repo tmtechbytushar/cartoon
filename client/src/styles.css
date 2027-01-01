@@ -3620,7 +3620,7 @@ body.asset-dragging .timeline-panel {
 
 .admin-kpi-strip {
   display: grid;
-  grid-template-columns: repeat(4, 1fr);
+  grid-template-columns: repeat(6, 1fr);
   gap: 8px;
   padding: 10px 18px;
   background: #090d16;

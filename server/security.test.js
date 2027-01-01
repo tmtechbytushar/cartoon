@@ -71,6 +71,19 @@ test.after(() => {
   fs.rmSync(dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 });
 });
 
+test('the admin sees who uses the app and who uses a browser', async () => {
+  const count = async () => (await call('GET', '/api/v1/admin/overview', { as: 'admin' })).json.stats.visitors;
+  const old = await count();
+  const web = { 'user-agent': 'Mozilla/5.0 Chrome/140' };
+  await call('GET', '/api/v1/auth/me', { as: 'a', headers: web });
+  await call('GET', '/api/v1/notifications', { as: 'a', headers: { 'user-agent': 'ToonGram' } });
+  await call('GET', '/api/v1/notifications', { as: 'b', headers: { 'user-agent': 'ToonGram' } });
+  const now = await count();
+  assert.deepEqual([now.app - old.app, now.web - old.web, now.both - old.both, now.today - old.today], [2, 1, 1, 2]);
+  const me = (await call('GET', '/api/v1/auth/me', { as: 'a', headers: web })).json.user;
+  assert.equal('seen' in me, false);
+});
+
 test('nobody outside can change the Google client ID', async () => {
   for (const headers of [{}, { 'x-forwarded-host': 'localhost' }, { host: 'localhost' }]) {
     const res = await call('POST', '/api/v1/auth/setup-client-id', { headers, body: { googleClientId: 'evil.apps.googleusercontent.com' } });

@@ -42,6 +42,7 @@ const { createPublicPages, EDITABLE_PAGES } = require('./publicPages');
 const { HOME, SHARE_IMAGE_PATTERN, readSeo, validateSeo, readShareImage, homePage, seoForAdmin } = require('./seo');
 const { createJsonStore } = require('./jsonStore');
 const androidApp = require('./androidApp');
+const visits = require('./visits');
 
 const app = express();
 app.set('trust proxy', 1);
@@ -357,6 +358,7 @@ function extractUserFromReq(req) {
   if (!decoded?.sub) return null;
   const db = loadDb();
   req.siteSettings = db.settings;
+  req.loadedDb = db;
   return db.users.find((u) => u.id === decoded.sub) || null;
 }
 
@@ -389,6 +391,7 @@ function requireAuth(req, res, next) {
         'সাইটে বর্তমানে রক্ষণাবেক্ষণের কাজ চলছে। অনুগ্রহ করে কিছুক্ষণ পর চেষ্টা করুন।',
     });
   }
+  if (visits.markSeen(user, req.headers['user-agent'])) saveDb(req.loadedDb);
   req.user = user;
   req.isAdmin = isAdmin;
   next();
@@ -635,9 +638,10 @@ app.post('/api/v1/auth/google', authRateLimit, async (req, res) => {
           canAiVoice: true,
         },
         fcmTokens: [],
-        createdAt: now,
-        lastLoginAt: now,
       };
+      visits.markSeen(user, req.headers['user-agent']);
+      user.createdAt = now;
+      user.lastLoginAt = now;
       db.users.push(user);
     } else {
       user.googleSub = googleSub;
@@ -647,6 +651,7 @@ app.post('/api/v1/auth/google', authRateLimit, async (req, res) => {
         user.role = 'admin';
         user.status = 'active';
       }
+      visits.markSeen(user, req.headers['user-agent']);
       user.lastLoginAt = now;
     }
 
@@ -992,13 +997,12 @@ app.post('/api/v1/notifications/mark-read', requireAuth, (req, res) => {
 app.get('/api/v1/admin/overview', requireAdmin, (req, res) => {
   const db = loadDb();
   const nowMs = Date.now();
-  const dayAgoIso = new Date(nowMs - 24 * 60 * 60 * 1000).toISOString();
 
   const users = db.users
-    .map((u) => formatPublicUser(u))
+    .map((u) => ({ ...formatPublicUser(u), seen: visits.seenOf(u) }))
     .sort((a, b) => String(b.lastLoginAt || '').localeCompare(String(a.lastLoginAt || '')));
 
-  const active24h = users.filter((u) => u.lastLoginAt && u.lastLoginAt >= dayAgoIso).length;
+  const visitors = visits.countVisits(db.users, nowMs);
   const blockedCount = users.filter((u) => u.status === 'blocked').length;
   const fcmSubscribers = users.filter((u) => u.fcmConnected).length;
 
@@ -1016,7 +1020,8 @@ app.get('/api/v1/admin/overview', requireAdmin, (req, res) => {
     adminEmail: PRIMARY_ADMIN_EMAIL,
     stats: {
       totalUsers: users.length,
-      active24h,
+      active24h: visitors.today,
+      visitors,
       blockedCount,
       fcmSubscribers,
       totalNotifications: (db.notifications || []).length,

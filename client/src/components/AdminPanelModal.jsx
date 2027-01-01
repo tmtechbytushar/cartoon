@@ -64,7 +64,7 @@ export default function AdminPanelModal({ isOpen, onClose, currentUser, onShowTo
 
   // Users Filter State
   const [userSearch, setUserSearch] = useState('');
-  const [userFilter, setUserFilter] = useState('all'); // 'all' | 'active' | 'vip' | 'blocked'
+  const [userFilter, setUserFilter] = useState('all'); // 'all' | 'app' | 'web' | 'active' | 'vip' | 'blocked'
   const [busyUserId, setBusyUserId] = useState('');
   const [usersShown, setUsersShown] = useState(USERS_PER_PAGE);
 
@@ -151,6 +151,8 @@ export default function AdminPanelModal({ isOpen, onClose, currentUser, onShowTo
       if (userFilter === 'blocked' && u.status !== 'blocked') return false;
       if (userFilter === 'active' && u.status === 'blocked') return false;
       if (userFilter === 'vip' && u.plan !== 'vip') return false;
+      if (userFilter === 'app' && !u.seen?.app) return false;
+      if (userFilter === 'web' && !u.seen?.web) return false;
       if (!q) return true;
       return (
         String(u.name || '').toLowerCase().includes(q) ||
@@ -172,7 +174,7 @@ export default function AdminPanelModal({ isOpen, onClose, currentUser, onShowTo
       const res = await adminUpdateUser(u.id, patch);
       setOverview((prev) => ({
         ...prev,
-        users: (prev?.users || []).map((x) => (x.id === u.id ? res.user : x)),
+        users: (prev?.users || []).map((x) => (x.id === u.id ? { ...x, ...res.user } : x)),
       }));
       if (successMsg && onShowToast) onShowToast(successMsg);
     } catch (err) {
@@ -396,6 +398,18 @@ export default function AdminPanelModal({ isOpen, onClose, currentUser, onShowTo
             <small>{stats.active24h ?? 0} active today</small>
           </div>
           <div className="admin-kpi-box">
+            <span>📱 App Users</span>
+            <strong>{stats.visitors?.app ?? 0}</strong>
+            <small>{stats.visitors?.appToday ?? 0} active today</small>
+          </div>
+          <div className="admin-kpi-box">
+            <span>🌐 Web Users</span>
+            <strong>{stats.visitors?.web ?? 0}</strong>
+            <small>
+              {stats.visitors?.webToday ?? 0} active today • {stats.visitors?.both ?? 0} use both
+            </small>
+          </div>
+          <div className="admin-kpi-box">
             <span>FCM Push Devices</span>
             <strong>{stats.fcmSubscribers ?? 0}</strong>
             <small>{overview?.firebaseStatus?.fcmServerConfigured ? 'Firebase FCM Ready' : 'In-App Active'}</small>
@@ -491,6 +505,8 @@ export default function AdminPanelModal({ isOpen, onClose, currentUser, onShowTo
                 <div className="filter-pills">
                   {[
                     { id: 'all', label: 'All' },
+                    { id: 'app', label: '📱 App' },
+                    { id: 'web', label: '🌐 Web' },
                     { id: 'active', label: 'Active' },
                     { id: 'vip', label: 'VIP' },
                     { id: 'blocked', label: 'Blocked' },
@@ -546,6 +562,8 @@ export default function AdminPanelModal({ isOpen, onClose, currentUser, onShowTo
                           <small className="admin-user-meta">
                             Last login:{' '}
                             {u.lastLoginAt ? new Date(u.lastLoginAt).toLocaleString() : 'Never'}
+                            {u.seen?.app && ` • 📱 App: ${new Date(u.seen.app).toLocaleString()}`}
+                            {u.seen?.web && ` • 🌐 Web: ${new Date(u.seen.web).toLocaleString()}`}
                           </small>
                         </div>
                       </div>
