@@ -290,3 +290,23 @@ test('unknown addresses are answered as not found', async () => {
   for (const url of ['/nope', '/nope.js']) assert.equal((await call('GET', url)).status, 404);
   assert.equal((await call('GET', '/api/v1/characters?gender[]=male', { as: 'b' })).status, 200);
 });
+
+test('the Windows app gets a session only through a signed-in browser', async () => {
+  const verifier = crypto.randomBytes(32).toString('base64url');
+  const challenge = crypto.createHash('sha256').update(verifier).digest('base64url');
+  // An address of its own: the tests above have used up the login attempts of the usual one
+  const headers = { 'x-forwarded-for': '203.0.113.9' };
+  const ask = (as, body) => call('POST', '/api/v1/auth/windows/code', { as, body, headers });
+  const swap = (body) => call('POST', '/api/v1/auth/windows/token', { body, headers });
+  assert.equal((await ask(undefined, { challenge })).status, 401);
+  assert.equal((await ask('a', {})).status, 400);
+  const { code } = (await ask('a', { challenge })).json;
+  // The code itself is no session
+  assert.equal((await call('GET', '/api/v1/auth/me', { headers: { ...headers, authorization: `Bearer ${code}` } })).status, 401);
+  assert.equal((await swap({ code, verifier: 'wrong' })).status, 401);
+  const done = await swap({ code, verifier });
+  assert.equal(done.json.user.id, 'a');
+  const me = await call('GET', '/api/v1/auth/me', { headers: { ...headers, authorization: `Bearer ${done.json.token}` } });
+  assert.equal(me.json.user.id, 'a');
+  assert.equal((await swap({ code, verifier })).status, 401);
+});
