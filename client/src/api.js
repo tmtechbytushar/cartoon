@@ -92,6 +92,18 @@ export async function loginWithGoogle(payload) {
   return data;
 }
 
+/** A short-lived code for the Windows app on this computer. */
+export async function createWindowsCode(challenge) {
+  const res = await fetch(`${API_BASE}/auth/windows/code`, {
+    method: 'POST',
+    headers: authHeaders({ 'Content-Type': 'application/json' }),
+    body: JSON.stringify({ challenge }),
+  });
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok) throw new Error(data.error || 'লগইন হয়নি। আবার চেষ্টা করুন।');
+  return data;
+}
+
 export async function fetchCurrentUser() {
   const token = getStoredAuthToken();
   if (!token) return null;

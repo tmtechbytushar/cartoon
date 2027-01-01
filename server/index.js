@@ -44,6 +44,7 @@ const { HOME, SHARE_IMAGE_PATTERN, readSeo, validateSeo, readShareImage, homePag
 const { createJsonStore } = require('./jsonStore');
 const androidApp = require('./androidApp');
 const visits = require('./visits');
+const windowsLogin = require('./windowsLogin');
 
 const app = express();
 app.set('trust proxy', 1);
@@ -685,6 +686,21 @@ app.post('/api/v1/auth/google', authRateLimit, async (req, res) => {
     console.error('Google sign-in failed:', err.message);
     res.status(500).json({ error: 'Google দিয়ে লগইন করা যায়নি। একটু পরে আবার চেষ্টা করুন।' });
   }
+});
+
+// Login of the Windows app through the browser, see windowsLogin.js
+app.post('/api/v1/auth/windows/code', authRateLimit, requireAuth, (req, res) => {
+  const code = windowsLogin.makeCode(req.user.id, req.body?.challenge, JWT_SECRET);
+  if (!code) return res.status(400).json({ error: 'অ্যাপ থেকে আবার লগইন শুরু করুন।' });
+  res.json({ ok: true, code });
+});
+
+app.post('/api/v1/auth/windows/token', authRateLimit, (req, res) => {
+  const id = windowsLogin.readCode(req.body?.code, req.body?.verifier, JWT_SECRET);
+  const user = id && loadDb().users.find((u) => u.id === id);
+  if (!user) return res.status(401).json({ error: 'লগইনের সময় শেষ। আবার চেষ্টা করুন।' });
+  // A blocked user gets the reason from /auth/me, like everywhere else
+  res.json({ ok: true, token: signSessionToken(user), user: formatPublicUser(user) });
 });
 
 app.get('/api/v1/auth/me', requireAuth, (req, res) => {

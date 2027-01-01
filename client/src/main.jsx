@@ -2,6 +2,7 @@ import React from 'react';
 import ReactDOM from 'react-dom/client';
 import App from './App';
 import SitePopups from './components/SitePopups';
+import WindowsLogin, { windowsRequest } from './components/WindowsLogin';
 import './styles.css';
 import './phone.css';
 
@@ -25,9 +26,10 @@ if (typeof window !== 'undefined' && 'serviceWorker' in navigator) {
   });
 }
 
+const windowsLogin = windowsRequest();
+
 ReactDOM.createRoot(document.getElementById('root')).render(
   <React.StrictMode>
-    <App />
-    <SitePopups />
+    {windowsLogin ? <WindowsLogin request={windowsLogin} /> : <><App /><SitePopups /></>}
   </React.StrictMode>
 );
