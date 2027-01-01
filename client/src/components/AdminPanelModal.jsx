@@ -1,5 +1,6 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import {
+  AppWindow,
   X,
   ShieldCheck,
   Users,
@@ -33,6 +34,7 @@ import {
 } from '../api';
 import { AdsenseGuide, AzureGuide } from './VoiceKeyGuide';
 import SeoPanel from './SeoPanel';
+import PopupsPanel from './PopupsPanel';
 import AndroidAppPanel from './AndroidAppPanel';
 
 function parseFirebaseSnippet(raw) {
@@ -455,6 +457,13 @@ export default function AdminPanelModal({ isOpen, onClose, currentUser, onShowTo
             onClick={() => setTab('app')}
           >
             <Smartphone size={14} /> Android অ্যাপ
+          </button>
+          <button
+            type="button"
+            className={`tab-pill ${tab === 'popups' ? 'active' : ''}`}
+            onClick={() => setTab('popups')}
+          >
+            <AppWindow size={14} /> পপআপ
           </button>
           <button
             type="button"
@@ -1137,6 +1146,8 @@ export default function AdminPanelModal({ isOpen, onClose, currentUser, onShowTo
               </div>
             </form>
           )}
+
+          {tab === 'popups' && overview?.popups && <PopupsPanel initial={overview.popups} onSaved={loadDashboard} onShowToast={onShowToast} />}
 
           {tab === 'seo' && overview?.seo && <SeoPanel initial={overview.seo} onShowToast={onShowToast} />}
 

@@ -1,7 +1,7 @@
 import React from 'react';
 import ReactDOM from 'react-dom/client';
 import App from './App';
-import AppPopup from './components/AppPopup';
+import SitePopups from './components/SitePopups';
 import './styles.css';
 import './phone.css';
 
@@ -28,6 +28,6 @@ if (typeof window !== 'undefined' && 'serviceWorker' in navigator) {
 ReactDOM.createRoot(document.getElementById('root')).render(
   <React.StrictMode>
     <App />
-    <AppPopup />
+    <SitePopups />
   </React.StrictMode>
 );
