@@ -533,6 +533,25 @@ export const adminSaveSeo = async (payload) => (await seoRequest('', 'PUT', payl
 export const adminSaveShareImage = (image) => seoRequest('/image', 'PUT', { image });
 export const adminRemoveShareImage = () => seoRequest('/image', 'DELETE');
 
+export async function fetchPopups() {
+  const res = await fetch(`${API_BASE}/popups`);
+  if (!res.ok) throw new Error('popups');
+  return (await res.json()).popups || [];
+}
+
+async function popupRequest(path, method, body) {
+  const res = await fetch(`${API_BASE}/admin/popups${path}`, {
+    method,
+    headers: authHeaders({ 'Content-Type': 'application/json' }),
+    body: JSON.stringify(body),
+  });
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok) throw new Error(data.error || 'সেভ করা যায়নি। আবার চেষ্টা করুন।');
+  return data;
+}
+export const adminSavePopups = async (popups) => (await popupRequest('', 'PUT', { popups })).popups;
+export const adminSavePopupImage = async (image) => (await popupRequest('/image', 'POST', { image })).image;
+
 export async function adminSaveAdsense(payload) {
   const res = await fetch(`${API_BASE}/admin/adsense`, {
     method: 'PUT',

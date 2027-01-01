@@ -192,6 +192,26 @@ test('only an admin offers a new version of the app, and everybody hears of it',
   assert.equal((await call('GET', '/api/v1/app/android')).json.app.release, null);
 });
 
+test('only an admin changes the pop-up windows, and visitors get those that are on', async () => {
+  const mine = { id: 'x1', enabled: true, title: 'নতুন', button: 'দেখুন', link: 'https://t.me/x', audience: 'all' };
+  const put = (as, popups) => call('PUT', '/api/v1/admin/popups', { as, body: { popups } });
+  const shown = async () => (await call('GET', '/api/v1/popups')).json.popups;
+  assert.deepEqual((await shown()).map((p) => p.id), ['app']);
+  for (const [as, status] of [[undefined, 401], ['a', 403]]) {
+    assert.equal((await put(as, [])).status, status);
+    assert.equal((await call('POST', '/api/v1/admin/popups/image', { as, body: { image: PNG } })).status, status);
+  }
+  assert.equal((await put('admin', [{ ...mine, link: 'javascript:alert(1)' }])).status, 400);
+  const { image } = (await call('POST', '/api/v1/admin/popups/image', { as: 'admin', body: { image: PNG } })).json;
+  assert.equal((await put('admin', [{ ...mine, image }, { ...mine, id: 'x2', enabled: false }])).status, 200);
+  assert.deepEqual((await shown()).map((p) => p.id), ['x1']);
+  assert.equal((await call('GET', image)).headers['content-type'], 'image/png');
+  // A picture nobody uses any more goes away
+  assert.equal((await put('admin', [])).status, 200);
+  assert.deepEqual(await shown(), []);
+  assert.notEqual((await call('GET', image)).headers['content-type'], 'image/png');
+});
+
 test('google-services.json of another app is refused', async () => {
   const save = (googleServicesJson) => call('PUT', '/api/v1/admin/firebase', { as: 'admin', body: { googleServicesJson } });
   const of = (name) => JSON.stringify({

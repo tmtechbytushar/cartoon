@@ -37,6 +37,7 @@ const {
   DEFAULT_TEMPLATES,
 } = require('./seedData');
 const azureTts = require('./azureTts');
+const { POPUP_IMAGE_PATTERN, readPopups, validatePopups, popupsNow, readPopupImage } = require('./popups');
 const { readAdsense, adsenseForAdmin, validateAdsense, studioAd } = require('./adsense');
 const { createPublicPages, EDITABLE_PAGES } = require('./publicPages');
 const { HOME, SHARE_IMAGE_PATTERN, readSeo, validateSeo, readShareImage, homePage, seoForAdmin } = require('./seo');
@@ -974,6 +975,12 @@ app.get('/api/v1/notifications', requireAuth, (req, res) => {
   });
 });
 
+// The website's pop-up windows, the same for everybody: the browser picks the ones for its kind of device
+app.get('/api/v1/popups', (req, res) => {
+  res.set('Cache-Control', 'public, max-age=60');
+  res.json({ ok: true, popups: popupsNow(loadDb().settings) });
+});
+
 // For the app before anybody has logged in on it
 app.get('/api/v1/app/android', (req, res) => {
   res.set('Cache-Control', 'public, max-age=300');
@@ -1036,6 +1043,7 @@ app.get('/api/v1/admin/overview', requireAdmin, (req, res) => {
     },
     adsense: adsenseForAdmin(db.settings),
     seo: seoForAdmin(db.settings, EDITABLE_PAGES, PUBLIC_URL),
+    popups: readPopups(db.settings),
     // Never includes the key itself
     aiVoiceStatus: (() => {
       const cfg = getTtsConfig();
@@ -1176,8 +1184,29 @@ app.put('/api/v1/admin/seo/image', requireAdmin, (req, res) => {
 
 app.delete('/api/v1/admin/seo/image', requireAdmin, (req, res) => res.json(setShareImage('')));
 
+app.put('/api/v1/admin/popups', requireAdmin, (req, res) => {
+  const { value, error } = validatePopups(req.body?.popups);
+  if (error) return res.status(400).json({ error });
+  const db = loadDb();
+  db.settings.popups = value;
+  saveDb(db);
+  // Pictures no window shows any more
+  const used = new Set(value.map((p) => p.image.slice(1)));
+  for (const name of fs.readdirSync(SITE_IMAGES_DIR)) {
+    if (POPUP_IMAGE_PATTERN.test(name) && !used.has(name)) fs.rmSync(path.join(SITE_IMAGES_DIR, name), { force: true });
+  }
+  return res.json({ ok: true, popups: value });
+});
+
+app.post('/api/v1/admin/popups/image', requireAdmin, (req, res) => {
+  const { bytes, name, error } = readPopupImage(req.body?.image);
+  if (error) return res.status(400).json({ error });
+  fs.writeFileSync(path.join(SITE_IMAGES_DIR, name), bytes);
+  return res.json({ ok: true, image: `/${name}` });
+});
+
 app.get('/:name', (req, res, next) => {
-  if (!SHARE_IMAGE_PATTERN.test(req.params.name)) return next();
+  if (!SHARE_IMAGE_PATTERN.test(req.params.name) && !POPUP_IMAGE_PATTERN.test(req.params.name)) return next();
   return res.sendFile(path.join(SITE_IMAGES_DIR, req.params.name), { maxAge: '30d' }, (err) => {
     if (err && !res.headersSent) res.sendStatus(404);
   });
