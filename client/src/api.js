@@ -562,6 +562,17 @@ export async function adminRemoveAiVoiceKey() {
   return data;
 }
 
+export async function adminSaveAndroidApp(payload) {
+  const res = await fetch(`${API_BASE}/admin/android-app`, {
+    method: 'PUT',
+    headers: authHeaders({ 'Content-Type': 'application/json' }),
+    body: JSON.stringify(payload),
+  });
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok) throw new Error(data.error || 'সেভ করা যায়নি। আবার চেষ্টা করুন।');
+  return data;
+}
+
 export async function adminSaveFirebaseConfig(payload) {
   const res = await fetch(`${API_BASE}/admin/firebase`, {
     method: 'PUT',
