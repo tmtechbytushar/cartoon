@@ -2,6 +2,7 @@
   "name": "bangla-toon-2d-studio",
   "version": "1.0.0",
   "private": true,
+  "license": "MIT",
   "main": "server/index.js",
   "description": "2D Animation Web Studio & Portable JSON REST Web API for Web and Mobile Apps",
   "scripts": {

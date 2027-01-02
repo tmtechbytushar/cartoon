@@ -63,3 +63,6 @@ npm.cmd run dev:client
 - `GET /api/v1/templates` — List ready-to-use default animations
 - `GET /api/v1/projects` / `POST /api/v1/projects` / `PUT /api/v1/projects/:id` / `DELETE /api/v1/projects/:id` — Save & manage user animation projects
 - `POST /api/v1/voice/upload` — Upload base64 audio + 25-FPS `lipSyncEnvelope` array and get streamable `audioUrl`
+
+## License
+Released under the [MIT License](LICENSE). Libraries from npm keep their own licences. The sample voices in `client/public/story-voices` were made with an AI voice service, whose terms also apply to them.
