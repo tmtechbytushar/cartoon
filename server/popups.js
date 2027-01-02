@@ -15,7 +15,7 @@ const APP_POPUP = {
   id: 'app', enabled: true, audience: 'android', style: 'full', color: 'purple', image: '/icon-192.png',
   label: '2D Cartoon App', title: 'আরো স্মুথ এবং ফাস্ট', text: 'এখন চলবে আপনার মোবাইল অ্যাপেই',
   button: 'এখন ডাউনলোড করুন', note: 'Android • প্রায় ২৪ MB • ফ্রি',
-  link: 'https://github.com/tmtechbytushar/toongram-app/raw/main/ToonGram-1.2.0.apk',
+  link: 'https://github.com/tmtechbytushar/toongram-app/raw/main/ToonGram-1.2.1.apk',
   closeDays: 3, tapDays: 30, from: '', until: '', round: 0,
 };
 
