@@ -1,7 +1,7 @@
 /** Which sounds belong to a moment of a scene, and the player that follows the picture. */
-import { make, RATE } from './soundKit';
-import { propAt, STAGE_WIDTH, vehiclesAt } from './sceneRenderer';
-import { CRIES } from './animals';
+import { make, RATE } from './soundKit.js';
+import { propAt, STAGE_WIDTH, vehiclesAt } from './sceneRenderer.js';
+import { CRIES } from './animals.js';
 
 /** Steady sounds of a place. `night` replaces the whole set after dark. */
 const PLACES = {
@@ -33,6 +33,11 @@ const PLACE_OF = {
   'petrol-pump': 'road', nirman: 'road', abasik: 'road', 'chander-desh': 'space', morubhumi: 'windy', 'borofer-desh': 'windy',
   'masjid-vitor': 'room', rajdorbar: 'room', 'operation-theatre': 'room', 'cinema-hall': 'room', 'science-lab': 'room', bathroom: 'room', 'kids-room': 'room', 'khabar-ghor': 'room', 'podcast-studio': 'room', jadughor: 'room', guha: 'room', mohakashjan: 'room', gudam: 'room', 'biman-vitor': 'room',
   pharmacy: 'busyRoom', gym: 'busyRoom', salon: 'busyRoom', garments: 'busyRoom', 'computer-lab': 'busyRoom', 'bus-vitor': 'busyRoom', 'hotel-lobby': 'busyRoom', 'shopping-mall': 'busyRoom', 'saree-dokan': 'busyRoom', 'gohona-dokan': 'busyRoom', garage: 'busyRoom',
+  'macher-gher': 'water', 'kheya-ghat': 'water', 'hash-khamar': 'water', ratargul: 'water', 'nouka-baich': 'water', 'jhulonto-setu': 'water', 'jele-polli': 'sea', 'marine-drive': 'sea', 'saint-martin': 'sea', batighor: 'sea', 'jolodossu-jahaj': 'sea', 'padma-setu': 'sea', jaflong: 'falls',
+  'dhan-marai': 'people', 'new-market': 'people', 'boi-mela': 'people', 'boishakhi-mela': 'people', concert: 'people', 'football-math': 'people', 'macher-bazar': 'people', 'gorur-hat': 'people', 'shooting-spot': 'people', 'fuchka-corner': 'people', 'shishu-park': 'children', 'school-gate': 'children',
+  flyover: 'street', 'cafe-bahir': 'street', 'bhobissot-shohor': 'street', 'fire-station': 'road', 'chhad-bagan': 'road', 'krishnochura-poth': 'road', sajek: 'windy', agneogiri: 'windy', 'megher-desh': 'windy', 'mongol-groho': 'windy', 'borof-prasad': 'windy', 'cowboy-shohor': 'windy',
+  'boithok-khana': 'room', 'adhunik-flat': 'room', baranda: 'room', 'porar-ghor': 'room', 'porikkha-hall': 'room', 'dat-er-daktar': 'room', 'daktar-chamber': 'room', 'boi-dokan': 'room', 'khelna-dokan': 'room', 'jutar-dokan': 'room', 'phuler-dokan': 'room', 'darji-dokan': 'room', 'meeting-room': 'room', 'gaaner-studio': 'room', 'nacher-ghor': 'room', 'chobi-studio': 'room', 'basor-ghor': 'room', 'mess-ghor': 'room', 'launch-cabin': 'room', 'matir-rannaghor': 'room', 'goyenda-office': 'room', 'gopon-ghanti': 'room', dubojahaj: 'room', 'jadukorer-ghor': 'room', 'somudrer-tola': 'room',
+  'shikkhok-kokkho': 'busyRoom', 'mishtir-dokan': 'busyRoom', 'mobile-dokan': 'busyRoom', 'bhater-hotel': 'busyRoom', 'coffee-shop': 'busyRoom', bakery: 'busyRoom', 'super-shop': 'busyRoom', 'fast-food': 'busyRoom', 'call-center': 'busyRoom', 'community-center': 'busyRoom', 'metro-vitor': 'busyRoom', kindergarten: 'classroom', madrasa: 'classroom',
   'haunted-bari': 'haunted', koborsthan: 'haunted', 'bhuter-ghor': 'hauntedRoom',
 };
 const INDOOR = new Set(['room', 'busyRoom', 'classroom', 'hauntedRoom']);
@@ -46,6 +51,9 @@ const EVENTS = {
   'bus-stand': [[1.5, 14, 'busHorn', 0.26, 0.5], [6, 17, 'brakes', 0.2, 0.4]],
   'launch-ghat': [[1.5, 24, 'shipHorn', 0.4, 0.3]],
   'school-yard': [[0.8, 40, 'schoolBell', 0.2, 0.2]],
+  'school-gate': [[0.8, 40, 'schoolBell', 0.2, 0.2]],
+  'launch-cabin': [[2, 28, 'shipHorn', 0.24, 0.3]],
+  'kheya-ghat': [[3, 30, 'shipHorn', 0.16, 0.5]],
   'train-kamra': [[2.5, 26, 'whistle', 0.18, -0.4]],
 };
 
@@ -69,6 +77,8 @@ export function bedOf(sceneId, timeOfDay = 'day', settings = {}) {
   if (sceneId === 'bathroom') put('water', 0.2);
   if (sceneId === 'metro-station') put('train', 0.16);
   if (sceneId === 'airport') put('jet', 0.16);
+  if (sceneId === 'metro-vitor') put('train', 0.34);
+  if (sceneId === 'dubojahaj' || sceneId === 'somudrer-tola' || sceneId === 'launch-cabin') put('water', 0.16);
   if (settings.weather === 'rain') {
     put('rain', indoor ? 0.16 : 0.4);
     delete bed.birds;

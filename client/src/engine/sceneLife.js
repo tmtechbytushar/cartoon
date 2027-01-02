@@ -9,9 +9,9 @@ const TAU = Math.PI * 2;
 const { sin, cos } = Math;
 
 // A roof over the ground keeps the sun and the shadows of clouds away
-const COVERED = new Set(['railway-station', 'metro-station', 'petrol-pump', 'stadium', 'haunted-bari']);
-const DUSTY = new Set(['town', 'bazar', 'rickshaw-street', 'highway', 'bus-stand', 'bosti', 'nirman', 'itvata', 'morubhumi', 'somudro-bondor', 'metro-station', 'petrol-pump', 'railway-station', 'rooftop', 'abasik']);
-const NO_AIR = new Set(['chander-desh', 'borofer-desh']);
+const COVERED = new Set(['railway-station', 'metro-station', 'petrol-pump', 'stadium', 'haunted-bari', 'bash-jhar', 'goyal-ghor', 'kamar-shala', 'macher-bazar', 'concert', 'ratargul']);
+const DUSTY = new Set(['town', 'bazar', 'rickshaw-street', 'highway', 'bus-stand', 'bosti', 'nirman', 'itvata', 'morubhumi', 'somudro-bondor', 'metro-station', 'petrol-pump', 'railway-station', 'rooftop', 'abasik', 'flyover', 'new-market', 'boi-mela', 'boishakhi-mela', 'gorur-hat', 'macher-bazar', 'cowboy-shohor', 'mongol-groho', 'agneogiri']);
+const NO_AIR = new Set(['chander-desh', 'borofer-desh', 'mongol-groho', 'borof-prasad', 'megher-desh', 'mishtir-desh', 'bhobissot-shohor', 'jolodossu-jahaj']);
 
 /** One bunch of grass leaning with the wind. */
 export function windTuft(ctx, x, y, s, tone, seed, tod, t, res) {
