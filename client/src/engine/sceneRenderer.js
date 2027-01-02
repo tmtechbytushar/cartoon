@@ -28,7 +28,7 @@ export const DEFAULT_SCENE_SETTINGS = {
 
 function resolveVehicle(id, type) {
   if (type && type !== 'auto') return type;
-  return { 'railway-station': 'train', town: 'road-mix', 'rickshaw-street': 'cng', highway: 'road-mix' }[id] || 'none';
+  return { 'railway-station': 'train', town: 'road-mix', 'rickshaw-street': 'cng', highway: 'road-mix', 'marine-drive': 'micro', flyover: 'road-mix' }[id] || 'none';
 }
 
 // Wheels of the traffic, on the far lane so that people have room in front
@@ -119,8 +119,10 @@ export function renderSceneBackground(ctx, scene, timeOfDay = 'day', t = 0, scen
   if (traffic && !cfg.traffic) renderTraffic(ctx, scene, tod, t, cfg, cfg.clock);
 }
 
-const FRONT = { 'sea-beach': 'shells', 'wedding-stage': 'lamps', 'haunted-bari': 'dark', koborsthan: 'dark' };
-const PAVED = ['town', 'railway-station', 'rooftop', 'launch-ghat', 'rickshaw-street', 'haor-bridge', 'bazar', 'eid-mela', 'uthan', 'highway', 'bus-stand', 'bosti', 'metro-station', 'petrol-pump', 'nirman', 'somudro-bondor', 'itvata', 'shahid-minar', 'smriti-soudho', 'mandir', 'abasik', 'rajprasad', 'morubhumi', 'borofer-desh', 'chander-desh', 'circus', 'padma-char', 'nirjon-dwip', 'bonya-gram', 'cha-dokan'];
+const FRONT = { 'sea-beach': 'shells', 'wedding-stage': 'lamps', 'haunted-bari': 'dark', koborsthan: 'dark', 'saint-martin': 'shells' };
+const PAVED = ['town', 'railway-station', 'rooftop', 'launch-ghat', 'rickshaw-street', 'haor-bridge', 'bazar', 'eid-mela', 'uthan', 'highway', 'bus-stand', 'bosti', 'metro-station', 'petrol-pump', 'nirman', 'somudro-bondor', 'itvata', 'shahid-minar', 'smriti-soudho', 'mandir', 'abasik', 'rajprasad', 'morubhumi', 'borofer-desh', 'chander-desh', 'circus', 'padma-char', 'nirjon-dwip', 'bonya-gram', 'cha-dokan',
+  'goyal-ghor', 'kumor-para', 'kamar-shala', 'tat-polli', 'dhan-marai', 'kheya-ghat', 'jele-polli', 'marine-drive', 'batighor', 'jaflong', 'ratargul', 'sajek', 'jhulonto-setu', 'agneogiri', 'krishnochura-poth', 'padma-setu', 'flyover', 'new-market', 'boi-mela', 'boishakhi-mela', 'concert', 'shooting-spot', 'macher-bazar', 'gorur-hat', 'school-gate', 'cafe-bahir', 'fuchka-corner',
+  'lalbagh-kella', 'ahsan-monjil', 'songshod-bhaban', 'purono-bihar', 'fire-station', 'nouka-baich', 'chhad-bagan', 'megher-desh', 'mishtir-desh', 'mongol-groho', 'borof-prasad', 'jolodossu-jahaj', 'bhobissot-shohor', 'cowboy-shohor'];
 
 function drawForeground(ctx, id, tod, t) {
   const kind = FRONT[id];

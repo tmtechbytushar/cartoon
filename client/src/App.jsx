@@ -3198,7 +3198,7 @@ export default function App() {
   // What the + button of the phone offers
   const addItems = [
     { icon: '💬', name: 'সংলাপ', about: 'কে কী বলবে', go: () => (project.actors?.length ? openStory(true) : openList('characters')) },
-    { icon: '🧑‍🌾', name: 'চরিত্র', about: '১০০ জন থেকে', go: () => openList('characters') },
+    { icon: '🧑‍🌾', name: 'চরিত্র', about: '২০০ জন থেকে', go: () => openList('characters') },
     { icon: '🏞️', name: 'দৃশ্য', about: 'গ্রাম, শহর, নদী', go: () => (setSceneIntent({ add: true, after: null }), openList('scenes')) },
     { icon: '🪑', name: 'জিনিস', about: 'গরু, চেয়ার, গাছ', go: () => openList('props') },
     { icon: '🖼️', name: 'নিজের চরিত্র', about: 'ছবি থেকে বানান', go: () => ((listFromRef.current = 'story'), openCharacterImporterGuarded()) },

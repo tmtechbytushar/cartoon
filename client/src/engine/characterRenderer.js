@@ -20,7 +20,7 @@ import {
   drawTorso,
   MOUTHS,
 } from './characterArt.js';
-import { computePose, solveKnee } from './characterPose.js';
+import { computePose, glide, smooth, solveKnee } from './characterPose.js';
 import { drawCape, OUTFITS, SWAYING } from './wardrobe.js';
 
 const CUSTOM_IMAGE_CACHE = new Map();
@@ -170,6 +170,12 @@ function blockSpeed(b) {
   const dx = (b.toX ?? b.fromX ?? 0) - (b.fromX ?? 0);
   const dy = (b.toY ?? b.fromY ?? 0) - (b.fromY ?? 0);
   return Math.hypot(dx, dy) / Math.max(0.1, b.duration);
+}
+
+/** How much the hands join in: they rise as a line starts and sink as it ends. */
+function talkAmount(block, localTime, viseme) {
+  if (!block?.dialogue) return viseme !== 'closed' ? 1 : 0;
+  return smooth(localTime / 0.35) * smooth((block.duration - localTime) / 0.4);
 }
 
 export function evaluateActorAtTime(actor, currentTime) {
@@ -661,7 +667,7 @@ export function renderCharacter(ctx, actor, charMeta, evalState, globalTime, opt
       lt: OWN_CLOCK.has(action) ? evalState.stepTime ?? localTime ?? 0 : globalTime,
       duration: activeBlock?.duration || 0,
       expression,
-      prevExpression: evalState.prev?.expression,
+      prevExpression: evalState.prev?.expression === 'auto' ? 'neutral' : evalState.prev?.expression,
       hold,
       holdWay: ITEMS[hold]?.way,
       holdDrop: ITEMS[hold]?.h,
@@ -671,7 +677,7 @@ export function renderCharacter(ctx, actor, charMeta, evalState, globalTime, opt
       prevDuration: evalState.prev?.duration || 0,
       isFemale,
       seed,
-      talking: viseme !== 'closed' || Boolean(activeBlock?.dialogue && localTime < activeBlock.duration * 0.92),
+      talk: talkAmount(activeBlock, localTime, viseme),
     },
     evalState.prev?.action,
     evalState.since ?? Infinity
@@ -685,8 +691,8 @@ export function renderCharacter(ctx, actor, charMeta, evalState, globalTime, opt
   let dir = autoFlip ? -1 : 1;
   // Turning around takes a moment: the body narrows, then opens the other way
   let turn = 1;
-  if (evalState.wasFlip !== undefined && evalState.wasFlip !== autoFlip && evalState.since < 0.24) {
-    const u = evalState.since / 0.24;
+  if (evalState.wasFlip !== undefined && evalState.wasFlip !== autoFlip && evalState.since < 0.32) {
+    const u = glide(evalState.since / 0.32);
     if (u < 0.5) dir = -dir;
     turn = Math.max(0.32, Math.abs(Math.cos(u * Math.PI)));
   }

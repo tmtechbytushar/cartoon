@@ -12,9 +12,13 @@ import { INDOOR as INDOOR1 } from './scenesIndoor.js';
 import { INDOOR2 } from './scenesIndoor2.js';
 import { OUTDOOR3 } from './scenesOutdoor3.js';
 import { INDOOR3 } from './scenesIndoor3.js';
+import { OUTDOOR4 } from './scenesOutdoor4.js';
+import { OUTDOOR5 } from './scenesOutdoor5.js';
+import { INDOOR4 } from './scenesIndoor4.js';
+import { INDOOR5 } from './scenesIndoor5.js';
 
-const INDOOR = { ...INDOOR1, ...INDOOR2, ...INDOOR3 };
-const SCENES = { ...OUTDOOR, ...OUTDOOR2, ...OUTDOOR3, ...INDOOR };
+const INDOOR = { ...INDOOR1, ...INDOOR2, ...INDOOR3, ...INDOOR4, ...INDOOR5 };
+export const SCENES = { ...OUTDOOR, ...OUTDOOR2, ...OUTDOOR3, ...OUTDOOR4, ...OUTDOOR5, ...INDOOR };
 export const isIndoor = (id) => id in INDOOR;
 /** Rooms that show the rain outside, where it must not fall on the floor. */
 const rainsOutside = new Set(Object.keys(INDOOR).filter((id) => INDOOR[id].far));

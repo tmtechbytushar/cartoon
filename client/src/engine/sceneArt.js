@@ -637,6 +637,13 @@ const PANEL = {
   white: ['#f4f1ea', '#cfc9bd', '#ffffff'],
   teal: ['#8fd0d4', '#5da8ae', '#c9f0f1'],
   green: ['#7fb08a', '#578a64', '#b2d8b9'],
+  sage: ['#a9c4ae', '#7b9a84', '#d6e8d8'],
+  emerald: ['#2f8f78', '#1d6353', '#6cc4ae'],
+  brick: ['#c8643c', '#95432a', '#e8946c'],
+  red: ['#c8283c', '#8f1828', '#ee6a72'],
+  maroon: ['#8f2444', '#5f142c', '#c25a78'],
+  pink: ['#ff9abc', '#d9688f', '#ffd0e0'],
+  dark: ['#4a342a', '#2e1e18', '#7a5a48'],
 };
 
 /** Light, cornice, skirting and an optional panelled lower wall. */
